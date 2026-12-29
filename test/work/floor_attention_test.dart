@@ -154,6 +154,43 @@ void main() {
     expect(find.text('T1 · Bill requested'), findsOneWidget);
   });
 
+  testWidgets('each revised estimate and each ready dish alerts once', (
+    tester,
+  ) async {
+    Map<String, dynamic> estimate(String by) => {
+      ..._body([]),
+      'estimates': [
+        {
+          'tabId': 't',
+          'tableName': 'T4',
+          'ticketId': 'k',
+          'ticketNumber': 7,
+          'readyBy': by,
+        },
+      ],
+    };
+    final server = _Server()..body = estimate('2026-12-23T12:10:00Z');
+    await _pump(tester, server);
+    expect(find.textContaining('T4 · Estimated ready'), findsOneWidget);
+    expect(find.text('#7 · Your table'), findsOneWidget);
+    await tester.tap(_dismiss);
+    await _tick(tester);
+    expect(_open, findsNothing);
+    server.body = estimate('2026-12-23T12:20:00Z');
+    await _tick(tester);
+    expect(find.textContaining('T4 · Estimated ready'), findsOneWidget);
+    for (final ticket in ['k', 'next']) {
+      server.body = _body([
+        {..._alert('t', 'READY', table: 'T4', mine: true), 'ticketId': ticket},
+      ]);
+      await _tick(tester);
+      expect(find.text('T4 · Ready to serve'), findsOneWidget);
+      await tester.tap(_dismiss);
+      await _tick(tester);
+      expect(_open, findsNothing);
+    }
+  });
+
   testWidgets('a failed read and the end of duty clear the line', (
     tester,
   ) async {

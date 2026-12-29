@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_server.dart';
 import 'package:azaman/demo/demo_state.dart';
 import 'package:azaman/demo/handlers/work_fuel_handlers.dart';
@@ -271,6 +272,9 @@ void main() {
   });
 
   group('screens', () {
+    setUp(AppConfig.enableDemoMode);
+    tearDown(AppConfig.clearDemoModeOverrideForTest);
+
     Future<void> pump(WidgetTester tester, Widget child) async {
       tester.view.physicalSize = const Size(390, 2600);
       tester.view.devicePixelRatio = 1.0;

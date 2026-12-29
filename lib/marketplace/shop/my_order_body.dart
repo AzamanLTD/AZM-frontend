@@ -5,6 +5,9 @@
 // owed; "Something is wrong" and cancelling stand last.
 // =============================================================================
 
+import 'dart:async';
+
+import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -14,6 +17,7 @@ import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/picture_row.dart';
 import 'package:azaman/business_kit/step_kit.dart' show say;
 import 'package:azaman/marketplace/shop/my_problem_steps.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
@@ -39,6 +43,34 @@ class MyOrderBody extends ConsumerStatefulWidget {
 
 class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
   bool _busy = false;
+  Timer? _deadline;
+
+  void _scheduleExpiry() {
+    _deadline?.cancel();
+    final fee = _o.deliveryFee;
+    if (fee == null || !fee.pending) return;
+    _deadline = Timer(fee.expires.difference(DateTime.now()), () {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleExpiry();
+  }
+
+  @override
+  void didUpdateWidget(MyOrderBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.order != widget.order) _scheduleExpiry();
+  }
+
+  @override
+  void dispose() {
+    _deadline?.cancel();
+    super.dispose();
+  }
 
   ShopOrderView get _o => widget.order;
 
@@ -65,6 +97,82 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
     _readAgain();
     setState(() => _busy = false);
   }
+
+  Future<void> _answerFee(DeliveryFee fee, bool accept) async {
+    final orderId = _o.id;
+    final detail = accept
+        ? fee.amount == '0.00'
+              ? 'There is no rider fee to pay.'
+              : 'Pay the rider separately on delivery. Accepting does not send money.'
+        : 'The shop must agree a new fee with you before dispatch. This does not cancel your order.';
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: accept ? 'Accept delivery fee?' : 'Decline delivery fee?',
+      message: '${fee.service} · ${cedis(fee.amount)}. $detail',
+      confirmLabel: accept ? 'Accept fee' : 'Decline fee',
+      cancelLabel: 'Go back',
+      confirmKey: const ValueKey('delivery-fee-confirm'),
+    );
+    if (yes != true ||
+        !mounted ||
+        _o.id != orderId ||
+        _o.deliveryFee?.version != fee.version) {
+      return;
+    }
+    final current = _o.deliveryFee!;
+    if (!current.pending ||
+        !fee.pending ||
+        current.amount != fee.amount ||
+        current.courier != fee.courier ||
+        _o.isCancelled ||
+        _o.handedOver) {
+      say(
+        context,
+        'This offer changed or expired. Check the latest fee.',
+        problem: true,
+      );
+      _readAgain();
+      return;
+    }
+    await _do(
+      () => ref.read(shopFulfilmentApiProvider).answerFee(orderId, fee, accept),
+      accept ? 'Delivery fee accepted.' : 'Delivery fee declined.',
+    );
+  }
+
+  Widget _feeReview(
+    DeliveryFee fee,
+    AzTwoTone tone,
+    SettingsLook look,
+  ) => SettingsCard(
+    tone: tone,
+    children: [
+      SettingsRow(
+        look: look,
+        icon: HugeIconsStroke.deliveryTruck01,
+        title: 'Delivery · ${cedis(fee.amount)}',
+        subtitle: [
+          '${fee.service} · ${fee.label}',
+          if (fee.pending)
+            "Review by ${DateFormat('d MMM, HH:mm', 'en_US').format(fee.expires.toUtc())} GMT",
+          'Separate from the shop receipt.',
+        ].join('\n'),
+      ),
+      if (fee.pending && _o.status == 'AWAITING_PAYMENT' && !_o.handedOver)
+        for (final accept in [true, false])
+          SettingsRow(
+            look: look,
+            icon: accept
+                ? HugeIconsStroke.checkmarkCircle02
+                : HugeIconsStroke.cancelCircle,
+            key: ValueKey(
+              accept ? 'delivery-fee-accept' : 'delivery-fee-decline',
+            ),
+            title: accept ? 'Accept delivery fee' : 'Decline delivery fee',
+            onTap: _busy ? null : () => _answerFee(fee, accept),
+          ),
+    ],
+  );
 
   Future<void> _cancel() async {
     final yes = await AzamanConfirmSheet.show(
@@ -93,6 +201,10 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (o.isDelivery && o.deliveryFee != null && !o.isCancelled) ...[
+            _feeReview(o.deliveryFee!, tone, look),
+            const SizedBox(height: 12),
+          ],
           if (o.paysShop)
             Padding(
               padding: const EdgeInsets.only(bottom: 14),
@@ -184,6 +296,27 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
             await context.push(AzRoutes.payOutside('ORDER', _o.id));
             _readAgain();
           },
+        ),
+      if (_o.storeId != null &&
+          _o.storeName != null &&
+          _o.supportReference != null)
+        SettingsRow(
+          key: const ValueKey('my-order-message'),
+          look: look,
+          icon: HugeIconsStroke.message01,
+          title: 'Message the store',
+          subtitle: 'Ask about ${_o.orderRef}',
+          onTap: _busy
+              ? null
+              : () => pushWithHorizontalTransition<void>(
+                  context,
+                  ProductQuestionScreen.support(
+                    businessId: _o.storeId!,
+                    name: _o.storeName!,
+                    canReply: true,
+                    orderId: _o.id,
+                  ),
+                ),
         ),
       if (_o.mayAskShop)
         SettingsRow(

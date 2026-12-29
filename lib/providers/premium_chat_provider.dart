@@ -304,6 +304,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _params.context == ChatContext.friend && !AppConfig.demoMode;
   bool _denied = false;
   int _changes = 0;
+  String? _verifiedPeer;
 
   // A cached account id alone is not proof of a current friendship.
   String? _knownPeer() {
@@ -322,6 +323,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   void _forgetDirect() {
     if (!_direct) return;
+    _verifiedPeer = null;
     _changes++;
     _recent.forget(_params);
     unawaited(
@@ -346,10 +348,46 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _forgetDirect();
       return;
     }
+    _verifiedPeer = peer;
+    _storeDirect(peer, page);
+  }
+
+  void _storeDirect(
+    String peer,
+    List<ChatMessage> page, {
+    bool prepend = false,
+  }) {
+    final socket = SocketService.instance.rawSocket;
+    final changes = _changes;
     unawaited(
       _ref
           .read(directHistoryProvider)
-          .save(_myUserId, _params.contextId, peer, page),
+          .save(
+            _myUserId,
+            _params.contextId,
+            peer,
+            page,
+            prepend: prepend,
+            onStored: (ids) {
+              // Never buffer a private receipt across sign-out or socket
+              // replacement. A reconnect saves the confirmed page again.
+              if (!mounted ||
+                  !_sameSession ||
+                  changes != _changes ||
+                  _verifiedPeer != peer ||
+                  _knownPeer() != peer ||
+                  _ref.read(authProvider).user?.id.toString() != _myUserId ||
+                  socket == null ||
+                  !identical(socket, SocketService.instance.rawSocket) ||
+                  !socket.connected) {
+                return;
+              }
+              socket.emit('friend_messages_stored', {
+                'friendshipId': _params.contextId,
+                'messageIds': ids,
+              });
+            },
+          ),
     );
   }
 
@@ -818,8 +856,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   /// [held] as the server has it now. It keeps its localId, so its bubble
-  /// stays the same bubble, and a tick never goes back: the server does not
-  /// store "delivered", so its row may say less than this phone was told.
+  /// stays the same bubble. A page fetched before a live delivery receipt
+  /// can say less than this phone was told.
   ChatMessage _refreshed(ChatMessage held, ChatMessage row) {
     if (held.id.isEmpty) {
       _cancelAckTimer(held.localId);
@@ -1803,6 +1841,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     // message_delivered — single→double tick (grey)
     _onSocket('message_delivered', (data) {
       if (data is! Map) return;
+      if (data['context'] != null && data['context'] != _params.context.name) {
+        return;
+      }
+      if (data['friendshipId'] != null &&
+          data['friendshipId'] != _params.contextId) {
+        return;
+      }
       final id = data['id']?.toString() ?? '';
       _updateMessageById(id, (m) {
         if (id.isNotEmpty && m.isMe && m.status == MessageStatus.sent) {
@@ -1927,6 +1972,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
         state = state.copyWith(messages: [incoming, ...state.messages]);
+        if (_direct &&
+            _sameSession &&
+            !_denied &&
+            state.disappearAfterSeconds == null &&
+            incoming.senderId == _verifiedPeer &&
+            incoming.senderId == _knownPeer()) {
+          _storeDirect(incoming.senderId, [incoming], prepend: true);
+        }
         // Auto-mark as read if this is our own chat screen. A friend chat
         // and a group are marked by their screen instead, which knows
         // whether the message was really seen.
@@ -2127,6 +2180,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// The timer new messages carry, as the chat has it.
   void setDisappearTimer(int? seconds) {
     if (state.disappearAfterSeconds == seconds) return;
+    if (seconds != null) _forgetDirect();
     state = state.copyWith(
       disappearAfterSeconds: seconds,
       clearDisappear: seconds == null,

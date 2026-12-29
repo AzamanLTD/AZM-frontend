@@ -4,11 +4,8 @@
 // sale and closing the shift with meter readings. Approved mock: 05-fuel.png,
 // screens 1 to 4. These follow a PROPOSED contract (see fuel_data.dart).
 //
-// The backend has no fuel permission and refuses to store one it does not know
-// (services/businessOS/employeeService.js), so a real workplace never grants
-// fuel.pumps.attend or fuel.shifts.manage. It gets FuelStationSection, the
-// station details the server does have. The pump views open only for a fuel
-// right granted by name: the demo's, or a future server's.
+// Real workplaces use FuelStationSection and its incoming amount requests.
+// Only an explicit demo session may open the simulated pump and sale views.
 //
 // Benchmarks: Shell Pay at pump (the customer picks the pump number, the
 // attendant confirms), TotalEnergies Mobility Pay, Tingg payment request to a
@@ -22,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/fuel/fuel_data.dart';
@@ -79,7 +77,7 @@ class WorkFuelSection extends StatelessWidget {
     // Keyed by workplace and rights: nothing carries over when either changes.
     final store = access.business.id;
     final views = _pumpViewsFor(access);
-    if (views.isEmpty) {
+    if (!AppConfig.demoMode || views.isEmpty) {
       return FuelStationSection(
         key: ValueKey('fuel-station-$store'),
         access: access,

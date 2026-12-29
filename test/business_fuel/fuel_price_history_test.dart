@@ -32,6 +32,9 @@ class _History extends BusinessServer {
 
   @override
   Answer read(String path, Map<String, String> query) {
+    if (path == '/fuel/requests') {
+      return (200, {'success': true, 'requests': <Json>[]});
+    }
     if (path == '/fuel/stations') {
       return (
         200,

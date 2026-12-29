@@ -92,8 +92,11 @@ class DirectHistory {
     String user,
     String thread,
     String peer,
-    List<ChatMessage> page,
-  ) {
+    List<ChatMessage> page, {
+    bool prepend = false,
+    void Function(List<String>)? onStored,
+  }) {
+    final generation = _generation;
     final rows = <Map<String, Object>>[];
     var budget = 8192;
     for (final m in page) {
@@ -130,19 +133,41 @@ class DirectHistory {
       rows.add(row);
       if (rows.length >= 20) break;
     }
-    if (rows.isEmpty) return forget(user, thread);
+    if (rows.isEmpty) {
+      return prepend ? Future.value() : forget(user, thread);
+    }
+    final incoming = [
+      for (final row in rows)
+        if (row['senderId'] == peer) row['id'] as String,
+    ];
     return _run(() async {
       final chats = await _read(user);
-      chats.remove(thread);
-      chats[thread] = {
-        'at': DateTime.now().millisecondsSinceEpoch,
-        'peer': peer,
-        'rows': rows,
-      };
+      final previous = chats.remove(thread);
+      var savedAt = DateTime.now().millisecondsSinceEpoch;
+      // A live message may extend the latest confirmed page. Never pull
+      // older rows from screen state after a deletion or a cache eviction.
+      if (prepend &&
+          previous is Map &&
+          previous['peer'] == peer &&
+          previous['rows'] is List) {
+        // Receiving new text cannot extend the life of a cached page.
+        savedAt = previous['at'] as int;
+        for (final row in previous['rows'] as List) {
+          if (rows.length >= 20) break;
+          if (row is! Map || rows.any((m) => m['id'] == row['id'])) continue;
+          budget -= utf8.encode(jsonEncode(row)).length;
+          if (budget < 0) break;
+          rows.add(Map<String, Object>.from(row));
+        }
+      }
+      chats[thread] = {'at': savedAt, 'peer': peer, 'rows': rows};
       while (chats.length > limit) {
         chats.remove(chats.keys.first);
       }
       await _write(user, chats);
+      if (generation == _generation && incoming.isNotEmpty) {
+        onStored?.call(incoming);
+      }
     });
   }
 

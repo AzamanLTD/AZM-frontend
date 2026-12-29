@@ -647,7 +647,12 @@ class ParcelHistory extends StatelessWidget {
                     ? HugeIconsStroke.checkmarkCircle02
                     : HugeIconsStroke.clock01,
                 title: s.words,
-                subtitle: [dayAndClock(s.at), ?s.by, ?s.note].join(' · '),
+                subtitle: [
+                  dayAndClock(s.at),
+                  ?s.confirmation,
+                  ?s.by,
+                  ?s.note,
+                ].join(' · '),
               ),
           ],
         );

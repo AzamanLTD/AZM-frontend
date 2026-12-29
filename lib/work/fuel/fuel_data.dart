@@ -2,13 +2,10 @@
 // =============================================================================
 // FUEL on a pump attendant's phone (Work mode).
 //
-// DEMO ONLY, against a PROPOSED contract. The backend has no fuel permission
-// keys, no FuelSale state machine and no station routes (see the mocks'
-// README). The contract is at the top of lib/demo/handlers/
-// work_fuel_handlers.dart. A real workplace shows fuel_station_section.dart
-// instead. A server that grants these rights but lacks the routes answers 404
-// and the screens say so; nothing is invented, and nothing is ever shown as
-// paid before the server says so.
+// DEMO ONLY. The proposed pump and sale contract lives in
+// lib/demo/handlers/work_fuel_handlers.dart. A real workplace opens
+// fuel_station_section.dart and receives requests through fuel_requests.dart.
+// Those requests cannot authorise a pump or establish payment.
 //
 // Rules kept here: a grade with no price shows "—" and cannot be sold; a
 // pump request can be authorised only after the provider has confirmed the

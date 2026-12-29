@@ -749,8 +749,11 @@ void main() {
           ],
         ),
       );
+      final notice = find.textContaining('separate rider fee');
+      expect(notice, findsNothing);
       await tester.tap(find.byKey(const ValueKey('cart-fulfilment-delivery')));
       await _frames(tester);
+      expect(notice, findsOneWidget);
       expect(find.byKey(const ValueKey('cart-address-ad-2')), findsOneWidget);
       expect(find.byKey(const ValueKey('cart-directions')), findsOneWidget);
       await tester.enterText(

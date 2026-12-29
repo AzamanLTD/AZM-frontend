@@ -4,11 +4,9 @@
 // open, holiday hours, its phone and directions. The same facts as the business
 // portal's Fuel stations page, read only.
 //
-// On top, for who may say it: what each station has and what it costs
-// (business_fuel/fuel_board_body.dart).
-//
-// Pumps, tanks, walk-in sales and meter readings are left out because the
-// server records none of them (see fuel_station_data.dart).
+// An attendant can match a driver's reference and amount at a station they
+// manage. The availability board remains separate. A request needs no price
+// and its acknowledgement records neither payment nor fuel delivered.
 // =============================================================================
 
 import 'dart:async';
@@ -24,8 +22,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'package:azaman/business_fuel/fuel_board_body.dart';
 import 'package:azaman/business_fuel/fuel_board_data.dart';
+import 'package:azaman/config.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/work/fuel/fuel_requests.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -168,6 +168,13 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.access.can(kFuelBoardRight)) ...[
+          if (!AppConfig.demoMode && _key.businessId.isNotEmpty)
+            FuelRequests(
+              key: ValueKey('fuel-requests-${_key.businessId}'),
+              stationKey: _key,
+              businessName: widget.access.business.businessName,
+              clock: widget.clock,
+            ),
           FuelBoardBody(
             key: const ValueKey('work-fuel-board'),
             canAudit: widget.access.can('audit.view'),
@@ -281,7 +288,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
           kind: WorkNoteKind.info,
           icon: HugeIconsStroke.fuelStation,
           text:
-              'Pump sales and meter readings are not in Azaman yet. Keep recording them the way your station does now.',
+              'Check the driver’s reference and amount. Confirm payment separately at the station.',
         ),
       ],
     );

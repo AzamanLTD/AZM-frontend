@@ -1,5 +1,10 @@
-import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'dart:async';
+import 'package:azaman/marketplace/fuel/fuel_request_api.dart';
+import 'package:azaman/marketplace/fuel/pump_note_page.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
@@ -11,6 +16,34 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:geolocator/geolocator.dart';
+
+class _Driver extends AuthProvider {
+  @override
+  User get user => User.fromJson({'id': '21'});
+
+  @override
+  bool get isAuthenticated => true;
+}
+
+class _Requests extends Fake implements FuelRequestApi {
+  @override
+  String get userId => '21';
+  int posts = 0;
+
+  @override
+  Future<FuelRequest?> current() async => null;
+
+  @override
+  Future<FuelRequest> create({
+    required String locationId,
+    required String businessProfileId,
+    required String grade,
+    required String amountGhs,
+  }) async {
+    posts++;
+    throw StateError('Opening a station must not submit a request.');
+  }
+}
 
 class _Location extends NearbyLocationResolver {
   int calls = 0;
@@ -37,6 +70,8 @@ class _Location extends NearbyLocationResolver {
 }
 
 class _Api extends BusinessService {
+  final requests = _Requests();
+
   /// What each station says it has, by its name.
   Map<String, List<Map<String, dynamic>>> boards = {};
   Map<String, String> open = {};
@@ -46,8 +81,8 @@ class _Api extends BusinessService {
   BusinessPage page(String name) => (
     businesses: [
       BusinessProfile.fromJson({
-        'id': name,
-        'bizId': name,
+        'id': 'profile-id',
+        'bizId': 'public-code',
         'businessName': name,
         'category': 'FUEL',
         'isVerified': true,
@@ -56,6 +91,21 @@ class _Api extends BusinessService {
     nextCursor: null,
     hasMore: false,
   );
+
+  @override
+  Future<List<BusinessLocation>> getPublicLocations(String bizId) async {
+    expect(bizId, 'public-code');
+    return [
+      BusinessLocation.fromJson({'id': 'east', 'label': 'East branch'}),
+      BusinessLocation.fromJson({'label': 'Missing id'}),
+      BusinessLocation.fromJson({
+        'id': 'west',
+        'label': 'Other owner',
+        'businessProfileId': 'other',
+      }),
+    ];
+  }
+
   @override
   Future<BusinessPage> searchBusinesses({
     String? q,
@@ -130,6 +180,8 @@ Future<void> _open(
     ProviderScope(
       overrides: [
         businessServiceProvider.overrideWithValue(api),
+        authProvider.overrideWith((ref) => _Driver()),
+        fuelRequestApiProvider.overrideWithValue(api.requests),
         storefrontExperienceProvider('a').overrideWith(
           (ref) async => {
             'presentation': {
@@ -176,21 +228,27 @@ void main() {
       expect(api.nearby, 1);
       expect(find.text('Central'), findsOneWidget);
       expect(find.text('2.1 km away'), findsOneWidget);
-      expect(find.text('Choose pump'), findsOneWidget);
+      expect(find.text('Request fuel'), findsOneWidget);
       expect(find.byTooltip('Directions to Central'), findsNothing);
       expect(find.text('Copy address'), findsNothing);
       for (final label in ['Far', 'Closed', 'Wrong', 'Unknown', 'Unverified']) {
         expect(find.text(label), findsNothing);
       }
-      await t.ensureVisible(find.text('Choose pump'));
+      await t.ensureVisible(find.text('Request fuel'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Choose pump'));
+      await t.tap(find.text('Request fuel'));
       await t.pumpAndSettle();
-      await t.tap(find.text('Central · Market Road'));
-      await t.pumpAndSettle();
-      expect(find.text('Quick fill'), findsOneWidget);
-      expect(find.byType(TextField), findsNWidgets(2));
-      await t.pageBack();
+      final page = t.widget<PumpNotePage>(find.byType(PumpNotePage));
+      expect(page.businessId, 'a');
+      expect(page.station.id, 'Central');
+      expect(page.title, 'Station A');
+      expect(find.byKey(const ValueKey('fuel-driver-amount')), findsOneWidget);
+      expect(find.byKey(const ValueKey('fuel-driver-send')), findsOneWidget);
+      expect(find.byType(AmountKeypad), findsOneWidget);
+      expect(find.text('Send to attendant'), findsOneWidget);
+      expect(find.text('Pump number'), findsNothing);
+      expect(api.requests.posts, 0);
+      await t.binding.handlePopRoute();
       await t.pumpAndSettle();
       await t.tap(find.text('All stations'));
       await t.pumpAndSettle();
@@ -199,6 +257,58 @@ void main() {
       expect(find.text('First station'), findsOneWidget);
     },
   );
+  testWidgets(
+    'public branches inherit their verified parent profile and title',
+    (t) async {
+      final api = _Api();
+      await _open(t, api, _Location());
+      await t.tap(find.text('All stations'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('View branches'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('View branches'));
+      await t.pumpAndSettle();
+      expect(find.text('Missing id'), findsNothing);
+      expect(find.text('Other owner'), findsNothing);
+      await t.ensureVisible(find.text('Request fuel'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Request fuel'));
+      await t.pumpAndSettle();
+      final page = t.widget<PumpNotePage>(find.byType(PumpNotePage));
+      expect(page.businessId, 'profile-id');
+      expect(page.title, 'First station');
+      expect(page.station.id, 'east');
+      expect(api.requests.posts, 0);
+    },
+  );
+
+  testWidgets('the studio preview still uses the saved ticket layout', (
+    t,
+  ) async {
+    final api = _Api();
+    await _open(t, api, _Location());
+    final context = t.element(find.byType(FuelEntranceScreen));
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => PumpNotePage(
+            businessId: 'a',
+            station: BusinessLocation.fromJson({
+              'id': 'Central',
+              'label': 'Central',
+              'address': 'Market Road',
+            }),
+            title: 'Station A',
+            asPreview: true,
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Quick fill'), findsOneWidget);
+    expect(find.byType(TextField), findsNWidgets(2));
+    expect(api.requests.posts, 0);
+  });
   testWidgets('a driver picks a fuel and sees only who has it now', (t) async {
     Map<String, dynamic> line(
       String grade,

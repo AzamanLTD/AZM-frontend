@@ -46,6 +46,7 @@ String? businessNoticePage(
   return switch (opens) {
     'ORDER' => of((b) => AzRoutes.businessOrders(b, order: id('orderId'))),
     'REVIEW' => of((b) => AzRoutes.businessReviews(b, review: id('reviewId'))),
+    'FUEL_REQUESTS' when !mine => of(AzRoutes.businessFuel),
     'VEHICLE' => of(AzRoutes.businessVehicles),
     'INVOICE' => of(
       (b) => AzRoutes.businessInvoices(b, invoice: id('invoiceId')),

@@ -101,6 +101,60 @@ class _Server {
 
 bool _private(http.Request r) => r.url.path.endsWith('/business/locations');
 
+class _Incoming {
+  Map<String, dynamic> request = {
+    'id': 'request1',
+    'businessProfileId': 'b1',
+    'acknowledgedAt': null,
+    'locationId': 's1',
+    'station': 'Tema Road',
+    'reference': 'K7M4RT',
+    'grade': 'DIESEL',
+    'amountGhs': '150.01',
+    'createdAt': '2026-12-22T09:59:00.000Z',
+    'expiresAt': '2026-12-22T10:05:00.000Z',
+    'status': 'PENDING',
+  };
+  bool visible = true, refused = false;
+  Map<String, dynamic>? reply;
+  final writes = <http.Request>[];
+  int reads = 0;
+  http.Response answer(http.Request r) {
+    http.Response ok(Map<String, dynamic> body) =>
+        http.Response(jsonEncode({'success': true, ...body}), 200);
+    if (r.url.path.endsWith('/fuel/requests')) {
+      reads++;
+      if (refused) return _no(403, 'Station access removed.');
+      return ok({
+        'requests': [if (visible) request],
+      });
+    }
+    if (r.method == 'POST') {
+      writes.add(r);
+      visible = false;
+      return ok({
+        'request':
+            reply ??
+            {
+              ...request,
+              'status': 'ACKNOWLEDGED',
+              'acknowledgedAt': _tuesday.toIso8601String(),
+            },
+      });
+    }
+    if (r.url.path.endsWith('/fuel/stations')) {
+      return ok({
+        'everyStation': false,
+        'grades': [],
+        'stations': [
+          {'id': 's1', 'label': 'Tema Road', 'board': []},
+        ],
+      });
+    }
+    return _ok([_publicRow()]);
+  }
+}
+
 StationStatus _statusOf(
   Map<String, dynamic> row,
   DateTime now, {
@@ -481,6 +535,178 @@ void main() {
       expect(find.byKey(const ValueKey('price-PETROL')), findsNothing);
       expect(server.paths.where((p) => p.contains('/fuel/')), isEmpty);
     });
+
+    testWidgets(
+      'proposed pump permissions never open simulated work in a real session',
+      (tester) async {
+        final server = _Server((_) => _ok([_publicRow()]));
+        await show(
+          tester,
+          server,
+          WorkFuelSection(
+            access: _access({'fuel.pumps.attend', 'fuel.shifts.manage'}),
+            tone: WorkTone.of(null),
+          ),
+        );
+        expect(find.byKey(const Key('station-s1')), findsOneWidget);
+        expect(find.byKey(const Key('fuel-view-pumps')), findsNothing);
+        expect(find.byKey(const Key('fuel-view-walkin')), findsNothing);
+        expect(find.byKey(const Key('fuel-view-shift')), findsNothing);
+        expect(server.paths.where((path) => path.contains('/fuel/')), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'an amount can be acknowledged without prices after checking the reference',
+      (tester) async {
+        final incoming = _Incoming();
+        final server = _Server(incoming.answer);
+        await show(tester, server, station({'fuel.board.manage'}));
+        expect(find.text('Station requests'), findsOneWidget);
+        expect(find.text('K7M 4RT'), findsOneWidget);
+        expect(find.textContaining('150.01'), findsOneWidget);
+        expect(find.textContaining('Not paid'), findsOneWidget);
+        expect(find.byKey(const Key('fuel-view-pumps')), findsNothing);
+        await tap(tester, 'fuel-check-request1');
+        expect(
+          find.textContaining('Check the reference and amount'),
+          findsOneWidget,
+        );
+        expect(incoming.writes, isEmpty);
+        await tap(tester, 'fuel-ack-confirm');
+        final saved = incoming.writes.single;
+        expect(
+          saved.url.path,
+          endsWith(
+            '/business-os/fuel/stations/s1/requests/request1/acknowledge',
+          ),
+        );
+        expect(jsonDecode(saved.body), isEmpty);
+        expect(saved.headers['x-azaman-business'], 'b1');
+        expect(
+          find.textContaining('K7M 4RT acknowledged at 10:00. Not paid.'),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Tema Road · Diesel'), findsOneWidget);
+        expect(find.textContaining('150.01'), findsOneWidget);
+        expect(find.byKey(const Key('fuel-check-request1')), findsNothing);
+        expect(incoming.reads, greaterThanOrEqualTo(3));
+      },
+    );
+
+    testWidgets(
+      'a cancelled review or a lost station assignment sends nothing',
+      (tester) async {
+        final incoming = _Incoming();
+        await show(
+          tester,
+          _Server(incoming.answer),
+          station({'fuel.board.manage'}),
+        );
+        await tap(tester, 'fuel-check-request1');
+        await tester.tap(find.text('Cancel'));
+        await settle(tester);
+        expect(incoming.writes, isEmpty);
+        await tap(tester, 'fuel-check-request1');
+        incoming.refused = true;
+        await tap(tester, 'fuel-ack-confirm');
+        expect(incoming.writes, isEmpty);
+        expect(find.byKey(const Key('fuel-last-ack')), findsNothing);
+        expect(find.text('K7M 4RT'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a different workplace and a rounded amount never open a review',
+      (tester) async {
+        final incoming = _Incoming();
+        incoming.request['businessProfileId'] = 'b2';
+        await show(
+          tester,
+          _Server(incoming.answer),
+          station({'fuel.board.manage'}),
+        );
+        expect(find.text('K7M 4RT'), findsNothing);
+        incoming.request['businessProfileId'] = 'b1';
+        incoming.request['amountGhs'] = '150.015';
+        await tap(tester, 'fuel-requests-refresh');
+        expect(find.byKey(const Key('fuel-check-request1')), findsNothing);
+        expect(incoming.writes, isEmpty);
+      },
+    );
+
+    testWidgets('a request changed during review is never acknowledged', (
+      tester,
+    ) async {
+      final incoming = _Incoming();
+      await show(
+        tester,
+        _Server(incoming.answer),
+        station({'fuel.board.manage'}),
+      );
+      await tap(tester, 'fuel-check-request1');
+      incoming.request['amountGhs'] = '151.02';
+      await tap(tester, 'fuel-ack-confirm');
+      expect(incoming.writes, isEmpty);
+      expect(find.textContaining('request changed or expired'), findsOneWidget);
+      expect(find.textContaining('151.02'), findsOneWidget);
+    });
+
+    testWidgets('an unrelated response cannot confirm the driver’s request', (
+      tester,
+    ) async {
+      final incoming = _Incoming();
+      incoming.reply = {
+        ...incoming.request,
+        'locationId': 'other',
+        'status': 'ACKNOWLEDGED',
+        'acknowledgedAt': _tuesday.toIso8601String(),
+      };
+      await show(
+        tester,
+        _Server(incoming.answer),
+        station({'fuel.board.manage'}),
+      );
+      await tap(tester, 'fuel-check-request1');
+      await tap(tester, 'fuel-ack-confirm');
+      expect(
+        find.textContaining('Acknowledgement not confirmed'),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('fuel-last-ack')), findsNothing);
+      expect(incoming.writes, hasLength(1));
+    });
+
+    testWidgets(
+      'polling and resuming hide expired and newly forbidden requests',
+      (tester) async {
+        final incoming = _Incoming()..visible = false;
+        await show(
+          tester,
+          _Server(incoming.answer),
+          station({'fuel.board.manage'}),
+        );
+        expect(find.text('Ready for requests'), findsOneWidget);
+        incoming.visible = true;
+        await tester.pump(const Duration(seconds: 12));
+        await settle(tester);
+        expect(find.text('K7M 4RT'), findsOneWidget);
+        incoming.request['expiresAt'] = _tuesday.toIso8601String();
+        await tap(tester, 'fuel-requests-refresh');
+        expect(find.text('K7M 4RT'), findsNothing);
+        incoming.refused = true;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await settle(tester);
+        expect(find.text('Station access removed.'), findsOneWidget);
+        expect(find.byKey(const Key('fuel-check-request1')), findsNothing);
+        expect(incoming.writes, isEmpty);
+      },
+    );
 
     testWidgets('who may say what there is says it on top, in one tap', (
       tester,

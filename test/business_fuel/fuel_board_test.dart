@@ -48,6 +48,8 @@ class _Station extends BusinessServer {
 
   bool everyStation = true;
   Answer? readFailure;
+  Json? pending;
+  int requestReads = 0;
   Answer? bulkFailure;
   String? replyStation;
   final grades = ['PETROL', 'PREMIUM', 'DIESEL', 'LPG'];
@@ -64,24 +66,45 @@ class _Station extends BusinessServer {
   };
 
   @override
-  Answer read(String path, Map<String, String> query) =>
-      readFailure ??
-      (
+  Answer read(String path, Map<String, String> query) {
+    if (path == '/fuel/requests') {
+      requestReads++;
+      return (
         200,
         {
           'success': true,
-          'freshHours': 12,
-          'everyStation': everyStation,
-          'grades': [
-            for (final g in grades)
-              {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
-          ],
-          'stations': [for (final id in boards.keys) _stop(id)],
+          'requests': [if (pending != null) pending],
         },
       );
+    }
+    if (path != '/fuel/stations') throw StateError(path);
+    return readFailure ??
+        (
+          200,
+          {
+            'success': true,
+            'freshHours': 12,
+            'everyStation': everyStation,
+            'grades': [
+              for (final g in grades)
+                {'id': g, 'label': _line(g, true)['label'], 'unit': 'litre'},
+            ],
+            'stations': [for (final id in boards.keys) _stop(id)],
+          },
+        );
+  }
 
   @override
   Answer act(String method, String path, Json body) {
+    if (path == '/fuel/stations/tema/requests/r1/acknowledge') {
+      final saved = {
+        ...pending!,
+        'status': 'ACKNOWLEDGED',
+        'acknowledgedAt': _now.toIso8601String(),
+      };
+      pending = null;
+      return (200, {'success': true, 'request': saved});
+    }
     final parts = path.split('/');
     if (path.startsWith('/fuel/grades/')) {
       if (bulkFailure != null) return bulkFailure!;
@@ -157,6 +180,85 @@ bool _chosen(WidgetTester tester, String key) =>
     tester.widget<SettingsButton>(byKey('fuel-$key')).solid;
 
 void main() {
+  Json request() => {
+    'id': 'r1',
+    'businessProfileId': 'b1',
+    'locationId': 'tema',
+    'station': 'Tema Road',
+    'reference': 'Z7AB45',
+    'amountGhs': '80.75',
+    'grade': 'LPG',
+    'status': 'PENDING',
+    'createdAt': _ago(const Duration(minutes: 1)),
+    'expiresAt': _now.add(const Duration(minutes: 9)).toIso8601String(),
+    'acknowledgedAt': null,
+  };
+
+  testWidgets(
+    'an owner can match and acknowledge a request without an employment or price',
+    (tester) async {
+      final server = _Station()
+        ..boards = {'tema': []}
+        ..pending = request();
+      await _show(tester, server);
+      expect(find.text('Station requests'), findsOneWidget);
+      expect(find.text('Z7A B45'), findsOneWidget);
+      expect(find.textContaining('80.75'), findsOneWidget);
+      expect(find.text('Not paid'), findsOneWidget);
+      await tapKey(tester, 'fuel-check-r1');
+      expect(find.textContaining('Tema Road · LPG'), findsOneWidget);
+      expect(server.said, isEmpty);
+      await tapKey(tester, 'fuel-ack-confirm');
+      expect(server.said, hasLength(1));
+      expect(server.last.method, 'POST');
+      expect(server.last.path, '/fuel/stations/tema/requests/r1/acknowledge');
+      expect(server.last.body, isEmpty);
+      expect(server.requestReads, greaterThanOrEqualTo(3));
+      expect(byKey('fuel-check-r1'), findsNothing);
+      expect(
+        find.textContaining('Z7A B45 acknowledged at 12:00. Not paid.'),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets('a refused business never reveals a pending request', (
+    tester,
+  ) async {
+    final server = _Station()
+      ..pending = request()
+      ..readFailure = (403, {'success': false, 'message': 'Access refused.'});
+    await _show(tester, server);
+    expect(server.requestReads, 0);
+    expect(find.text('Z7A B45'), findsNothing);
+    expect(find.byType(SettingsProblem), findsOneWidget);
+    expect(server.said, isEmpty);
+  });
+
+  testWidgets(
+    'losing access during review closes the queue and prevents a write',
+    (tester) async {
+      final server = _Station()..pending = request();
+      await _show(tester, server);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(FuelBoardScreen)),
+        listen: false,
+      );
+      await tapKey(tester, 'fuel-check-r1');
+      server.readFailure = (
+        403,
+        {'success': false, 'message': 'Access refused.'},
+      );
+      scope.invalidate(fuelBoardProvider('b1'));
+      await settle(tester);
+      await tapKey(tester, 'fuel-ack-confirm');
+      expect(server.said, isEmpty);
+      expect(byKey('fuel-check-r1'), findsNothing);
+      expect(byKey('fuel-last-ack'), findsNothing);
+      expect(find.byType(SettingsProblem), findsOneWidget);
+    },
+  );
+
   test('a word grows old on a page that stays open', () {
     final line = FuelLine.tryParse(_line('PETROL', true, price: '15.50'))!;
     expect(line.wordsAt(_now), 'Available, 20 min ago');

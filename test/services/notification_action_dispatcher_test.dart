@@ -135,6 +135,44 @@ void main() {
       expect(a.route, '/savings');
     });
 
+    test(
+      'fuel notices target the right business or the signed-in driver only',
+      () {
+        const staff = {
+          'action': 'OPEN_WORK',
+          'side': 'BUSINESS',
+          'opens': 'FUEL_REQUESTS',
+          'businessId': 'b1',
+          'route': '/worker',
+        };
+        expect(
+          NotificationActionDispatcher.resolve(staff).route,
+          '/business-fuel?business=b1',
+        );
+        expect(
+          NotificationActionDispatcher.resolve({
+            ...staff,
+            'businessId': 'fake&business=b2',
+          }).route,
+          '/worker',
+        );
+        expect(
+          NotificationActionDispatcher.resolve({
+            ...staff,
+            'side': 'WORKER',
+          }).route,
+          '/worker',
+        );
+        expect(
+          NotificationActionDispatcher.resolve({
+            'action': 'OPEN_MARKETPLACE',
+            'category': 'FUEL',
+            'route': '/business-market',
+          }).route,
+          '/business-market?category=FUEL',
+        );
+      },
+    );
     // OPEN_MARKETPLACE is the stores marketplace.
     test(
       'OPEN_MARKETPLACE opens the stores marketplace, a store, or a category',

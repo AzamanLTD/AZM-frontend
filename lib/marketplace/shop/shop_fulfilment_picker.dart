@@ -87,6 +87,11 @@ class ShopFulfilmentPicker extends ConsumerWidget {
         ),
         if (delivery) ...[
           const SizedBox(height: 12),
+          Text(
+            'The store may propose a separate rider fee. You can review it before dispatch.',
+            style: TextStyle(color: colors.textSecondary, fontSize: 13),
+          ),
+          const SizedBox(height: 12),
           _AddressList(
             colors: colors,
             addressId: addressId,

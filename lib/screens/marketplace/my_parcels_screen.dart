@@ -288,7 +288,14 @@ class _WaybillState extends ConsumerState<MyParcelScreen>
 
   static List<Widget> _about(AzTwoTone tone, SettingsLook look, MyParcel p) => [
     StepQuestion(p.what, look: look, under: p.words),
-    if (p.code case final code?) ...[
+    if (p.codeBlocked) ...[
+      SettingsNote(
+        'The collection code is blocked. Ask the station for a new code, '
+        'then pull down to refresh.',
+        look: look,
+      ),
+      rideGap,
+    ] else if (p.code case final code?) ...[
       SettingsCard(
         tone: tone,
         children: [

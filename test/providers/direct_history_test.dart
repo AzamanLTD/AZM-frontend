@@ -8,6 +8,7 @@ import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/direct_history.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,13 +17,14 @@ import '../support/chat_server_fake.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeChatServer server;
+  late FakeChatSocket socket;
   late Map<String, String> kept;
   setUpAll(() => FakeChatServer.install(() => server));
   setUp(() {
     server = FakeChatServer()
       ..add(1, 3)
       ..person = {'id': friend};
-    prepareChat();
+    socket = prepareChat();
     useSecureStorage(kept = {});
   });
   tearDown(() => SocketService.instance.rawSocketForTesting = null);
@@ -138,6 +140,75 @@ void main() {
       await tester.pump(const Duration(milliseconds: 10));
     }
   }
+
+  List<dynamic> receipts() => [
+    for (final (event, body) in socket.sent)
+      if (event == 'friend_messages_stored') body,
+  ];
+
+  testWidgets('only saved peer text is acknowledged on load and live', (
+    tester,
+  ) async {
+    server.messages[1]['senderId'] = me;
+    server.messages[2]['replyToId'] = 'm1';
+    final app = session();
+    await settle(tester);
+    expect(receipts(), [
+      {
+        'friendshipId': 'f1',
+        'messageIds': ['m1'],
+      },
+    ]);
+    socket.receive('friend_message', row(4));
+    socket.receive('friend_message', row(4));
+    socket.receive('friend_message', {...row(5), 'disappearAfterSeconds': 10});
+    socket.receive('friend_message', {...row(6), 'friendshipId': 'f2'});
+    expect(receipts(), hasLength(1));
+    await settle(tester);
+    expect(receipts(), hasLength(2));
+    expect(receipts().last, {
+      'friendshipId': 'f1',
+      'messageIds': ['m4'],
+    });
+    final stored = await DirectHistory().restore('$me', 'f1', '$friend');
+    expect(stored.map((m) => m.id), ['m4', 'm2', 'm1']);
+    app.dispose();
+  });
+
+  testWidgets('lost connection retries the saved page only on reconnect', (
+    tester,
+  ) async {
+    socket.connected = false;
+    final app = session();
+    await settle(tester);
+    expect(receipts(), isEmpty);
+    socket.connected = true;
+    socket.receive('connect');
+    await settle(tester);
+    expect(receipts().single['messageIds'], ['m3', 'm2', 'm1']);
+    socket.receive('friend_message', row(4));
+    await app.read(directHistoryProvider).clear();
+    await settle(tester);
+    expect(receipts(), hasLength(1));
+    expect(kept, isNot(contains(DirectHistory.key)));
+    app.dispose();
+  });
+
+  testWidgets('failed secure writes cannot confirm delivery', (tester) async {
+    TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger
+        .setMockMethodCallHandler(
+          const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+          (call) async {
+            if (call.method == 'write') throw PlatformException(code: 'full');
+            return null;
+          },
+        );
+    final app = session();
+    await settle(tester);
+    expect(receipts(), isEmpty);
+    expect(app.read(premiumChatProvider(params)).messages, hasLength(3));
+    app.dispose();
+  });
 
   testWidgets(
     'network loss after reopening restores a known chat and a fresh page removes absent rows',

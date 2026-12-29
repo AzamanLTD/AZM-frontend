@@ -51,6 +51,7 @@ class FloorLine {
 
   /// Since when a waiter keeps it back for a later course.
   final DateTime? heldAt;
+  final DateTime? estimatedReadyAt;
   const FloorLine({
     required this.tabItemId,
     required this.name,
@@ -59,6 +60,7 @@ class FloorLine {
     this.lineTotalGhs,
     this.note,
     this.heldAt,
+    this.estimatedReadyAt,
   });
 
   factory FloorLine.fromJson(Map<String, dynamic> j) => FloorLine(
@@ -69,6 +71,7 @@ class FloorLine {
     lineTotalGhs: _str(j['lineTotalGhs']),
     note: _str(j['note']),
     heldAt: _date(j['heldAt']),
+    estimatedReadyAt: _date(j['estimatedReadyAt']),
   );
 
   bool get isCourseHeld => heldAt != null;

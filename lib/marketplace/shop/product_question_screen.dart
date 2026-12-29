@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'chat_fulfilment.dart';
+import 'shop_fulfilment.dart';
 
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -31,6 +32,7 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required this.product,
   }) : businessId = null,
        name = null,
+       orderId = null,
        tripId = null,
        tripLabel = null,
        canReply = true;
@@ -39,6 +41,7 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required String this.businessId,
     required String this.name,
     required this.canReply,
+    this.orderId,
   }) : business = null,
        tripId = null,
        tripLabel = null,
@@ -54,8 +57,10 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required String this.tripLabel,
   }) : business = null,
        product = null,
+       orderId = null,
        canReply = true;
   final String? businessId, name;
+  final String? orderId;
 
   /// The trip asked about, and how the passenger sees it named.
   final String? tripId, tripLabel;
@@ -112,6 +117,47 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
 
   /// The trip was named to the operator, so messages go to the conversation.
   bool _tripNamed = false;
+  bool _orderNamed = false;
+
+  // A question is plain conversation. Its reference never authorizes an
+  // order action. Only this customer's order read supplies context.
+  ShopOrderView? _matchingOrder(AsyncValue<ShopOrderView>? state) {
+    final order = state?.asData?.value;
+    if (order == null ||
+        order.id != widget.orderId ||
+        order.storeId != _businessId ||
+        order.supportReference == null) {
+      return null;
+    }
+    return order;
+  }
+
+  String _progress(ShopOrderView order) {
+    if (order.isCancelled) return 'Cancelled';
+    return switch (order.status) {
+      'REFUNDED' => 'Refunded',
+      'EXPIRED' => 'Expired',
+      'COMPLETED' => 'Completed',
+      _ when order.awaitingShop => 'Waiting for store',
+      _ when order.deliveryFee?.status == 'PENDING' => 'Review delivery fee',
+      _
+          when order.stage != null ||
+              order.status == 'AWAITING_PAYMENT' ||
+              order.status == 'PAID' =>
+        shopStageWord(order.stage),
+      _ => '—',
+    };
+  }
+
+  String _prefix(ShopOrderView? order) =>
+      order == null || _orderNamed ? '' : 'Order ${order.orderRef}: ';
+
+  void _reload() {
+    if (widget.orderId case final id?) {
+      ref.invalidate(myShopOrderProvider(id));
+    }
+    _request();
+  }
 
   /// Why the server takes no message here. It stands in for the composer.
   String? _stopped;
@@ -155,7 +201,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _updateVisibility();
     if (_active && state == AppLifecycleState.resumed && !_busy && !_check) {
-      _request();
+      _reload();
     }
   }
 
@@ -262,8 +308,19 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       });
       return;
     }
-    final text = _draft.text.trim();
-    if (_busy || (send && (text.isEmpty || _history == null || _check))) return;
+    final draft = _draft.text.trim();
+    if (_busy || (send && (draft.isEmpty || _history == null || _check))) {
+      return;
+    }
+    var text = draft;
+    if (send && widget.orderId != null) {
+      final order = _matchingOrder(
+        ref.read(myShopOrderProvider(widget.orderId!)),
+      );
+      if (order == null) return;
+      text = '${_prefix(order)}$draft';
+      if (text.length > 1000) return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -301,6 +358,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         final message = _read(body['message']);
         if (!message.mine) throw const FormatException();
         _tripNamed = true;
+        _orderNamed = true;
         _history = [..._history!, message];
         _draft.clear();
         if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -390,6 +448,10 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       );
     }
     final history = _history;
+    final orderState = widget.orderId == null
+        ? null
+        : ref.watch(myShopOrderProvider(widget.orderId!));
+    final order = _matchingOrder(orderState);
 
     final shop = widget.name ?? widget.business!.businessName;
     final compact =
@@ -436,7 +498,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         actions: [
           IconButton(
             tooltip: 'Refresh messages',
-            onPressed: _busy ? null : () => _request(),
+            onPressed: _busy ? null : _reload,
             icon: const Icon(HugeIconsStroke.refresh01),
           ),
         ],
@@ -445,7 +507,25 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         top: false,
         child: Column(
           children: [
-            if (!_isTrip &&
+            if (orderState != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    order == null
+                        ? orderState.isLoading
+                              ? 'Checking order…'
+                              : 'Order unavailable. Refresh to check again.'
+                        : '${order.orderRef} · ${_progress(order)}${_orderNamed || compact ? '' : '\nYour first message includes this reference.'}',
+                    style: TextStyle(color: c.textPrimary),
+                    maxLines: compact ? 1 : 3,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            if (orderState == null &&
+                !_isTrip &&
                 widget.canReply &&
                 _stopped == null &&
                 !compact &&
@@ -544,7 +624,10 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                           ),
                           if (_draft.text.isEmpty)
                             for (final prompt in [
-                              if (_isTrip) ...[
+                              if (orderState != null) ...[
+                                'Can you update me on my order?',
+                                'I need help with this order.',
+                              ] else if (_isTrip) ...[
                                 'Where do I board?',
                                 'How much luggage can I bring?',
                               ] else ...[
@@ -682,7 +765,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                             child: TextField(
                               controller: _draft,
                               readOnly: _busy,
-                              maxLength: 1000,
+                              maxLength: 1000 - _prefix(order).length,
                               minLines: 1,
                               maxLines: compact ? 1 : 4,
                               onChanged: (_) => setState(() {}),
@@ -723,6 +806,11 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                                 AppConfig.demoMode ||
                                     _busy ||
                                     _check ||
+                                    (orderState != null && order == null) ||
+                                    (order != null &&
+                                        _prefix(order).length +
+                                                _draft.text.trim().length >
+                                            1000) ||
                                     _draft.text.trim().isEmpty
                                 ? null
                                 : () => _request(send: true),

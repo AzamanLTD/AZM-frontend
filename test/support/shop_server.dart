@@ -20,7 +20,10 @@ Json orderJson(String id, [Json more = const {}]) => {
     {'stage': 'PLACED', 'done': true, 'at': '2026-12-25T10:00:00Z'},
     {'stage': 'ACCEPTED', 'done': false},
     {'stage': 'PACKED', 'done': false},
-    {'stage': 'READY', 'done': false},
+    {
+      'stage': more['fulfilment'] == 'DELIVERY' ? 'OUT_FOR_DELIVERY' : 'READY',
+      'done': false,
+    },
     {'stage': 'HANDED_OVER', 'done': false},
   ],
   'nextStages': ['ACCEPTED'],

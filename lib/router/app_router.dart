@@ -118,6 +118,7 @@ import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
 import 'package:azaman/screens/susu/susu_hub_screen.dart';
 import 'package:azaman/screens/transaction_history_screen.dart';
 // V3 Marketplace Sprint (2026-06-21) — Premium Marketplace surfaces.
+import 'package:azaman/marketplace/fuel/fuel_notice_landing.dart';
 import 'package:azaman/screens/marketplace/marketplace_home_screen.dart';
 import 'package:azaman/screens/marketplace/marketplace_mix_screen.dart';
 import 'package:azaman/router/transitions.dart';
@@ -1074,10 +1075,14 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       name: AzRouteNames.businessMarketHome,
       // ?category=<wire> opens the marketplace on that category (home
       // cards, notifications).
-      builder: (_, state) => MarketplaceHomeScreen(
-        categoriesInNavigation: true,
-        initialCategory: state.uri.queryParameters['category'],
-      ),
+      builder: (_, state) {
+        final category = state.uri.queryParameters['category'];
+        if (category == 'FUEL') return const FuelNoticeLanding();
+        return MarketplaceHomeScreen(
+          categoriesInNavigation: true,
+          initialCategory: category,
+        );
+      },
     ),
     GoRoute(
       path: '/business-market/:bizId/hotel-booking',

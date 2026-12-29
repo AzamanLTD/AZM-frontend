@@ -218,7 +218,7 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Choose your station, enter the pump number and show your request to the attendant. Near me uses your location once.',
+                            'Choose your station and fuel, then enter an amount in cedis for the attendant. Near me uses your location once.',
                             style: TextStyle(
                               color: ink.withValues(alpha: .81),
                               height: 1.5,
@@ -631,7 +631,8 @@ class _DirectoryState extends ConsumerState<_Directory> {
         for (final b in result.locations) {
           final km = b.distanceKmOrNull;
           if (b.isActive &&
-              b.id.isNotEmpty &&
+              _knownId(b.id) &&
+              _knownId(b.businessProfileId) &&
               b.businessCategory == 'FUEL' &&
               (b.businessVerified == true || b.businessTesting) &&
               km != null &&
@@ -656,7 +657,7 @@ class _DirectoryState extends ConsumerState<_Directory> {
               (b.isVerified || b.isTesting) &&
               !b.isSuspended &&
               b.bizId.isNotEmpty &&
-              b.id.isNotEmpty) {
+              _knownId(b.id)) {
             stations[b.bizId] = b;
           }
         }
@@ -1011,6 +1012,7 @@ class _StopState extends ConsumerState<_Stop> {
                             // The public list does not repeat whose they are.
                             (s) =>
                                 s.isActive &&
+                                _knownId(s.id) &&
                                 (s.businessProfileId.isEmpty ||
                                     s.businessProfileId == station.id),
                           )
@@ -1035,13 +1037,7 @@ class _StopState extends ConsumerState<_Stop> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       for (final stop in stops)
-                        _Branch(
-                          stop: stop,
-                          ink: widget.ink,
-                          brand: station.storefrontAccent,
-                          testing: station.isTesting,
-                          bizId: station.bizId,
-                        ),
+                        _Branch(stop: stop, ink: widget.ink, business: station),
                     ],
                   );
                 },
@@ -1053,7 +1049,10 @@ class _StopState extends ConsumerState<_Stop> {
   }
 }
 
-/// A nearby row is already one branch, so its pump action needs no expanding.
+bool _knownId(String value) =>
+    value.trim().isNotEmpty && value.trim() != 'null';
+
+/// A nearby row already identifies one branch.
 class _NearbyStop extends StatelessWidget {
   const _NearbyStop({
     super.key,
@@ -1080,11 +1079,11 @@ class _NearbyStop extends StatelessWidget {
           logoUrl: stop.businessLogoUrl,
           vertical: PortholeVertical.fuel,
           alternate: alternate,
-          onTap: () => _openStation(context, stop, null),
+          onTap: () => _openStation(context, stop),
         ),
         _BranchPanel(
           color: panel,
-          child: _Branch(stop: stop, ink: ink, near: true, bizId: stop.bizId),
+          child: _Branch(stop: stop, ink: ink, near: true),
         ),
       ],
     ),
@@ -1093,17 +1092,18 @@ class _NearbyStop extends StatelessWidget {
 
 void _openStation(
   BuildContext context,
-  BusinessLocation stop,
-  Color? brand, {
-  bool testing = false,
+  BusinessLocation stop, {
+  BusinessProfile? business,
 }) => Navigator.of(context).push(
   MaterialPageRoute<void>(
     builder: (_) => PumpNotePage(
-      businessId: stop.businessProfileId,
+      // Public branch rows may omit the business profile. The directory
+      // has its internal id as well as the public code used for lookup.
+      businessId: business?.id ?? stop.businessProfileId,
       station: stop,
-      title: stop.businessName ?? stop.label,
-      isTesting: stop.businessTesting || testing,
-      brand: brand,
+      title: business?.businessName ?? stop.businessName ?? stop.label,
+      isTesting: stop.businessTesting || (business?.isTesting ?? false),
+      brand: business?.storefrontAccent,
     ),
   ),
 );
@@ -1122,15 +1122,10 @@ class _Branch extends StatelessWidget {
     required this.stop,
     required this.ink,
     this.near = false,
-    this.brand,
-    this.testing = false,
-    this.bizId,
+    this.business,
   });
-  final bool testing;
-
-  /// The business it belongs to, to open its page. Null when not known.
-  final String? bizId;
-  final Color? brand;
+  final BusinessProfile? business;
+  String? get bizId => business?.bizId ?? stop.bizId;
   final Color ink;
   final BusinessLocation stop;
   final bool near;
@@ -1195,9 +1190,8 @@ class _Branch extends StatelessWidget {
               minimumSize: const Size(48, 48),
             ),
             icon: const Icon(HugeIconsStroke.fuelStation, size: 20),
-            label: const Text('Choose pump'),
-            onPressed: () =>
-                _openStation(context, stop, brand, testing: testing),
+            label: const Text('Request fuel'),
+            onPressed: () => _openStation(context, stop, business: business),
           ),
         ],
       ),
