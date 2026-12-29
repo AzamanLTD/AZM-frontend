@@ -388,6 +388,17 @@ class ParcelScreen extends ConsumerStatefulWidget {
 
 class _ParcelScreenState extends ConsumerState<ParcelScreen> {
   bool _busy = false;
+  late final String? _openedBy;
+
+  @override
+  void initState() {
+    super.initState();
+    _openedBy = ref.read(authProvider).user?.id;
+  }
+
+  bool get _sameAccount => ref.read(authProvider).user?.id == _openedBy;
+  bool get _allowed =>
+      _sameAccount && stillMayRide(ref, widget.businessId, workParcels);
 
   /// A code made a moment ago: shown until the page is left.
   NewCode? _code;
@@ -405,9 +416,19 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
   }
 
   Future<void> _go(Widget page) async {
+    if (_busy || !_allowed) return;
+    final key = _key;
     await pushWithHorizontalTransition<Object?>(context, page);
-    if (mounted) await _again();
+    if (mounted && _key == key && _sameAccount) await _again();
   }
+
+  Future<void> _renew(Parcel parcel) => _do(() async {
+    // Even when the new reply is lost the old code might have been revoked.
+    _code = null;
+    final key = _key;
+    final made = await _api.newCode(parcel);
+    if (mounted && _allowed && key == _key) _code = made;
+  }, null);
 
   Future<void> _review(
     Parcel parcel,
@@ -425,7 +446,7 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
       cancelLabel: 'Not now',
       confirmKey: const ValueKey('parcel-review-confirm'),
     );
-    if (!mounted || confirmed != true) return;
+    if (!mounted || confirmed != true || !_allowed) return;
     await _do(
       () => _api.review(parcel.id, review, followUp: followUp),
       followUp ? 'Flagged for follow-up.' : 'Review recorded.',
@@ -433,38 +454,57 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
   }
 
   Future<void> _do(Future<void> Function() act, String? done) async {
-    if (_busy) return;
+    if (_busy || !_allowed) return;
+    final key = _key;
     setState(() => _busy = true);
     try {
       await act();
-      if (!mounted) return;
+      if (!mounted || _key != key || !_allowed) return;
       AzamanHaptics.confirm();
       if (done != null) say(context, done);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _key != key || !_allowed) return;
       AzamanHaptics.warn();
       say(context, plainError(e), problem: true);
+    } finally {
+      if (mounted && _key == key && _sameAccount) await _again();
+      if (mounted) setState(() => _busy = false);
     }
-    setState(() => _busy = false);
-    await _again();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(authProvider.select((s) => s.user?.id)) != _openedBy) {
+      return SettingsPage(
+        title: 'Parcel',
+        lower: (context, tone, look) =>
+            SettingsNote('Reopen your workplace to check parcels.', look: look),
+      );
+    }
     final read = ref.watch(parcelProvider(_key));
-    final works = mayRide(ref, widget.businessId, workParcels);
+    final works =
+        mayRide(ref, widget.businessId, workParcels) &&
+        !read.isLoading &&
+        !read.hasError;
     return SettingsPage(
       title: read.valueOrNull?.parcel.number ?? 'Parcel',
       onRefresh: _again,
       lower: (context, tone, look) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ...readRows(
-            read,
-            tone: tone,
-            again: _again,
-            rows: (one) => _about(tone, look, one.parcel, one.steps, works),
-          ),
+          if (read.hasError)
+            SettingsProblem(
+              tone: tone,
+              text: 'Check the parcel again before continuing.',
+              onRetry: _again,
+            )
+          else
+            ...readRows(
+              read,
+              tone: tone,
+              again: _again,
+              rows: (one) => _about(tone, look, one.parcel, one.steps, works),
+            ),
           const SizedBox(height: 12),
         ],
       ),
@@ -491,7 +531,8 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
       ),
     );
     void move() => _go(MoveParcelsSteps(businessId: id, parcels: [p]));
-    final moves = works && !p.state.over && p.state != ParcelState.lost;
+    final moves =
+        works && !_busy && !p.state.over && p.state != ParcelState.lost;
     return [
       StepQuestion(
         p.what,
@@ -508,22 +549,38 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
           if (p.fragile) 'breaks easily',
         ].join(' · '),
       ),
-      if (_code case final made?) ...[
+      if (_code case final made?
+          when works &&
+              !_busy &&
+              !p.state.over &&
+              p.hasCode &&
+              !p.blocked &&
+              made.parcel.id == p.id &&
+              made.parcel.businessId == p.businessId &&
+              made.parcel.tripId == p.tripId &&
+              made.parcel.number == p.number &&
+              made.parcel.state == p.state &&
+              made.parcel.updatedAt == p.updatedAt) ...[
         CodeToGive(tone: tone, look: look, made: made),
         rideGap,
       ],
       if (works) ...[
         if (p.needsTrip)
           act('parcel-move-first', 'Choose another trip', move)
+        else if (!p.reviewed && !p.state.over)
+          SettingsProblem(
+            tone: tone,
+            text: 'Check this trip before changing the parcel.',
+            onRetry: _again,
+          )
         else if (p.state == ParcelState.station &&
             p.next.contains(ParcelState.coach))
           act(
             'parcel-load',
             'It is on the coach',
-            () =>
-                _do(() => _api.step(p.id, ParcelState.coach), 'On the coach.'),
+            () => _do(() => _api.step(p, ParcelState.coach), 'On the coach.'),
           )
-        else if (p.next.contains(ParcelState.handed))
+        else if (p.canHandOver)
           act(
             'parcel-hand',
             'Hand it over',
@@ -572,7 +629,7 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
             icon: HugeIconsStroke.money01,
             title: 'Price',
             value: cedis(p.price),
-            onTap: works && !p.state.over
+            onTap: works && !_busy && !p.state.over
                 ? () => _go(ParcelPriceStep(businessId: id, parcel: p))
                 : null,
           ),
@@ -602,7 +659,7 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
                 onTap: _busy
                     ? null
                     : () => _do(
-                        () => _api.step(p.id, ParcelState.station),
+                        () => _api.step(p, ParcelState.station),
                         'Back at the station.',
                       ),
               ),
@@ -616,39 +673,40 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
                   : p.hasCode
                   ? 'The old one stops working'
                   : null,
-              onTap: _busy
-                  ? null
-                  : () =>
-                        _do(() async => _code = await _api.newCode(p.id), null),
+              onTap: _busy || !p.reviewed ? null : () => _renew(p),
             ),
-            if (p.next.contains(ParcelState.returned))
+            if (p.reviewed && p.next.contains(ParcelState.returned))
               SettingsRow(
                 key: const ValueKey('parcel-return'),
                 look: look,
                 icon: HugeIconsStroke.arrowTurnBackward,
                 title: 'It goes back to the sender',
-                onTap: () => _go(
-                  ParcelReasonSteps(
-                    businessId: id,
-                    parcel: p,
-                    to: ParcelState.returned,
-                  ),
-                ),
+                onTap: _busy
+                    ? null
+                    : () => _go(
+                        ParcelReasonSteps(
+                          businessId: id,
+                          parcel: p,
+                          to: ParcelState.returned,
+                        ),
+                      ),
               ),
-            if (p.next.contains(ParcelState.lost))
+            if (p.reviewed && p.next.contains(ParcelState.lost))
               SettingsRow(
                 key: const ValueKey('parcel-lost'),
                 look: look,
                 icon: HugeIconsStroke.alert02,
                 danger: true,
                 title: 'We cannot find it',
-                onTap: () => _go(
-                  ParcelReasonSteps(
-                    businessId: id,
-                    parcel: p,
-                    to: ParcelState.lost,
-                  ),
-                ),
+                onTap: _busy
+                    ? null
+                    : () => _go(
+                        ParcelReasonSteps(
+                          businessId: id,
+                          parcel: p,
+                          to: ParcelState.lost,
+                        ),
+                      ),
               ),
           ],
         ),

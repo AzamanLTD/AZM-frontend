@@ -131,6 +131,8 @@ Json rideParcel(
 }) => {
   'id': id,
   'waybillNumber': 'W-7KQ2M$id',
+  'businessProfileId': 'b1',
+  'updatedAt': '2027-01-04T07:00:00.000Z',
   'transitTripId': 't1',
   'description': 'A bag of clothes',
   'senderName': 'Esi',
@@ -356,11 +358,47 @@ class RideServer extends BusinessServer {
     if (path == '/transit/cargo') {
       return yes({'parcel': rideParcel('9'), 'handoverCode': '482915'});
     }
+    if (path.startsWith('/transit/cargo/') &&
+        (path.endsWith('/status') || path.endsWith('/handover'))) {
+      final parcel = parcels.singleWhere((p) => p['id'] == path.split('/')[3]);
+      final to = path.endsWith('/handover') ? 'DELIVERED' : body['status'];
+      parcel.addAll({
+        'status': to,
+        'nextSteps': to == 'LOADED' ? ['PENDING', 'RETURNED', 'LOST'] : [],
+        'updatedAt': '2027-01-04T07:00:01.000Z',
+      });
+      return yes({'parcel': parcel, 'changed': true});
+    }
     if (path.endsWith('/status') && path.startsWith('/transit/trips/')) {
       return yes({'passengersTold': 3});
     }
-    if (path.endsWith('/code')) {
-      return yes({'parcel': rideParcel('1'), 'handoverCode': '777111'});
+    if (path.startsWith('/transit/cargo/') && path.endsWith('/code')) {
+      final parcel = parcels.singleWhere((p) => p['id'] == path.split('/')[3]);
+      parcel.addAll({
+        'updatedAt': '2027-01-04T07:02:00.000Z',
+        'hasCode': true,
+        'codeBlocked': false,
+      });
+      return yes({'changed': true, 'parcel': parcel, 'handoverCode': '777111'});
+    }
+    if (path == '/transit/cargo/move') {
+      final trip = trips.singleWhere((t) => t['id'] == body['tripId']);
+      final moved = <Json>[];
+      for (final parcel in parcels) {
+        if (!(body['parcelIds'] as List).contains(parcel['id']) ||
+            parcel['transitTripId'] == trip['id']) {
+          continue;
+        }
+        parcel.addAll({
+          'transitTripId': trip['id'],
+          'transitTrip': trip,
+          'status': 'PENDING',
+          'updatedAt': '2027-01-04T07:03:00.000Z',
+          'needsTrip': false,
+        });
+        moved.add(parcel);
+      }
+      return yes({'trip': trip, 'parcels': moved, 'moved': moved.length});
     }
     if (path == '/transit/counter/sales') return yes({'ticket': ticket}, 201);
     if (path.endsWith('/ticket/sms')) {

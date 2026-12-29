@@ -113,6 +113,8 @@ class Parcel {
     this.blocked = false,
     this.needsTrip = false,
     this.tripId,
+    this.businessId,
+    this.updatedAt,
     this.transferArrivalId,
     this.arrivalStation,
     this.review,
@@ -144,6 +146,31 @@ class Parcel {
   /// Its trip was cancelled, or left without it.
   final bool needsTrip;
   final String? tripId;
+  final String? businessId;
+
+  // Send the server's UTC revision back unchanged. Neither a local date
+  // nor an inferred trip can identify the leg the worker actually saw.
+  final String? updatedAt;
+  bool get reviewed =>
+      isParcelId(id) &&
+      isParcelId(tripId) &&
+      isParcelId(businessId) &&
+      updatedAt != null;
+
+  bool get canHandOver =>
+      reviewed &&
+      !needsTrip &&
+      (state == ParcelState.way || state == ParcelState.lost) &&
+      next.contains(ParcelState.handed);
+
+  static String? _revision(Object? value) {
+    if (value is! String || value.length != 24 || !value.endsWith('Z')) {
+      return null;
+    }
+    final date = DateTime.tryParse(value);
+    return date?.toUtc().toIso8601String() == value ? value : null;
+  }
+
   final String? transferArrivalId;
   final String? arrivalStation;
   final HandoverReview? review;
@@ -180,7 +207,15 @@ class Parcel {
       hasCode: j['hasCode'] == true,
       blocked: j['codeBlocked'] == true,
       needsTrip: j['needsTrip'] == true,
-      tripId: readText(j['transitTripId']),
+      tripId:
+          j['transitTripId'] is String &&
+              (!trip.containsKey('id') || trip['id'] == j['transitTripId'])
+          ? j['transitTripId'] as String
+          : null,
+      businessId: j['businessProfileId'] is String
+          ? j['businessProfileId'] as String
+          : null,
+      updatedAt: _revision(j['updatedAt']),
       transferArrivalId: readText(j['transferArrivalId']),
       review: j['status'] == 'DELIVERED'
           ? HandoverReview.read(readMap(j['handoverReview']))
@@ -356,6 +391,14 @@ class ParcelApi {
 
   Future<({Parcel parcel, List<ParcelStep> steps})> open(String id) async {
     final body = await _api.read('$_root/${inPath(id)}');
+    final raw = readMap(body['parcel']);
+    if (body['success'] != true ||
+        raw['id'] != id ||
+        raw['businessProfileId'] != _api.businessId) {
+      throw const FormatException(
+        'Check the waybill and open the parcel again.',
+      );
+    }
     return (
       parcel: _one(body),
       steps: readList(body['history'], ParcelStep.fromJson),
@@ -368,22 +411,198 @@ class ParcelApi {
   Future<NewCode> takeIn(Json fields) async =>
       _coded(await _api.post(_root, fields));
 
-  Future<NewCode> newCode(String id) async =>
-      _coded(await _api.post('$_root/${inPath(id)}/code'));
+  Json _reviewOf(Parcel parcel) {
+    if (!parcel.reviewed ||
+        parcel.businessId != _api.businessId ||
+        parcel.state == ParcelState.unknown ||
+        parcel.state.over) {
+      throw const FormatException('Open the parcel again to check the trip.');
+    }
+    return {
+      'expectedTripId': parcel.tripId,
+      'expectedUpdatedAt': parcel.updatedAt,
+    };
+  }
 
-  Future<void> step(String id, ParcelState to, {String? reason}) => _api.patch(
-    '$_root/${inPath(id)}/status',
-    {'status': to.wire, 'reason': ?reason},
-  );
+  // A reply may arrive after a move, a handover, or an account switch.
+  // Verify the entire record before displaying any confirmation or code.
+  bool _matches(
+    Json row,
+    Parcel before,
+    ParcelState state, {
+    String? destinationTrip,
+    bool assignsNumber = false,
+  }) {
+    final after = Parcel.fromJson(row);
+    return after.reviewed &&
+        row['id'] == before.id &&
+        row['businessProfileId'] == before.businessId &&
+        row['transitTripId'] == (destinationTrip ?? before.tripId) &&
+        row['status'] == state.wire &&
+        (assignsNumber && before.number == null
+            ? after.number != null
+            : row['waybillNumber'] == before.number) &&
+        after.updatedAt!.compareTo(before.updatedAt!) > 0;
+  }
 
-  Future<void> handOver(String id, String code) =>
-      _api.post('$_root/${inPath(id)}/handover', {'code': code});
+  Future<NewCode> newCode(Parcel parcel) async {
+    final version = _reviewOf(parcel);
+    try {
+      final result = await _api.post(
+        '$_root/${inPath(parcel.id)}/code',
+        version,
+      );
+      final code = result['handoverCode'];
+      final saved = readMap(result['parcel']);
+      if (result['success'] == true &&
+          result['changed'] == true &&
+          code is String &&
+          RegExp(r'^[0-9]{6}$').hasMatch(code) &&
+          saved['hasCode'] == true &&
+          saved['codeBlocked'] == false &&
+          _matches(saved, parcel, parcel.state, assignsNumber: true)) {
+        return (parcel: Parcel.fromJson(saved), code: code);
+      }
+    } on ApiException catch (error) {
+      if (error.statusCode >= 400 && error.statusCode < 500) rethrow;
+    } catch (_) {
+      // A lost or unreadable reply may have invalidated the previous code.
+    }
+    throw const FormatException(
+      'Code change not confirmed. Check the parcel before making another code.',
+    );
+  }
+
+  /// Never replay a write after a lost reply. Only a complete receipt for
+  /// this parcel, business and leg confirms a change.
+  Future<bool> _advance(
+    Parcel parcel,
+    ParcelState to, {
+    String? code,
+    String? reason,
+  }) async {
+    if (!parcel.reviewed ||
+        parcel.businessId != _api.businessId ||
+        to == ParcelState.unknown ||
+        !parcel.next.contains(to) ||
+        (to == ParcelState.handed && !parcel.canHandOver) ||
+        (code != null &&
+            (!parcel.hasCode ||
+                parcel.blocked ||
+                !RegExp(r'^[0-9]{6}$').hasMatch(code)))) {
+      throw const FormatException('Open the parcel again to check the trip.');
+    }
+    final path = '$_root/${inPath(parcel.id)}';
+    final review = _reviewOf(parcel);
+    try {
+      final result = code == null
+          ? await _api.patch('$path/status', {
+              ...review,
+              'status': to.wire,
+              'reason': ?reason,
+            })
+          : await _api.post('$path/handover', {...review, 'code': code});
+      final saved = readMap(result['parcel']);
+      if (result['success'] == true &&
+          result['changed'] is bool &&
+          _matches(saved, parcel, to)) {
+        return result['changed'] as bool;
+      }
+    } catch (error) {
+      if (error is ApiException &&
+          error.statusCode >= 400 &&
+          error.statusCode < 500) {
+        rethrow;
+      }
+    }
+    throw const FormatException(
+      'Result unknown. Check the parcel before doing anything else.',
+    );
+  }
+
+  Future<void> step(Parcel parcel, ParcelState to, {String? reason}) async {
+    await _advance(parcel, to, reason: reason);
+  }
+
+  /// A null code is permitted only after an explicit staff confirmation.
+  Future<bool> handOver(Parcel parcel, {required String? code}) =>
+      _advance(parcel, ParcelState.handed, code: code);
 
   Future<void> price(String id, String price) =>
       _api.patch('$_root/${inPath(id)}', {'priceGhs': price});
 
-  Future<void> move(List<String> ids, String tripId) =>
-      _api.post('$_root/move', {'parcelIds': ids, 'tripId': tripId});
+  Future<void> move(List<Parcel> parcels, Trip trip) async {
+    final departure = trip.leaves?.toUtc().toIso8601String();
+    final reviewed = {for (final parcel in parcels) parcel.id: parcel};
+    if (!isParcelId(trip.id) ||
+        !trip.waits ||
+        trip.state == '—' ||
+        departure == null ||
+        departure.length != 24 ||
+        trip.from == '—' ||
+        trip.to == '—' ||
+        parcels.isEmpty ||
+        parcels.length > 200 ||
+        parcels.length != reviewed.length ||
+        parcels.any(
+          (parcel) => parcel.canTransfer || parcel.state == ParcelState.lost,
+        )) {
+      throw const FormatException(
+        'Check these parcels and choose another trip.',
+      );
+    }
+    final versions = [
+      for (final parcel in parcels) {'id': parcel.id, ..._reviewOf(parcel)},
+    ];
+    // A parcel already on that trip is not changed or returned by the API.
+    reviewed.removeWhere((id, parcel) => parcel.tripId == trip.id);
+    if (reviewed.isEmpty) {
+      throw const FormatException('These parcels are already on this trip.');
+    }
+    try {
+      final reply = await _api.post('$_root/move', {
+        'parcelIds': [for (final parcel in parcels) parcel.id],
+        'tripId': trip.id,
+        'expectedParcels': versions,
+        'expectedDepartureAt': departure,
+        'origin': trip.from,
+        'destination': trip.to,
+      });
+      final savedTrip = readMap(reply['trip']);
+      final moved = reply['parcels'];
+      if (reply['success'] == true &&
+          reply['moved'] is int &&
+          reply['moved'] == reviewed.length &&
+          savedTrip['id'] == trip.id &&
+          savedTrip['departureAt'] == departure &&
+          savedTrip['origin'] == trip.from &&
+          savedTrip['destination'] == trip.to &&
+          moved is List &&
+          moved.length == reviewed.length) {
+        for (final item in moved) {
+          final row = readMap(item);
+          final before = reviewed.remove(row['id']);
+          if (before == null ||
+              !_matches(
+                row,
+                before,
+                ParcelState.station,
+                destinationTrip: trip.id,
+              )) {
+            throw const FormatException();
+          }
+        }
+        if (reviewed.isEmpty) return;
+      }
+    } on ApiException catch (error) {
+      if (error.statusCode >= 400 && error.statusCode < 500) rethrow;
+    } catch (_) {
+      // A partial receipt cannot confirm a batch. Read the whole list again.
+    }
+    throw const FormatException(
+      'Move not confirmed. Check all the parcels before trying again.',
+    );
+  }
 
   Future<void> review(
     String id,
@@ -453,14 +672,19 @@ final deskRequestsProvider = FutureProvider.autoDispose
 
 /// Every parcel of a business, or those of one trip.
 final parcelsProvider = FutureProvider.autoDispose
-    .family<List<Parcel>, (String, String?)>(
-      (ref, key) => ref.watch(parcelApiProvider(key.$1)).all(tripId: key.$2),
-    );
+    .family<List<Parcel>, (String, String?)>((ref, key) {
+      ref.watch(authProvider.select((s) => s.user?.id));
+      return ref.watch(parcelApiProvider(key.$1)).all(tripId: key.$2);
+    });
 
 final parcelProvider = FutureProvider.autoDispose
-    .family<({Parcel parcel, List<ParcelStep> steps}), (String, String)>(
-      (ref, key) => ref.watch(parcelApiProvider(key.$1)).open(key.$2),
-    );
+    .family<({Parcel parcel, List<ParcelStep> steps}), (String, String)>((
+      ref,
+      key,
+    ) {
+      ref.watch(authProvider.select((s) => s.user?.id));
+      return ref.watch(parcelApiProvider(key.$1)).open(key.$2);
+    });
 
 // ── The sender and the receiver ─────────────────────────────────────────────
 
