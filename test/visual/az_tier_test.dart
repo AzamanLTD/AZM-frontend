@@ -61,9 +61,14 @@ void main() {
     test('a new install starts at Full and stays there', () async {
       final c = ProviderContainer();
       addTearDown(c.dispose);
+      expect(c.read(azTierControllerProvider).override, AzTierOverride.full);
       expect(c.read(azBaseTierProvider), AzTier.full);
       await settle();
       expect(c.read(azBaseTierProvider), AzTier.full);
+      expect(c.read(azTierControllerProvider).override, AzTierOverride.full);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey(AzTierStore.overrideKey), isFalse);
+      expect(prefs.containsKey(SensoryProvider.kReduceOverride), isFalse);
     });
 
     test('Lite from the old guess at the first launch is forgotten', () async {
@@ -126,6 +131,7 @@ void main() {
 
     test('low power downgrades an auto Full tier', () async {
       SharedPreferences.setMockInitialValues({
+        AzTierStore.overrideKey: 'auto',
         AzTierStore.benchmarkKey: 'full',
       });
       final c = ProviderContainer(
@@ -135,6 +141,18 @@ void main() {
       c.read(azTierControllerProvider);
       await settle();
       expect(c.read(azBaseTierProvider), AzTier.lite);
+    });
+
+    test('a choice made during an initial read wins', () async {
+      SharedPreferences.setMockInitialValues({AzTierStore.overrideKey: 'lite'});
+      final c = ProviderContainer();
+      addTearDown(c.dispose);
+      await c
+          .read(azTierControllerProvider.notifier)
+          .setOverride(AzTierOverride.full);
+      await settle();
+      expect(c.read(azTierControllerProvider).override, AzTierOverride.full);
+      expect(c.read(azBaseTierProvider), AzTier.full);
     });
   });
 

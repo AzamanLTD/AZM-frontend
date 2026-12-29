@@ -13,12 +13,17 @@
 // The background isolate handler is defined in startup_coordinator.dart and
 // is registered before runApp().
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/providers/sensory_provider.dart';
+import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/foreground_alert.dart';
 import 'package:azaman/services/api_client.dart';
 
 class PushNotificationService {
@@ -27,6 +32,7 @@ class PushNotificationService {
 
   FirebaseMessaging get _messaging => FirebaseMessaging.instance;
   Future<void>? _initialization;
+  bool _listening = false;
 
   /// Deep-link callback invoked when the user taps a notification that
   /// carries a `tradeId` in its data payload. Wire this from main.dart.
@@ -87,25 +93,28 @@ class PushNotificationService {
         return;
       }
 
-      // iOS foreground presentation (noop on Android but cheap to call).
+      // APNs plays the bundled sound in the background. In the foreground
+      // one deduplicated handler owns the cue for both pushes and sockets.
       await _messaging.setForegroundNotificationPresentationOptions(
         alert: true,
         badge: true,
-        sound: true,
+        sound: false,
       );
 
-      FirebaseMessaging.onMessage.listen(_handleForeground);
-      FirebaseMessaging.onMessageOpenedApp.listen(_handleOpened);
+      // Listen through cold-start routing, including if that read fails
+      // and startup retries. One foreground event must reach one handler.
+      if (!_listening) {
+        FirebaseMessaging.onMessage.listen(_handleForeground);
+        FirebaseMessaging.onMessageOpenedApp.listen(_handleOpened);
+        _messaging.onTokenRefresh.listen((token) {
+          debugPrint('🔁 [Push] token refreshed');
+          onTokenChanged?.call();
+        });
+        _listening = true;
+      }
 
-      // Cold start: app launched by tapping a notification. This must happen
-      // after the consumer callbacks have been installed by the coordinator.
       final RemoteMessage? initial = await _messaging.getInitialMessage();
       if (initial != null) _handleOpened(initial);
-
-      _messaging.onTokenRefresh.listen((token) {
-        debugPrint('🔁 [Push] token refreshed');
-        onTokenChanged?.call();
-      });
     } catch (e) {
       // Permit a later lifecycle-triggered retry after a transient failure.
       _initialization = null;
@@ -114,8 +123,8 @@ class PushNotificationService {
     }
   }
 
-  /// Android shows an alert on top of the screen, with a sound, only on a
-  /// channel that was made loud. The server and the manifest name the same one.
+  /// The manifest keeps this original fallback for devices with a
+  /// customized or muted channel and older apps receiving a new push.
   static const alertsChannel = AndroidNotificationChannel(
     'azaman_alerts',
     'Messages and alerts',
@@ -123,14 +132,25 @@ class PushNotificationService {
     importance: Importance.high,
   );
 
+  static const incomingChannel = AndroidNotificationChannel(
+    ForegroundAlert.channel,
+    'Azaman notifications',
+    description: 'Messages, orders and payments',
+    importance: Importance.high,
+    sound: RawResourceAndroidNotificationSound('azaman_incoming'),
+  );
+
   Future<void> _makeAlertsChannel() async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
+      final channel = await ForegroundAlert.useNewChannel()
+          ? incomingChannel
+          : alertsChannel;
       await FlutterLocalNotificationsPlugin()
           .resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin
           >()
-          ?.createNotificationChannel(alertsChannel);
+          ?.createNotificationChannel(channel);
     } catch (e) {
       // Alerts still come, on the phone's ordinary channel.
       debugPrint('⚠️ [Push] alerts channel not made: $e');
@@ -197,9 +217,41 @@ class PushNotificationService {
     }
   }
 
+  @visibleForTesting
+  static ({String? messageId, String? threadKey})? foregroundCue(
+    RemoteMessage message,
+  ) {
+    if (message.notification == null) return null;
+    String? id(String field) {
+      final raw = message.data[field];
+      final value = raw is String || raw is int ? raw.toString().trim() : '';
+      return value.isEmpty || value == 'null' || value == 'undefined'
+          ? null
+          : value;
+    }
+
+    final thread = switch (id('type') ?? id('action')) {
+      'FRIEND_CHAT' => ('friend', id('friendshipId')),
+      'GROUP_CHAT' => ('group', id('groupId')),
+      'STORE_MESSAGE' => ('business', id('businessId')),
+      _ => null,
+    };
+    return (
+      // Firebase's transport ID is not the chat message ID on the socket.
+      messageId: id('messageId'),
+      threadKey: thread == null || thread.$2 == null
+          ? null
+          : '${thread.$1}:${thread.$2}',
+    );
+  }
+
   void _handleForeground(RemoteMessage message) {
     if (AppConfig.demoMode) return;
-    HapticFeedback.lightImpact();
+    final cue = foregroundCue(message);
+    if (cue != null) {
+      if (AzSensory.hapticsEnabled) unawaited(HapticFeedback.lightImpact());
+      ChatSounds.incoming(messageId: cue.messageId, threadKey: cue.threadKey);
+    }
     onForegroundMessage?.call(message);
   }
 

@@ -58,6 +58,42 @@ void main() {
 
   const noAnimations = FakeAccessibilityFeatures(disableAnimations: true);
 
+  for (final (choice, expected) in <(String?, AzTier)>[
+    (null, AzTier.full),
+    ('auto', AzTier.lite),
+    ('full', AzTier.full),
+    ('lite', AzTier.lite),
+    ('still', AzTier.still),
+  ]) {
+    testWidgets(
+      'the first opening frame honours ${choice ?? 'the Full default'}',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          if (choice != null) AzTierStore.overrideKey: choice,
+          AzTierStore.benchmarkKey: 'lite',
+        });
+        await AzOpening.prepare();
+        final seen = <AzTier>[];
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              builder: (context, page) => AzMotionHost(child: page!),
+              home: AzTierBuilder(
+                builder: (_, tier) {
+                  seen.add(tier);
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(seen.first, expected);
+        await tester.pumpAndSettle();
+        expect(seen, everyElement(expected));
+      },
+    );
+  }
+
   testWidgets('a phone that says nothing sees Full and no extra words', (
     tester,
   ) async {

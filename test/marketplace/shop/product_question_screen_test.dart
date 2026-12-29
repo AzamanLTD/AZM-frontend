@@ -4,6 +4,7 @@ import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
@@ -68,6 +69,9 @@ class _Api extends ApiClient {
     bool requireAuth = true,
     String? idempotencyKey,
   }) {
+    if (endpoint == '/direct-messages/my-thread/read') {
+      return Future.value(_ok({'success': true}));
+    }
     expect(endpoint, '/direct-messages/product-question');
     posts.add(body);
     return sent.future;
@@ -115,6 +119,56 @@ Future<void> _open(WidgetTester t, _Api api, {_Auth? auth}) async {
 }
 
 void main() {
+  final cues = <ChatCue>[];
+  setUp(() {
+    cues.clear();
+    ChatSounds.resetForTesting();
+    ChatSounds.debugPlayer = (cue) async {
+      cues.add(cue);
+    };
+  });
+  tearDown(ChatSounds.resetForTesting);
+
+  testWidgets('only a new business reply while visible is audible', (t) async {
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final api = _Api();
+    api.messages.add(_message('History', 'user'));
+    await _open(t, api, auth: _Auth()..switchTo('first'));
+    expect(cues, isEmpty);
+    api.messages.add({
+      ..._message('Older', 'business'),
+      'id': 'b1',
+      'createdAt': '2026-12-20T09:59:00Z',
+    });
+    api.events.add(null);
+    await t.pumpAndSettle();
+    expect(cues, isEmpty);
+    api.messages.add({
+      ..._message('Here now', 'business'),
+      'id': 'b2',
+      'createdAt': '2026-12-20T10:01:00Z',
+    });
+    api.events.add(null);
+    await t.pumpAndSettle();
+    expect(cues, [ChatCue.incoming]);
+    api.events.add(null);
+    await t.pumpAndSettle();
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    api.messages.add({
+      ..._message('While away', 'business'),
+      'id': 'b3',
+      'createdAt': '2026-12-20T10:02:00Z',
+    });
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await t.pumpAndSettle();
+    expect(find.text('While away'), findsOneWidget);
+    expect(cues, [ChatCue.incoming]);
+  });
+
   testWidgets(
     'an account switch hides history and draft, and ignores an old send',
     (t) async {
@@ -138,6 +192,7 @@ void main() {
         _ok({'success': true, 'message': _message('Delayed reply', 'user')}),
       );
       await t.pumpAndSettle();
+      expect(cues, isEmpty);
       expect(find.text('Delayed reply'), findsNothing);
       expect(find.textContaining('Account changed'), findsOneWidget);
       expect(t.takeException(), isNull);
@@ -166,8 +221,9 @@ void main() {
   testWidgets(
     'a prompt only drafts and an explicit send waits for server text',
     (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final api = _Api();
-      await _open(t, api);
+      await _open(t, api, auth: _Auth()..switchTo('first'));
       await t.tap(find.text('Is this available for pickup?'));
       await t.pump();
       expect(api.posts, isEmpty);
@@ -180,11 +236,13 @@ void main() {
         {'businessId': 'internal', 'productId': 'p1', 'text': 'Size?'},
       ]);
       expect(find.text('You'), findsNothing);
+      expect(cues, isEmpty);
       api.sent.complete(
         _ok({'success': true, 'message': _message('About Tee: Size?', 'user')}),
       );
       await t.pumpAndSettle();
       expect(find.text('About Tee: Size?'), findsOneWidget);
+      expect(cues, [ChatCue.sent]);
       expect(
         t.widget<TextField>(find.byType(TextField)).controller!.text,
         isEmpty,

@@ -15,6 +15,7 @@
 //   }
 // =============================================================================
 
+import 'package:azaman/services/chat_sounds.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -727,6 +728,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
     _positionSub?.cancel();
     _stateSub?.cancel();
     if (identical(_active, this)) _active = null;
+    ChatSounds.setBusy(this, false);
     _player?.dispose();
     super.dispose();
   }
@@ -743,6 +745,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
       if (!mounted) return;
       setState(() {
         _playing = state == PlayerState.playing;
+        ChatSounds.setBusy(this, _playing);
         if (state == PlayerState.completed) {
           _prepared = false;
           if (identical(_active, this)) _active = null;

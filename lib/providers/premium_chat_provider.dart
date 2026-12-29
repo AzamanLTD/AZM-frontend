@@ -14,6 +14,9 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_files.dart';
+import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/open_conversations.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/services/chat_media_service.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -861,6 +864,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// can say less than this phone was told.
   ChatMessage _refreshed(ChatMessage held, ChatMessage row) {
     if (held.id.isEmpty) {
+      if (row.isMe) _soundConfirmed(held.localId, row.id);
       _cancelAckTimer(held.localId);
       _forget(held.localId);
     }
@@ -1183,7 +1187,54 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       ? Future.value()
       : _outbox.save(_myUserId, unsent);
 
+  final _audibleSends = <String, DateTime>{};
+
+  bool get _canCue {
+    if (!mounted ||
+        _denied ||
+        !_sameSession ||
+        !OpenConversations.isInFront(_chatKey) ||
+        _ref.read(authProvider).user?.id.toString() != _myUserId) {
+      return false;
+    }
+    if (_direct && _ref.exists(friendProvider)) {
+      for (final row in _ref.read(friendProvider).friends) {
+        if ((row['friendshipId'] ?? row['id'])?.toString() ==
+            _params.contextId) {
+          return row['muted'] != true &&
+              row['archived'] != true &&
+              row['blockedByMe'] != true;
+        }
+      }
+    }
+    if (_params.context == ChatContext.group &&
+        _ref.exists(groupListProvider)) {
+      final group = _ref
+          .read(groupListProvider)
+          .valueOrNull
+          ?.where((g) => g.id == _params.contextId)
+          .firstOrNull;
+      if (group != null) return !group.muted && !group.archived;
+    }
+    return true;
+  }
+
+  // Do not play a burst for a restored outbox or a late reconnect.
+  void _rememberSend(String localId) {
+    if (_canCue) _audibleSends[localId] = DateTime.now();
+  }
+
+  void _soundConfirmed(String localId, String id) {
+    final since = _audibleSends.remove(localId);
+    if (since != null &&
+        DateTime.now().difference(since).abs() < const Duration(seconds: 30) &&
+        _canCue) {
+      ChatSounds.sent(threadKey: _chatKey, messageId: id);
+    }
+  }
+
   void _forget(String localId) {
+    _audibleSends.remove(localId);
     _held.remove(localId)?.cancel();
     _resting.remove(localId)?.cancel();
     _restTries.remove(localId);
@@ -1258,6 +1309,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Shows [written], keeps it, and sends it after any older one that waits.
   void _sendNew(ChatMessage written) {
     if (!_sameSession) return;
+    _rememberSend(written.localId);
     final message = _afterUnsent(written);
     final unsent = _unsent[message.localId] = UnsentMessage(
       chat: _chatKey,
@@ -1283,6 +1335,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void retryMessage(String localId) {
     final unsent = _unsent[localId];
     if (unsent == null || !_isUnsent(localId) || _isPending(localId)) return;
+    _rememberSend(localId);
     _resting.remove(localId)?.cancel();
     _restTries.remove(localId);
     if (unsent.failed) {
@@ -1774,6 +1827,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// first is dropped: one message, one bubble.
   void _confirmSent(String localId, String serverId, DateTime at) {
     if (serverId.trim().isEmpty) return;
+    _soundConfirmed(localId, serverId);
     _cancelAckTimer(localId);
     _forget(localId);
     final pending = state.messages
@@ -1986,6 +2040,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
         state = state.copyWith(messages: [incoming, ...state.messages]);
+        if (!incoming.isMe &&
+            incoming.senderId.isNotEmpty &&
+            !incoming.isDeleted &&
+            !incoming.isExpired &&
+            _canCue) {
+          ChatSounds.incoming(messageId: incoming.id, threadKey: _chatKey);
+        }
         if (_direct &&
             _sameSession &&
             !_denied &&
@@ -2036,7 +2097,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       final index = state.messages.indexWhere((m) => m.id == msgId);
       if (index < 0) return;
       final messages = [...state.messages];
-      messages[index] = messages[index].copyWith(reactions: snapshot);
+      final previous = messages[index];
+      if (previous.isMe &&
+          !previous.isDeleted &&
+          !previous.isExpired &&
+          _canCue &&
+          snapshot.entries.any(
+            (entry) => entry.value.any(
+              (id) =>
+                  id.toString() != _myUserId &&
+                  !(previous.reactions[entry.key]?.contains(id) ?? false),
+            ),
+          )) {
+        ChatSounds.reaction();
+      }
+      messages[index] = previous.copyWith(reactions: snapshot);
       state = state.copyWith(messages: messages);
     });
 
@@ -2318,6 +2393,16 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     Completer<bool>? editResult,
   }) {
     final emoji = extra['emoji'];
+    final addingReaction =
+        event == 'react_to_message' &&
+        emoji is String &&
+        state.messages.any(
+          (m) =>
+              m.id == messageId &&
+              !m.isDeleted &&
+              !m.isExpired &&
+              !(m.reactions[emoji]?.contains(int.tryParse(_myUserId)) ?? false),
+        );
     final key = (event, emoji == null ? messageId : '$messageId $emoji');
     if (messageId.isEmpty || _acts.containsKey(key)) {
       editResult?.complete(false);
@@ -2372,6 +2457,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         );
         // The room's event says the same; this does not wait for it. A
         // reaction adds up, so only the event with the full count draws it.
+        if (settled && done && addingReaction && _canCue) ChatSounds.reaction();
         if (settled && done && event != 'react_to_message') {
           _updateMessageById(messageId, demo);
         }

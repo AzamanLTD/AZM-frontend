@@ -7,6 +7,9 @@ import 'dart:async';
 import 'package:azaman/business_chats/customer_chat_screen.dart';
 import 'package:azaman/business_chats/customer_chats_data.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +18,15 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/business_page_harness.dart';
 
 final _now = DateTime(2026, 12, 25, 12);
+
+class _Staff extends AuthProvider {
+  @override
+  User? user = User.fromJson({
+    'id': 'staff',
+    'username': 'staff',
+    'role': 'USER',
+  });
+}
 
 Json _line(
   String id,
@@ -124,6 +136,7 @@ Future<void> _open(
     text: text,
     size: size,
     more: [
+      authProvider.overrideWith((_) => _Staff()),
       azClockProvider.overrideWithValue(() => _now),
       customerChatSignalsProvider.overrideWithValue(_signals.stream),
     ],
@@ -133,6 +146,51 @@ Future<void> _open(
 const _chat = CustomerChatScreen(businessId: 'b1', customerId: 'c1');
 
 void main() {
+  final cues = <ChatCue>[];
+  setUp(() {
+    cues.clear();
+    ChatSounds.resetForTesting();
+    ChatSounds.debugPlayer = (cue) async {
+      cues.add(cue);
+    };
+  });
+  tearDown(ChatSounds.resetForTesting);
+
+  testWidgets(
+    'staff hear the customer once, never a colleague or a covered conversation',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final server = _Server();
+      await _open(tester, server, _chat);
+      expect(cues, isEmpty);
+      server.lines.add(
+        _line('colleague', 'I am here', _now, ours: true, by: 'Esi'),
+      );
+      _signals.add(null);
+      await settle(tester);
+      expect(cues, isEmpty);
+      server.lines.add(
+        _line('reply', 'Thank you', _now.add(const Duration(seconds: 1))),
+      );
+      _signals.add(null);
+      await settle(tester);
+      expect(cues, [ChatCue.incoming]);
+      final nav = Navigator.of(tester.element(find.byType(CustomerChatScreen)));
+      unawaited(
+        nav.push(MaterialPageRoute<void>(builder: (_) => const SizedBox())),
+      );
+      await tester.pumpAndSettle();
+      server.lines.add(
+        _line('covered', 'One more', _now.add(const Duration(seconds: 2))),
+      );
+      _signals.add(null);
+      await settle(tester);
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(cues, [ChatCue.incoming]);
+    },
+  );
+
   testWidgets('who waits stands first, and one answer settles it', (
     tester,
   ) async {
@@ -190,6 +248,7 @@ void main() {
   testWidgets('sent when the server has it; a retry is the same message', (
     tester,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final server = _Server()..refuse = (500, 'OOPS', 'Try later.');
     await _open(tester, server, _chat);
     await typeIn(tester, 'chat-text', '  Yes, until eight ');
@@ -206,12 +265,14 @@ void main() {
     expect(server.last.body['localId'], first['localId']);
     expect(find.textContaining('Not sent.'), findsNothing);
     expect(find.text('Yes, until eight'), findsOneWidget);
+    expect(cues, isEmpty);
 
     // Another one is another message.
     await typeIn(tester, 'chat-text', 'Come in');
     await tapKey(tester, 'chat-send');
     expect(server.last.body['localId'], isNot(first['localId']));
     expect(find.text('Come in'), findsOneWidget);
+    expect(cues, [ChatCue.sent]);
   });
 
   testWidgets('nothing empty is sent', (tester) async {

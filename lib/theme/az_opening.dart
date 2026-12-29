@@ -32,8 +32,9 @@ abstract final class AzOpening {
     AzSensory.opening.value = true;
     try {
       final prefs = await SharedPreferences.getInstance();
+      AzTierStore.prepare(prefs);
       AzSensory.stillChosen =
-          prefs.getString(AzTierStore.overrideKey) == AzTierOverride.still.name;
+          AzTierStore.initial.override == AzTierOverride.still;
       final reduce = prefs.getInt(SensoryProvider.kReduceOverride) ?? -1;
       AzSensory.reduceMotionOverrideIsSet = reduce != -1;
       AzSensory.reduceMotionOverride = reduce == 1;

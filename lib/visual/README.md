@@ -20,9 +20,12 @@ gives Still, even if the user picked Full in Appearance.
 ## Files
 
 - `az_tier.dart` - `AzTier`, `resolveAzTier` (pure), `AzTierBuilder`, `azTierOf`.
-  Every install starts at Full. Once Home stands still, each launch watches its
-  own frames (`az_frame_watch.dart`); late frames on two launches in a row store
-  Lite (`azaman_visual_tier_frames`). The user override is stored in
+  Full is the default until the member picks another level. The opening reads
+  the saved level before the first frame, including Lite and Auto. Default Full
+  leaves the reduced-motion preference unset. Each launch measures its own
+  frames after Home settles. Late frames on two consecutive launches store
+  Lite as a recommendation (`azaman_visual_tier_frames`). Only Auto follows
+  that recommendation. The user override is stored in
   `azaman_visual_tier_override` (`auto|full|lite|still`). Battery saver cannot be
   read without native code, so `azLowPowerProvider` is false until a follow-up
   overrides it. How the first pages treat a phone that asks for less movement:

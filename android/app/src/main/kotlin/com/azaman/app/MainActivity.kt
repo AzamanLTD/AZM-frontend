@@ -13,6 +13,7 @@ import java.util.TimeZone
 class MainActivity : FlutterFragmentActivity() {
     private var photoStudio: PhotoStudioChannel? = null
     private var readText: ReadTextChannel? = null
+    private val incoming = IncomingAlert(this)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // A phone starts upright. A tablet (and an open foldable) turns freely.
@@ -30,6 +31,11 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "useNewAlertsChannel" -> result.success(incoming.useNewChannel())
+                    "playIncoming" -> {
+                        incoming.play()
+                        result.success(null)
+                    }
                     "timeZone" -> result.success(TimeZone.getDefault().id)
                     // No screenshots while a private page is open: lib/widgets/private_screen.dart.
                     "privateScreen" -> {
@@ -60,7 +66,13 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    override fun onPause() {
+        incoming.stop()
+        super.onPause()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        incoming.stop()
         photoStudio?.dispose()
         photoStudio = null
         readText?.dispose()

@@ -14,6 +14,7 @@ import 'package:azaman/safety/safety_service.dart'
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/chat/conversation_cues.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -95,7 +96,10 @@ _Message _read(dynamic json) {
 }
 
 class _Questions extends ConsumerState<ProductQuestionScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, ConversationCues<ProductQuestionScreen> {
+  @override
+  String get cueThread => 'business:$_businessId';
+  String? _uncertainDraft;
   final _draft = TextEditingController();
   final _scroll = ScrollController();
   final _viewport = GlobalKey();
@@ -199,6 +203,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
     _updateVisibility();
     if (_active && state == AppLifecycleState.resumed && !_busy && !_check) {
       _reload();
@@ -269,6 +274,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       if (!_active) return;
       // The route and any unsent text belong to the account that opened it.
       _expired = true;
+      _uncertainDraft = null;
       _release();
       _updates?.cancel();
       _draft.clear();
@@ -280,7 +286,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         if (_busy) {
           _pendingRefresh = true;
         } else {
-          _request();
+          _request(live: true);
         }
       });
     }
@@ -297,8 +303,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     super.dispose();
   }
 
-  Future<void> _request({bool send = false}) async {
+  Future<void> _request({bool send = false, bool live = false}) async {
     if (!_active) return;
+    final window = cueWindow;
     if (AppConfig.demoMode) {
       setState(() {
         _history = [];
@@ -357,13 +364,30 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       if (send) {
         final message = _read(body['message']);
         if (!message.mine) throw const FormatException();
+        final fresh = !_history!.any((m) => m.id == message.id);
+        final confirmed =
+            message.text == text ||
+            ((_namesTrip || widget.product != null) &&
+                message.text.endsWith(': $text'));
+        if (fresh &&
+            confirmed &&
+            draft != _uncertainDraft &&
+            _owner == _routeToken) {
+          cueConfirmed(window, message.id, message.at);
+        }
+        _uncertainDraft = null;
         _tripNamed = true;
         _orderNamed = true;
-        _history = [..._history!, message];
+        if (fresh) _history = [..._history!, message];
         _draft.clear();
         if (_scroll.hasClients) _scroll.jumpTo(0);
       } else {
         _history = (body['messages'] as List).map(_read).toList();
+        cueHistory(
+          window,
+          _history!.map((m) => (id: m.id, mine: m.mine, at: m.at)),
+          live: live && _owner == _routeToken,
+        );
         final current = _history!
             .where((m) => !m.mine)
             .map((m) => m.id)
@@ -379,7 +403,10 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     } catch (e) {
       if (!_active) return;
       final code = e is ApiException ? e.statusCode : 0;
-      if (send && (code < 400 || code >= 500 || code == 408)) _check = true;
+      if (send && (code < 400 || code >= 500 || code == 408)) {
+        _check = true;
+        _uncertainDraft = draft;
+      }
       final refusal = _refusal(e, send: send);
       _error = switch (code) {
         _ when refusal != null => _stopped == null ? refusal : null,

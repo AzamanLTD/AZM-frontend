@@ -4,6 +4,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/work/team_chat.dart';
 import 'package:azaman/work/work_tabs.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -18,6 +19,7 @@ class _Api extends ApiClient {
   bool fail = true;
   Completer<http.Response>? firstHistory;
   int historyReads = 0;
+  final history = <Map<String, dynamic>>[];
   int? refusal;
   @override
   Future<http.Response> get(
@@ -50,7 +52,10 @@ class _Api extends ApiClient {
     if (refusal != null) {
       throw ApiException(message: 'No access', statusCode: refusal!);
     }
-    return http.Response('{"success":true,"messages":[]}', 200);
+    return http.Response(
+      jsonEncode({'success': true, 'messages': history}),
+      200,
+    );
   }
 
   @override
@@ -62,6 +67,9 @@ class _Api extends ApiClient {
     String? idempotencyKey,
   }) async {
     stores.add(headers?['x-azaman-business']);
+    if (endpoint.endsWith('/team/two/read')) {
+      return http.Response('{"success":true,"unreadCount":0}', 200);
+    }
     expect(endpoint, endsWith('/team/two/messages'));
     posts.add(body['requestId']);
     if (fail) return http.Response('{"success":true}', 200);
@@ -141,6 +149,69 @@ Future<void> _open(
 }
 
 void main() {
+  final cues = <ChatCue>[];
+  setUp(() {
+    cues.clear();
+    ChatSounds.resetForTesting();
+    ChatSounds.debugPlayer = (cue) async {
+      cues.add(cue);
+    };
+  });
+  tearDown(ChatSounds.resetForTesting);
+
+  testWidgets(
+    'work polls announce a fresh reply once and stay silent on resume',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final api = _Api();
+      Map<String, dynamic> line(int i, {bool mine = false}) => {
+        'id': 'work-$i',
+        'text': 'note $i',
+        'mine': mine,
+        'createdAt': '2026-12-21T12:00:0${i}Z',
+      };
+      api.history.add(line(1, mine: true));
+      await _open(tester, api, _Member()..select('ama'));
+      await tester.pumpAndSettle();
+      api.history.add(line(2, mine: true));
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpAndSettle();
+      expect(cues, isEmpty);
+      api.history.add(line(3));
+      await tester.pump(const Duration(seconds: 12));
+      await tester.pumpAndSettle();
+      expect(cues, [ChatCue.incoming]);
+      await tester.pump(const Duration(seconds: 12));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      api.history.add(line(4));
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('note 4'), findsOneWidget);
+      expect(cues, [ChatCue.incoming]);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a confirmed team send plays once and a repeated id stays silent',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final api = _Api()..fail = false;
+      await _open(tester, api, _Member()..select('ama'));
+      for (final draft in ['Hello', 'Second']) {
+        await tester.enterText(find.byType(TextField), draft);
+        await tester.tap(find.byTooltip('Send message'));
+        await tester.pumpAndSettle();
+        expect(cues, [ChatCue.sent]);
+      }
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final inbox in [true, false]) {
     testWidgets(
       'staff chat drops the draft permanently on ${inbox ? 'account' : 'workplace'} change',
@@ -233,6 +304,7 @@ void main() {
   testWidgets('off-duty chat uses a stable identity and retries only on tap', (
     tester,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final api = _Api();
     const job = Workplace(
       id: 'shop2',
@@ -245,6 +317,7 @@ void main() {
       ProviderScope(
         overrides: [
           apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith((_) => _Member()..select('ama')),
           currentWorkplaceProvider.overrideWithValue(job),
         ],
         child: MaterialApp(
@@ -272,6 +345,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(api.posts, hasLength(2));
     expect(api.posts.first, api.posts.last);
+    expect(cues, isEmpty);
     expect(api.stores, everyElement('shop2'));
     expect(
       tester.widget<TextField>(find.byType(TextField)).controller!.text,

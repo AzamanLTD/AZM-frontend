@@ -128,8 +128,8 @@
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="subject_segment,ocr" />
 
-        <!-- Phone alerts: the app's own loud channel, made by
-             push_notification_service.dart, and the mark in the status bar. -->
+        <!-- A customized or muted original channel stays in use. When
+             azaman_alerts_v2 is absent FCM must fall back to this ID. -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="azaman_alerts" />

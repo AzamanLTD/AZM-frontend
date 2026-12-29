@@ -34,6 +34,7 @@
 // matching the backend `waveformPeaks` contract.
 // =============================================================================
 
+import 'package:azaman/services/chat_sounds.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -130,6 +131,7 @@ class VoiceRecorderController extends ChangeNotifier {
   double get cancelProgress => (_dx / cancelDx).clamp(0.0, 1.0);
 
   void _emit() {
+    ChatSounds.setBusy(this, !_disposed && active);
     if (!_disposed) notifyListeners();
   }
 
@@ -395,6 +397,7 @@ class VoiceRecorderController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    ChatSounds.setBusy(this, false);
     onRecorded = null;
     onMessage = null;
     _tick?.cancel();

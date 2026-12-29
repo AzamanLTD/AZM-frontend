@@ -2,6 +2,7 @@ import 'package:azaman/azaman_id/chat_identity.dart';
 import 'dart:async';
 import 'package:azaman/widgets/chat_unread_badge.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/chat/conversation_cues.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -237,7 +238,9 @@ class _Conversation extends ConsumerStatefulWidget {
 }
 
 class _ConversationState extends ConsumerState<_Conversation>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, ConversationCues<_Conversation> {
+  @override
+  String get cueThread => 'work:${widget.job.id}';
   final draft = TextEditingController();
   late final TeamChat chat;
   Timer? timer;
@@ -367,13 +370,14 @@ class _ConversationState extends ConsumerState<_Conversation>
     timer = Timer.periodic(const Duration(seconds: 12), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent == true) {
-        _load();
+        _load(live: true);
       }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
     if (!active || refused) return;
     if (state == AppLifecycleState.resumed) {
       _load();
@@ -425,17 +429,23 @@ class _ConversationState extends ConsumerState<_Conversation>
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool live = false}) async {
     if (!active || refused) return;
     if (busy || loading) {
       if (messages == null) reloadAfterPending = true;
       return;
     }
     loading = true;
+    final window = cueWindow;
     final current = revision;
     try {
       final rows = await chat.history(widget.person.id);
       if (active && revision == current) {
+        cueHistory(
+          window,
+          rows.map((m) => (id: m.id, mine: m.mine, at: m.at)),
+          live: live && messages != null && !failed,
+        );
         setState(() {
           messages = rows;
           checkVisible();
@@ -469,10 +479,13 @@ class _ConversationState extends ConsumerState<_Conversation>
         text.length > 1000) {
       return;
     }
-    if (pendingText != text || requestId == null) {
+    final window = cueWindow;
+    final firstTry = pendingText != text;
+    if (firstTry || requestId == null) {
       requestId = const Uuid().v4();
     }
     revision++;
+    final current = revision;
     setState(() {
       busy = true;
       pendingText = text;
@@ -480,6 +493,11 @@ class _ConversationState extends ConsumerState<_Conversation>
     try {
       final sent = await chat.send(widget.person.id, text, requestId!);
       if (!active || messages == null) return;
+      if (firstTry &&
+          revision == current &&
+          !messages!.any((m) => m.id == sent.id)) {
+        cueConfirmed(window, sent.id, sent.at);
+      }
       setState(() {
         if (!messages!.any((m) => m.id == sent.id)) {
           messages = [...messages!, sent];
