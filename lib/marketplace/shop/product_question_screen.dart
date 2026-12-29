@@ -424,6 +424,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         final fresh = !_history!.any((m) => m.id == message.id);
         final confirmed =
             message.text == text ||
+            (question != null &&
+                message.text.startsWith('About my cart (') &&
+                message.text.endsWith('\n$text')) ||
             ((_namesTrip || widget.product != null) &&
                 message.text.endsWith(': $text'));
         if (fresh &&

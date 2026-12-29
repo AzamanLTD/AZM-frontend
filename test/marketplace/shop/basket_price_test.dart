@@ -189,10 +189,12 @@ class _CartOfferShop extends _Shop {
         {
           'success': true,
           'message': {
-            'id': 'question-1',
+            'id': path.endsWith('/cart-question') ? 'question-1' : 'reply-1',
             'senderType': 'user',
             'createdAt': '2026-12-20T10:00:00Z',
-            'text': body['text'],
+            'text': path.endsWith('/cart-question')
+                ? 'About my cart (1 item, GH₵100.00)\n${body['text']}'
+                : body['text'],
           },
         },
       );
@@ -295,6 +297,10 @@ void main() {
       expect(message['expectedTotalGhs'], '100.00');
       expect(message['localId'], isNotEmpty);
       expect(message['text'], 'Could you reduce the total?');
+      expect(
+        find.textContaining('About my cart (1 item, GH₵100.00)'),
+        findsOneWidget,
+      );
       await tester.enterText(find.byType(TextField).last, 'Thanks');
       await tester.pump();
       await tester.tap(find.byTooltip('Send reply'));
