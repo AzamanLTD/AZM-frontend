@@ -17,6 +17,7 @@
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/services/ticket_service.dart';
 
@@ -76,39 +77,73 @@ class TicketDashboardNotifier extends StateNotifier<TicketDashboardState> {
   final String friendshipId;
   final TicketService _service;
 
-  TicketDashboardNotifier(this.friendshipId, this._service)
-    : super(const TicketDashboardState());
+  final bool Function()? _sameMember;
+  int _generation = 0;
+  final _changes = <String, Ticket>{};
+  bool get _current => mounted && (_sameMember?.call() ?? true);
+
+  TicketDashboardNotifier(
+    this.friendshipId,
+    this._service, {
+    bool Function()? sameMember,
+  }) : _sameMember = sameMember,
+       super(const TicketDashboardState());
 
   void setActiveTab(TicketStatus s) {
-    if (state.activeTab == s) return;
+    if (!_current || state.activeTab == s) return;
     state = state.copyWith(activeTab: s);
   }
 
   Future<void> refresh() async {
+    if (!_current) return;
+    final generation = ++_generation;
+    _changes.clear();
     state = state.copyWith(isLoading: true, clearError: true);
+    Future<TicketListResponse> readBucket(TicketStatus status) async {
+      try {
+        return await _service.listTickets(
+          friendshipId: friendshipId,
+          status: status,
+        );
+      } on TicketServiceException catch (e) {
+        // Withdraw all three buckets immediately, even if another request
+        // failed first or is still waiting for its response.
+        if (_current &&
+            generation == _generation &&
+            const {401, 403, 404, 410}.contains(e.statusCode)) {
+          ++_generation;
+          _changes.clear();
+          state = TicketDashboardState(error: plainError(e));
+        }
+        rethrow;
+      }
+    }
+
     try {
-      final results = await Future.wait([
-        _service.listTickets(
-          friendshipId: friendshipId,
-          status: TicketStatus.open,
-        ),
-        _service.listTickets(
-          friendshipId: friendshipId,
-          status: TicketStatus.closed,
-        ),
-        _service.listTickets(
-          friendshipId: friendshipId,
-          status: TicketStatus.cancelled,
-        ),
-      ]);
+      final results = await Future.wait(TicketStatus.values.map(readBucket));
+      if (!_current || generation != _generation) return;
+      // A creation or a move received during the read is newer than its
+      // snapshot. Apply it only once, even if the old bucket still lists it.
+      List<Ticket> bucket(TicketStatus status) => [
+        for (final t in _changes.values.toList().reversed)
+          if (t.status == status) t,
+        for (final t in results[status.index].tickets)
+          if (t.friendshipId == friendshipId &&
+              t.status == status &&
+              !_changes.containsKey(t.id))
+            t,
+      ];
       state = state.copyWith(
-        openTickets: results[0].tickets,
-        closedTickets: results[1].tickets,
-        cancelledTickets: results[2].tickets,
+        openTickets: bucket(TicketStatus.open),
+        closedTickets: bucket(TicketStatus.closed),
+        cancelledTickets: bucket(TicketStatus.cancelled),
         isLoading: false,
       );
     } catch (e) {
+      if (!_current || generation != _generation) return;
       state = state.copyWith(isLoading: false, error: plainError(e));
+    } finally {
+      if (generation == _generation) _changes.clear();
     }
   }
 
@@ -119,6 +154,7 @@ class TicketDashboardNotifier extends StateNotifier<TicketDashboardState> {
     required String targetCurrency,
     String? memo,
   }) async {
+    if (!_current) throw StateError('This session has ended.');
     final ticket = await _service.createTicket(
       friendshipId: friendshipId,
       name: name,
@@ -127,6 +163,9 @@ class TicketDashboardNotifier extends StateNotifier<TicketDashboardState> {
       targetCurrency: targetCurrency,
       memo: memo,
     );
+    if (!_current || ticket.friendshipId != friendshipId) {
+      throw StateError('Check the original conversation before retrying.');
+    }
     onRealtimeTicketCreated(ticket);
     return ticket;
   }
@@ -135,17 +174,20 @@ class TicketDashboardNotifier extends StateNotifier<TicketDashboardState> {
   /// REST refresh. Called from the create flow above and from socket
   /// `ticket_created` events for the counterparty's session.
   void onRealtimeTicketCreated(Ticket t) {
-    if (t.friendshipId != friendshipId) return;
-    final list = List<Ticket>.from(state.openTickets);
-    if (list.any((x) => x.id == t.id)) return; // dedup
-    list.insert(0, t);
-    state = state.copyWith(openTickets: list);
+    if (!_current || t.friendshipId != friendshipId) return;
+    if (TicketStatus.values.any(
+      (s) => state.ticketsFor(s).any((x) => x.id == t.id),
+    )) {
+      return;
+    }
+    onRealtimeTicketStatusChanged(t);
   }
 
   /// Move a ticket between status buckets in response to a `ticket_status_changed`
   /// socket event (or local mutation).
   void onRealtimeTicketStatusChanged(Ticket t) {
-    if (t.friendshipId != friendshipId) return;
+    if (!_current || t.friendshipId != friendshipId) return;
+    if (state.isLoading) _changes[t.id] = t;
     List<Ticket> remove(List<Ticket> source) =>
         source.where((x) => x.id != t.id).toList();
     final newOpen = remove(state.openTickets);
@@ -170,15 +212,24 @@ class TicketDashboardNotifier extends StateNotifier<TicketDashboardState> {
   }
 }
 
+final dashboardTicketServiceProvider = Provider<TicketService>(
+  (ref) => TicketService.instance,
+);
+
 final ticketDashboardProvider =
     StateNotifierProvider.family<
       TicketDashboardNotifier,
       TicketDashboardState,
       String
-    >(
-      (ref, friendshipId) =>
-          TicketDashboardNotifier(friendshipId, TicketService.instance),
-    );
+    >((ref, friendshipId) {
+      final member = ref.watch(authProvider.select((a) => a.user?.id));
+      final auth = ref.read(authProvider);
+      return TicketDashboardNotifier(
+        friendshipId,
+        ref.watch(dashboardTicketServiceProvider),
+        sameMember: () => member != null && auth.user?.id == member,
+      );
+    });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Workspace (one notifier per ticket)

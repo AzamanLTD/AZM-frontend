@@ -141,8 +141,8 @@ Future<_Server> _pump(
                     id: station,
                     businessName: 'Test',
                     vertical: station,
-                    roleLabel: 'General manager',
-                    highestRole: true,
+                    roleLabel: gm ? 'General manager' : 'Staff',
+                    highestRole: gm,
                   )
                 else if (hotelRights != null)
                   Workplace(
@@ -241,6 +241,98 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  for (final station in ['Shop', 'Ride']) {
+    testWidgets(
+      '$station staff can jump to a second permitted station from Today',
+      (tester) async {
+        final shop = station == 'Shop';
+        await _pump(tester, gm: false, station: station);
+        final target = find.byKey(
+          ValueKey(shop ? 'today-pickups' : 'today-counter'),
+        );
+        expect(
+          find.byKey(ValueKey(shop ? 'today-till' : 'today-trip')),
+          findsNothing,
+        );
+        await tester.ensureVisible(target);
+        await tester.tap(target);
+        await _settle(tester);
+        final scope = ProviderScope.containerOf(
+          tester.element(find.byType(WorkShellScreen)),
+        );
+        if (shop) {
+          expect(scope.read(shopStationProvider(station)), ShopView.pickups);
+        } else {
+          expect(
+            scope.read(rideStationProvider(station)),
+            RideLiveView.summary,
+          );
+        }
+        await tester.tap(find.byKey(const ValueKey('work-tab-Today')));
+        await _settle(tester);
+        final first = find.byKey(const ValueKey('today-station'));
+        expect(
+          find.descendant(
+            of: first,
+            matching: find.text(shop ? 'Pickups' : 'Trip summary'),
+          ),
+          findsOneWidget,
+        );
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  testWidgets('Stay staff can open housekeeping directly from Today', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      gm: false,
+      hotelRights: {'hotel.front_desk.manage', 'hotel.housekeeping.manage'},
+    );
+    final housekeeping = find.byKey(const ValueKey('today-rooms'));
+    await tester.ensureVisible(housekeeping);
+    await tester.tap(housekeeping);
+    await _settle(tester);
+    expect(find.byKey(const ValueKey('work-tab-Rooms')), findsOneWidget);
+    expect(find.text('0 assigned  /  0 to take'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+  for (final gm in [true, false]) {
+    testWidgets(
+      'Stay permits the event tool with only publishing rights (manager $gm)',
+      (tester) async {
+        await _pump(tester, gm: gm, hotelRights: {'marketing.publish'});
+        expect(find.byKey(const ValueKey('work-news')), findsOneWidget);
+        expect(find.text('News and events'), findsOneWidget);
+        expect(find.text('News to followers'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+  testWidgets('Stay housekeeping alone has no event publishing shortcut', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, hotelRights: {'hotel.housekeeping.manage'});
+    expect(find.byKey(const ValueKey('work-news')), findsNothing);
+    expect(find.text('News and events'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Stay staff with marketing view only keep their news shortcut', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, hotelRights: {'marketing.view'});
+    expect(find.text('News to followers'), findsOneWidget);
+    expect(find.text('News and events'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('Restaurant publishing rights do not grant hotel event access', (
+    tester,
+  ) async {
+    await _pump(tester, gm: false, eatRights: {'marketing.publish'});
+    expect(find.byKey(const ValueKey('work-news')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
   for (final station in ['Shop', 'Ride']) {
     testWidgets('$station manager opens the chosen permitted tool directly', (
       tester,

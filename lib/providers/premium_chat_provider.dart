@@ -423,8 +423,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       timer.cancel();
     }
     _ackTimers.clear();
-    for (final timer in _acts.values) {
-      timer.cancel();
+    for (final attempt in _acts.values) {
+      attempt.timer.cancel();
+      attempt.editResult?.complete(false);
     }
     _acts.clear();
     _demoPeer?.dispose();
@@ -1833,6 +1834,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (data is! Map) return;
       final msgId = data['messageId']?.toString() ?? '';
       final newTxt = data['newContent']?.toString() ?? '';
+      final key = ('edit_message', msgId);
+      if (_acts[key]?.editText == newTxt) _settleAct(key);
       _updateMessageById(
         msgId,
         (m) => m.copyWith(text: newTxt, isEdited: true),
@@ -2027,12 +2030,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     demo: (m) => _toggled(m, emoji),
   );
 
-  void editMessage(String messageId, String newContent) => _act(
-    'edit_message',
-    messageId,
-    {'newContent': newContent},
-    demo: (m) => m.copyWith(text: newContent, isEdited: true),
-  );
+  /// Keep an inline correction available until the server accepts it.
+  Future<bool> editMessage(String messageId, String newContent) {
+    final result = Completer<bool>();
+    _act(
+      'edit_message',
+      messageId,
+      {'newContent': newContent},
+      demo: (m) => m.copyWith(text: newContent, isEdited: true),
+      editResult: result,
+    );
+    return result.future;
+  }
 
   /// Deletes for everyone in the chat.
   void deleteMessage(String messageId) => _act(
@@ -2067,33 +2076,54 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   static const _actTimeout = Duration(seconds: 12);
 
   /// Acts sent and not yet answered, by event and message (and emoji).
-  final _acts = <(String, String), Timer>{};
+  final _acts =
+      <
+        (String, String),
+        ({Timer timer, Completer<bool>? editResult, String? editText})
+      >{};
 
   void _act(
     String event,
     String messageId,
     Map<String, dynamic> extra, {
     required ChatMessage Function(ChatMessage) demo,
+    Completer<bool>? editResult,
   }) {
-    if (messageId.isEmpty) return;
+    final emoji = extra['emoji'];
+    final key = (event, emoji == null ? messageId : '$messageId $emoji');
+    if (messageId.isEmpty || _acts.containsKey(key)) {
+      editResult?.complete(false);
+      return;
+    }
     final socket = SocketService.instance.rawSocket;
     if (socket == null && AppConfig.demoMode) {
-      _demoEcho(messageId, demo);
+      if (editResult == null) {
+        _demoEcho(messageId, demo);
+        return;
+      }
+      final timer = Timer(const Duration(milliseconds: 350), () {
+        if (!mounted || !_settleAct(key)) return;
+        _updateMessageById(messageId, demo);
+      });
+      _acts[key] = (timer: timer, editResult: editResult, editText: null);
       return;
     }
     // Sent now, it would wait in the socket and happen at some later moment.
     if (socket == null || !socket.connected) {
       _notices.add(_actRefused(event, 'offline'));
+      editResult?.complete(false);
       return;
     }
-    final emoji = extra['emoji'];
-    final key = (event, emoji == null ? messageId : '$messageId $emoji');
-    if (_acts.containsKey(key)) return;
-    final attempt = _acts[key] = Timer(_actTimeout, () {
+    final attempt = Timer(_actTimeout, () {
       if (!_settleAct(key, reason: 'no_answer')) return;
       // It may have happened all the same: the chat is read again.
       unawaited(catchUp());
     });
+    _acts[key] = (
+      timer: attempt,
+      editResult: editResult,
+      editText: extra['newContent'] as String?,
+    );
     socket.emitWithAck(
       event,
       {
@@ -2104,7 +2134,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         'contextId': _params.contextId,
       },
       ack: ([dynamic reply]) {
-        if (!mounted || !identical(_acts[key], attempt)) return;
+        if (!mounted || !identical(_acts[key]?.timer, attempt)) return;
         final done = reply is Map && reply['ok'] == true;
         final settled = _settleAct(
           key,
@@ -2124,9 +2154,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Ends the wait for [key], saying why when it was refused. False when
   /// nothing was waiting.
   bool _settleAct((String, String) key, {String? reason}) {
-    final timer = _acts.remove(key);
-    if (timer == null) return false;
-    timer.cancel();
+    final attempt = _acts.remove(key);
+    if (attempt == null) return false;
+    attempt.timer.cancel();
+    attempt.editResult?.complete(reason == null);
     if (reason != null) _notices.add(_actRefused(key.$1, reason));
     return true;
   }

@@ -18,19 +18,15 @@
 //       - Receipts      — immutable P2P transfer records with PDF download
 // =============================================================================
 
-import 'dart:io';
-
 import 'package:azaman/utils/person_name.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:open_filex/open_filex.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:azaman/screens/chat/media_viewer_screen.dart';
 
-import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
@@ -49,7 +45,7 @@ import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
-import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_receipt_download.dart';
 import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/services/ticket_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -135,101 +131,116 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                         .primeAll(),
                     colors: colors,
                   )
-                : Column(
-                    children: [
-                      _header(profile, colors),
-                      Container(
-                        margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: colors.card,
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: TabBar(
-                          controller: _tabController,
-                          isScrollable: true,
-                          tabAlignment: TabAlignment.center,
-                          indicator: BoxDecoration(
-                            color: colors.accent,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          indicatorSize: TabBarIndicatorSize.tab,
-                          labelColor: colors.isDark
-                              ? Colors.black
-                              : Colors.white,
-                          unselectedLabelColor: colors.textSecondary,
-                          labelStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.4,
-                          ),
-                          unselectedLabelStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          dividerColor: Colors.transparent,
-                          splashFactory: NoSplash.splashFactory,
-                          overlayColor: WidgetStateProperty.all(
-                            Colors.transparent,
-                          ),
-                          onTap: (_) => AzamanHaptics.toggle(),
-                          tabs: [
-                            const Tab(height: 32, text: 'Media'),
-                            const Tab(height: 32, text: 'Docs & Links'),
-                            // Phase UI-POLISH (2026-05-26): show counts
-                            // on Tickets + Receipts tabs so users can
-                            // see how much history exists in each at a
-                            // glance.
-                            _CountedTab(
-                              label: 'Tickets',
-                              count:
-                                  ref
-                                      .watch(
-                                        ticketDashboardProvider(
-                                          widget.friendshipId,
-                                        ),
-                                      )
-                                      .openTickets
-                                      .length +
-                                  ref
-                                      .watch(
-                                        ticketDashboardProvider(
-                                          widget.friendshipId,
-                                        ),
-                                      )
-                                      .closedTickets
-                                      .length +
-                                  ref
-                                      .watch(
-                                        ticketDashboardProvider(
-                                          widget.friendshipId,
-                                        ),
-                                      )
-                                      .cancelledTickets
-                                      .length,
-                            ),
-                            _CountedTab(
-                              label: 'Receipts',
-                              count: state.receiptItems.length,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: TabBarView(
-                          controller: _tabController,
-                          children: [
-                            _MediaTab(friendshipId: widget.friendshipId),
-                            _DocsLinksTab(friendshipId: widget.friendshipId),
-                            _TicketsTab(
-                              friendshipId: widget.friendshipId,
-                              friendUsername: profile.friend.name,
-                            ),
-                            _ReceiptsTab(friendshipId: widget.friendshipId),
-                          ],
-                        ),
-                      ),
+                : NestedScrollView(
+                    headerSliverBuilder: (_, _) => [
+                      SliverToBoxAdapter(child: _header(profile, colors)),
                     ],
+                    body: SafeArea(
+                      bottom: false,
+                      child: Column(
+                        children: [
+                          Container(
+                            margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: colors.card,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: TabBar(
+                              controller: _tabController,
+                              isScrollable: true,
+                              tabAlignment: TabAlignment.start,
+                              labelPadding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              indicator: BoxDecoration(
+                                color: colors.accent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              indicatorSize: TabBarIndicatorSize.tab,
+                              labelColor: colors.isDark
+                                  ? Colors.black
+                                  : Colors.white,
+                              unselectedLabelColor: colors.textSecondary,
+                              labelStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.4,
+                              ),
+                              unselectedLabelStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              dividerColor: Colors.transparent,
+                              splashFactory: NoSplash.splashFactory,
+                              overlayColor: WidgetStateProperty.all(
+                                Colors.transparent,
+                              ),
+                              onTap: (_) => AzamanHaptics.toggle(),
+                              tabs: [
+                                const Tab(height: 48, text: 'Media'),
+                                const Tab(height: 48, text: 'Docs & Links'),
+                                // Phase UI-POLISH (2026-05-26): show counts
+                                // on Tickets + Receipts tabs so users can
+                                // see how much history exists in each at a
+                                // glance.
+                                _CountedTab(
+                                  label: 'Tickets',
+                                  count:
+                                      ref
+                                          .watch(
+                                            ticketDashboardProvider(
+                                              widget.friendshipId,
+                                            ),
+                                          )
+                                          .openTickets
+                                          .length +
+                                      ref
+                                          .watch(
+                                            ticketDashboardProvider(
+                                              widget.friendshipId,
+                                            ),
+                                          )
+                                          .closedTickets
+                                          .length +
+                                      ref
+                                          .watch(
+                                            ticketDashboardProvider(
+                                              widget.friendshipId,
+                                            ),
+                                          )
+                                          .cancelledTickets
+                                          .length,
+                                ),
+                                _CountedTab(
+                                  label: 'Receipts',
+                                  count: state.receiptItems.length,
+                                ),
+                              ],
+                            ),
+                          ),
+                          Expanded(
+                            child: TabBarView(
+                              controller: _tabController,
+                              children: [
+                                _MediaTab(friendshipId: widget.friendshipId),
+                                _DocsLinksTab(
+                                  friendshipId: widget.friendshipId,
+                                ),
+                                _TicketsTab(
+                                  friendshipId: widget.friendshipId,
+                                  friendUsername: profile.friend.name,
+                                ),
+                                _ReceiptsTab(
+                                  friendshipId: widget.friendshipId,
+                                  controller: _tabController,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   )),
     );
   }
@@ -649,12 +660,29 @@ class _MediaTab extends ConsumerWidget {
     if (state.mediaLoading && state.mediaItems.isEmpty) {
       return const AzLoadingRows();
     }
+    if (state.mediaItems.isEmpty && state.mediaError != null) {
+      return _ErrorRetry(
+        heading: 'Could not load media',
+        error: 'Check your connection and try again.',
+        onRetry: notifier.refreshMedia,
+        colors: colors,
+      );
+    }
     if (state.mediaItems.isEmpty) {
       return _EmptyVault(
         icon: HugeIconsStroke.image01,
         label: 'No shared media yet.',
         colors: colors,
         onRefresh: notifier.refreshMedia,
+      );
+    }
+    final gallery = sharedChatGallery(state.mediaItems);
+    if (gallery.isEmpty) {
+      return _ErrorRetry(
+        heading: 'Shared media is unavailable',
+        error: 'Refresh to check again.',
+        onRetry: notifier.refreshMedia,
+        colors: colors,
       );
     }
     return AzPullToRefresh(
@@ -669,31 +697,69 @@ class _MediaTab extends ConsumerWidget {
           crossAxisSpacing: 6,
           childAspectRatio: 1,
         ),
-        itemCount: state.mediaItems.length,
+        itemCount: gallery.length,
         itemBuilder: (_, i) =>
-            _MediaTile(item: state.mediaItems[i], colors: colors),
+            _MediaTile(gallery: gallery, index: i, colors: colors),
       ),
     );
   }
 }
 
-class _MediaTile extends StatelessWidget {
-  final VaultItem item;
-  final AzamanColors colors;
-  const _MediaTile({required this.item, required this.colors});
-
-  String _resolve(String url) {
-    if (url.startsWith('http://') || url.startsWith('https://')) return url;
-    final apiBase = AppConfig.apiUrl;
-    final origin = apiBase.endsWith('/api')
-        ? apiBase.substring(0, apiBase.length - 4)
-        : apiBase;
-    return '$origin$url';
+Uri? sharedWebLink(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      !const {'http', 'https'}.contains(uri.scheme) ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
   }
+  return uri;
+}
+
+/// Filter before building the grid so the tapped position is also the
+/// starting position when swiping through this conversation.
+typedef SharedMediaEntry = ({MediaViewerItem media, bool ticket});
+
+List<SharedMediaEntry> sharedChatGallery(List<VaultItem> items) {
+  final gallery = <SharedMediaEntry>[];
+  for (final item in items) {
+    if (item.type != 'IMAGE' && item.type != 'VIDEO') continue;
+    final raw = item.mediaUrl?.trim() ?? '';
+    if (raw.isEmpty) continue;
+    final uri = Uri.tryParse(raw);
+    if (uri == null) continue;
+    final resolved = uri.hasScheme
+        ? sharedWebLink(raw)
+        : uri.hasAuthority || raw.contains('\\')
+        ? null
+        : Uri.parse(AppConfig.apiUrl).resolve('/').resolveUri(uri);
+    if (resolved == null) continue;
+    gallery.add((
+      media: MediaViewerItem(
+        url: resolved.toString(),
+        type: item.type,
+        caption: item.content,
+      ),
+      ticket: item.source == 'TICKET',
+    ));
+  }
+  return gallery;
+}
+
+class _MediaTile extends ConsumerWidget {
+  final List<SharedMediaEntry> gallery;
+  final int index;
+  final AzamanColors colors;
+  const _MediaTile({
+    required this.gallery,
+    required this.index,
+    required this.colors,
+  });
 
   @override
-  Widget build(BuildContext context) {
-    final url = item.mediaUrl;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final item = gallery[index].media;
+    final url = item.url;
     return Semantics(
       button: true,
       label: switch (item.type) {
@@ -703,11 +769,32 @@ class _MediaTile extends StatelessWidget {
       },
       child: GestureDetector(
         onTap: () async {
-          if (url == null) return;
           HapticFeedback.lightImpact();
-          await launchUrl(
-            Uri.parse(_resolve(url)),
-            mode: LaunchMode.externalApplication,
+          final account = ref.read(authProvider).user?.id;
+          if (account == null) return;
+          final items = gallery
+              .map((entry) => entry.media)
+              .toList(growable: false);
+          final hero = 'vault-$index';
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute(
+              builder: (_) => Consumer(
+                builder: (context, ref, _) {
+                  if (ref.watch(authProvider.select((s) => s.user?.id)) !=
+                      account) {
+                    return const Scaffold(
+                      appBar: null,
+                      body: SafeArea(child: BackButton()),
+                    );
+                  }
+                  return MediaViewerScreen(
+                    items: items,
+                    initialIndex: index,
+                    heroTag: hero,
+                  );
+                },
+              ),
+            ),
           );
         },
         child: ClipRRect(
@@ -715,9 +802,9 @@ class _MediaTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (item.type == 'IMAGE' && url != null)
+              if (item.type == 'IMAGE')
                 AzamanNetworkImage(
-                  imageUrl: _resolve(url),
+                  imageUrl: url,
                   fit: BoxFit.cover,
                   errorWidget: (_, __, ___) => Container(
                     color: colors.card,
@@ -756,7 +843,7 @@ class _MediaTile extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (item.source == 'TICKET')
+              if (gallery[index].ticket)
                 Positioned(
                   top: 4,
                   left: 4,
@@ -804,6 +891,14 @@ class _DocsLinksTab extends ConsumerWidget {
     if (state.docsLoading && state.docsLinkItems.isEmpty) {
       return const AzLoadingRows();
     }
+    if (state.docsLinkItems.isEmpty && state.docsError != null) {
+      return _ErrorRetry(
+        heading: 'Could not load documents and links',
+        error: 'Check your connection and try again.',
+        onRetry: notifier.refreshDocsLinks,
+        colors: colors,
+      );
+    }
     if (state.docsLinkItems.isEmpty) {
       return _EmptyVault(
         icon: HugeIconsStroke.link01,
@@ -842,11 +937,20 @@ class _DocLinkRow extends StatelessWidget {
       return InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () async {
-          if (url.isEmpty) return;
-          HapticFeedback.lightImpact();
-          final uri = Uri.tryParse(url);
+          final uri = sharedWebLink(url);
           if (uri != null) {
-            await launchUrl(uri, mode: LaunchMode.externalApplication);
+            try {
+              if (await launchUrl(uri, mode: LaunchMode.externalApplication)) {
+                return;
+              }
+            } catch (_) {
+              // No compatible browser is available.
+            }
+          }
+          if (context.mounted) {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(azMessage('Could not open this link.'));
           }
         },
         child: Container(
@@ -958,6 +1062,14 @@ class _TicketsTab extends ConsumerWidget {
 
     if (state.isLoading && all.isEmpty) {
       return const AzLoadingRows(rows: 3);
+    }
+    if (all.isEmpty && state.error != null) {
+      return _ErrorRetry(
+        heading: 'Could not load tickets',
+        error: 'Check your connection and try again.',
+        onRetry: notifier.refresh,
+        colors: colors,
+      );
     }
     if (all.isEmpty) {
       return _EmptyVault(
@@ -1108,7 +1220,8 @@ class _TicketRow extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 class _ReceiptsTab extends ConsumerStatefulWidget {
   final String friendshipId;
-  const _ReceiptsTab({required this.friendshipId});
+  final TabController controller;
+  const _ReceiptsTab({required this.friendshipId, required this.controller});
 
   @override
   ConsumerState<_ReceiptsTab> createState() => _ReceiptsTabState();
@@ -1118,24 +1231,33 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
   final Set<String> _downloading = {};
 
   Future<void> _downloadReceipt(ReceiptItem r) async {
-    if (r.downloadUrl == null) return;
+    if (r.downloadUrl == null ||
+        _downloading.contains(r.id) ||
+        r.friendshipId != widget.friendshipId) {
+      return;
+    }
+    final downloads = ref.read(chatReceiptDownloadsProvider);
+    bool visible() =>
+        mounted &&
+        downloads.active &&
+        widget.controller.index == 3 &&
+        !widget.controller.indexIsChanging &&
+        widget.controller.offset.abs() < .01 &&
+        widget.friendshipId == r.friendshipId &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        ref
+            .read(chatProfileProvider(widget.friendshipId))
+            .receiptItems
+            .contains(r);
+    if (!visible()) return;
     setState(() => _downloading.add(r.id));
     try {
-      final res = await apiClient.get(r.downloadUrl!);
-      if (res.statusCode != 200) {
-        throw Exception('Server returned ${res.statusCode}');
-      }
-      final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/azaman-transfer-receipt-${r.id.substring(0, r.id.length < 8 ? r.id.length : 8)}.pdf',
-      );
-      await file.writeAsBytes(res.bodyBytes);
-      await OpenFilex.open(file.path);
-    } catch (e) {
-      if (mounted) {
+      await downloads.open(r, visible: visible);
+    } catch (_) {
+      if (mounted && visible()) {
         ScaffoldMessenger.of(context).showSnackBar(
           azMessage(
-            'Not downloaded. ${plainError(e)}',
+            'Could not open this receipt. Check your connection and PDF viewer.',
             kind: AzMessageKind.problem,
           ),
         );
@@ -1156,12 +1278,19 @@ class _ReceiptsTabState extends ConsumerState<_ReceiptsTab> {
     if (state.receiptsLoading && state.receiptItems.isEmpty) {
       return const AzLoadingRows();
     }
+    if (state.receiptItems.isEmpty && state.receiptsError != null) {
+      return _ErrorRetry(
+        heading: 'Could not load receipts',
+        error: 'Check your connection and try again.',
+        onRetry: notifier.refreshReceipts,
+        colors: colors,
+      );
+    }
     if (state.receiptItems.isEmpty) {
       return _EmptyVault(
         icon: HugeIconsStroke.invoice01,
-        label: 'No P2P transfers between you yet.',
-        sublabel:
-            'Casual money transfers (with a tracking reason) appear here as immutable receipts.',
+        label: 'No shared receipts yet.',
+        sublabel: 'Receipts for transfers between you will appear here.',
         colors: colors,
         onRefresh: notifier.refreshReceipts,
       );
@@ -1419,7 +1548,9 @@ class _ErrorRetry extends StatelessWidget {
   final String error;
   final VoidCallback onRetry;
   final AzamanColors colors;
+  final String heading;
   const _ErrorRetry({
+    this.heading = 'Could not load profile',
     required this.error,
     required this.onRetry,
     required this.colors,
@@ -1428,7 +1559,7 @@ class _ErrorRetry extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1436,7 +1567,7 @@ class _ErrorRetry extends StatelessWidget {
             Icon(HugeIconsStroke.alertCircle, color: colors.danger, size: 36),
             const SizedBox(height: 10),
             Text(
-              'Could not load profile',
+              heading,
               style: TextStyle(
                 color: colors.textPrimary,
                 fontWeight: FontWeight.w800,
@@ -1453,6 +1584,7 @@ class _ErrorRetry extends StatelessWidget {
               key: const ValueKey('chat-profile-retry'),
               onPressed: onRetry,
               style: OutlinedButton.styleFrom(
+                minimumSize: const Size(72, 48),
                 side: BorderSide(color: colors.accent.withValues(alpha: 0.4)),
               ),
               child: Text('Retry', style: TextStyle(color: colors.accent)),
@@ -1476,7 +1608,7 @@ class _CountedTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Tab(
-      height: 32,
+      height: 48,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,

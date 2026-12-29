@@ -320,7 +320,10 @@ List<StoryGroup> storyGroupsWithPending(
 /// Group author is the first poster (the row set's only identity the rail
 /// provides); hasUnseen=true reflects that no view record exists for these
 /// rows when the ring was tapped.
-StoryGroup storyGroupFromBusinessStories(List<BusinessStory> stories) {
+StoryGroup storyGroupFromBusinessStories(
+  List<BusinessStory> stories, {
+  String Function(BusinessStory)? displayCaption,
+}) {
   final first = stories.first;
   return StoryGroup(
     authorId: int.tryParse(first.userId) ?? 0,
@@ -335,7 +338,7 @@ StoryGroup storyGroupFromBusinessStories(List<BusinessStory> stories) {
             mediaUrl: s.mediaUrl,
             mediaType: s.isVideo ? 'VIDEO' : 'IMAGE',
             thumbnailUrl: s.thumbnailUrl,
-            caption: s.caption,
+            caption: displayCaption?.call(s) ?? s.caption,
             linkedBizId: s.businessProfileId,
             durationSeconds: 5,
             boosted: false,

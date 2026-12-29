@@ -149,7 +149,10 @@ class AzProfileHeader extends ConsumerWidget {
                 height: band,
                 child: AzStageSkin(
                   mood: profileSkyFor(seed),
-                  palette: AzSkyPalette.of(profileSkyFor(seed), Theme.of(context).brightness),
+                  palette: AzSkyPalette.of(
+                    profileSkyFor(seed),
+                    Theme.of(context).brightness,
+                  ),
                   brightness: Theme.of(context).brightness,
                   child: Stack(
                     fit: StackFit.expand,
@@ -163,9 +166,16 @@ class AzProfileHeader extends ConsumerWidget {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           stops: [0.0, 0.5, 1.0],
-                          colors: [Colors.white, Colors.white, Colors.transparent],
+                          colors: [
+                            Colors.white,
+                            Colors.white,
+                            Colors.transparent,
+                          ],
                         ).createShader(rect),
-                        child: AzAmbientBackdrop(mood: profileSkyFor(seed), phase: skyPhase),
+                        child: AzAmbientBackdrop(
+                          mood: profileSkyFor(seed),
+                          phase: skyPhase,
+                        ),
                       ),
                       Padding(
                         padding: EdgeInsets.fromLTRB(16, topInset + 8, 16, 0),
@@ -205,9 +215,14 @@ class AzProfileHeader extends ConsumerWidget {
                       width: avatarSize,
                       height: avatarSize,
                       padding: const EdgeInsets.all(4),
-                      decoration: ShapeDecoration(shape: azSquircle(avatarSize), color: colors.background),
+                      decoration: ShapeDecoration(
+                        shape: azSquircle(avatarSize),
+                        color: colors.background,
+                      ),
                       child: ClipPath(
-                        clipper: ShapeBorderClipper(shape: azSquircle(avatarSize - 8)),
+                        clipper: ShapeBorderClipper(
+                          shape: azSquircle(avatarSize - 8),
+                        ),
                         child: _photo(colors),
                       ),
                     ),
@@ -242,12 +257,20 @@ class AzProfileHeader extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Tooltip(
                   message: verifiedTooltip,
-                  child: Icon(HugeIconsSolid.checkmarkBadge01, size: 20, color: colors.accent),
+                  child: Icon(
+                    HugeIconsSolid.checkmarkBadge01,
+                    size: 20,
+                    color: colors.accent,
+                  ),
                 ),
               ],
               if (badge case final badge?) ...[
                 const SizedBox(width: 8),
-                TeamBadgePill(badge, ink: colors.textPrimary, paper: colors.background),
+                TeamBadgePill(
+                  badge,
+                  ink: colors.textPrimary,
+                  paper: colors.background,
+                ),
               ],
             ],
           ),
@@ -267,7 +290,11 @@ class AzProfileHeader extends ConsumerWidget {
             child: Text(
               subtitle!,
               textAlign: TextAlign.center,
-              style: TextStyle(color: colors.textPrimary, fontSize: 14, height: 1.35),
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontSize: 14,
+                height: 1.35,
+              ),
             ),
           ),
         ],
@@ -316,7 +343,11 @@ class AzProfileHeader extends ConsumerWidget {
       alignment: Alignment.center,
       child: Text(
         initial,
-        style: TextStyle(color: colors.textPrimary, fontSize: 40, fontWeight: FontWeight.w700),
+        style: TextStyle(
+          color: colors.textPrimary,
+          fontSize: 40,
+          fontWeight: FontWeight.w700,
+        ),
       ),
     );
     final url = avatarUrl;
@@ -335,7 +366,10 @@ class AzProfileHeader extends ConsumerWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(999),
         color: c.tone?.withValues(alpha: 0.10) ?? colors.softSurface,
-        border: Border.all(color: (c.tone ?? colors.textTertiary).withValues(alpha: 0.18), width: 0.8),
+        border: Border.all(
+          color: (c.tone ?? colors.textTertiary).withValues(alpha: 0.18),
+          width: 0.8,
+        ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -344,7 +378,16 @@ class AzProfileHeader extends ConsumerWidget {
             Icon(c.icon, size: 14, color: tone),
             const SizedBox(width: 5),
           ],
-          Text(c.label, style: TextStyle(color: tone, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          Flexible(
+            child: Text(
+              c.label,
+              style: TextStyle(
+                color: tone,
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -357,7 +400,12 @@ class AzProfileHeader extends ConsumerWidget {
         child: Row(
           children: [
             for (var i = 0; i < stats.length; i++) ...[
-              if (i > 0) VerticalDivider(width: 1, thickness: 0.8, color: colors.divider),
+              if (i > 0)
+                VerticalDivider(
+                  width: 1,
+                  thickness: 0.8,
+                  color: colors.divider,
+                ),
               Expanded(
                 child: InkWell(
                   onTap: stats[i].onTap,
@@ -368,10 +416,21 @@ class AzProfileHeader extends ConsumerWidget {
                       children: [
                         Text(
                           stats[i].value,
-                          style: AzText.money(colors.textPrimary, size: 18, weight: FontWeight.w700, tracking: -0.3),
+                          style: AzText.money(
+                            colors.textPrimary,
+                            size: 18,
+                            weight: FontWeight.w700,
+                            tracking: -0.3,
+                          ),
                         ),
                         const SizedBox(height: 2),
-                        Text(stats[i].label, style: TextStyle(color: colors.textSecondary, fontSize: 12.5)),
+                        Text(
+                          stats[i].label,
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontSize: 12.5,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -411,7 +470,11 @@ class AzProfileHeader extends ConsumerWidget {
                       a.label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(color: ink, fontSize: 15, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        color: ink,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],

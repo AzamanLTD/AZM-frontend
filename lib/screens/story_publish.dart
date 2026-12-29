@@ -6,7 +6,7 @@
 import 'dart:convert';
 import 'dart:io' show SocketException;
 
-import 'package:flutter/foundation.dart';
+import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import 'package:image_picker/image_picker.dart';
@@ -197,7 +197,6 @@ StoryPublishFailure _refusal(int status) =>
     });
 
 /// Says what [error] means for the person who pressed Publish.
-@visibleForTesting
 StoryPublishFailure storyFailureFor(Object error) {
   if (error is StoryPublishFailure) return error;
   if (error is ApiException && _isRefusal(error.statusCode)) {

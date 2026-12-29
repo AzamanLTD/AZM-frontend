@@ -106,7 +106,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     with WidgetsBindingObserver {
   ChatMessage? _replyTo;
   final FocusNode _composerFocus = FocusNode();
-  final TextEditingController _messageController = TextEditingController();
+  String? _editingId;
   final ScrollController _scrollController = ScrollController();
   final ChatFinder _finder = ChatFinder();
   final FriendService _service = FriendService();
@@ -247,7 +247,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       OpenConversations.friend(widget.friendshipId),
       _route,
     );
-    _messageController.dispose();
     _composerFocus.dispose();
     _finder.dispose();
     _scrollController.dispose();
@@ -590,8 +589,11 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // REPLIES
   // ===========================================================================
 
+  void _cancelEdit() => setState(() => _editingId = null);
+
   /// Quotes [m] above the composer and opens the keyboard.
   void _startReply(ChatMessage m) {
+    if (_editingId != null) return;
     if (m.id.isEmpty) {
       // The server does not have this message yet, so a reply to it would
       // reach the friend without its quote.
@@ -692,6 +694,26 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       return quote == null ? m : m.copyWith(replyToText: quote);
     }
 
+    ref.listen(authProvider.select((a) => a.user?.id), (_, _) {
+      setState(() {
+        _replyTo = null;
+        _editingId = null;
+      });
+    });
+    final candidate = byId[_editingId];
+    final editing =
+        !blocked &&
+            candidate != null &&
+            candidate.isMe &&
+            candidate.senderId == '$myUserId' &&
+            !candidate.isDeleted &&
+            !candidate.isExpired &&
+            candidate.kind == MessageKind.text
+        ? candidate
+        : null;
+    // An expired, deleted or blocked message cannot remain an edit target.
+    // In particular it must not suppress replies or reopen on unblock.
+    if (editing == null) _editingId = null;
     final replyTo = _replyTo;
     final replyMoney = replyTo == null
         ? null
@@ -708,7 +730,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
             children: [
               ChatConversationHeader(
                 tone: tone,
-                onBack: () => Navigator.pop(context),
+                onBack: editing == null
+                    ? () => Navigator.pop(context)
+                    : _cancelEdit,
                 onTitleTap: _openChatProfile,
                 avatar: ChatAvatar(
                   imageUrl: peer?.pictureUrl,
@@ -889,8 +913,14 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                           premiumChatProvider(params).notifier,
                                         )
                                         .reactToMessage(id, emoji),
-                                    onEdit: (m) =>
-                                        _showEditDialog(context, c, m, params),
+                                    onEdit: (m) {
+                                      if (!mounted ||
+                                          blocked ||
+                                          editing != null) {
+                                        return;
+                                      }
+                                      setState(() => _editingId = m.id);
+                                    },
                                     onDelete: (id) => id.isEmpty
                                         ? chat.discardMessage(msg.localId)
                                         : chat.deleteMessage(id),
@@ -984,6 +1014,21 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 PremiumChatInput(
                   key: ValueKey((myUserId, widget.friendId)),
                   focusNode: _composerFocus,
+                  editBar: editing == null
+                      ? null
+                      : _DirectEditBar(
+                          key: ValueKey((
+                            myUserId,
+                            widget.friendshipId,
+                            editing.id,
+                          )),
+                          message: editing,
+                          colors: c,
+                          onClose: _cancelEdit,
+                          onSave: (text) => ref
+                              .read(premiumChatProvider(params).notifier)
+                              .editMessage(editing.id, text),
+                        ),
                   replyTo: replyTo?.copyWith(
                     senderUsername: _senderNameOf(replyTo),
                     text:
@@ -1072,56 +1117,115 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       ),
     );
   }
+}
 
-  void _showEditDialog(
-    BuildContext ctx,
-    AzamanColors c,
-    ChatMessage msg,
-    ChatContextParams params,
-  ) {
-    final editCtrl = TextEditingController(text: msg.text);
-    showDialog(
-      context: ctx,
-      builder: (_) => AlertDialog(
-        backgroundColor: c.card,
-        title: Text(
-          'Edit Message',
-          style: TextStyle(color: c.textPrimary, fontSize: 16),
-        ),
-        content: TextField(
-          controller: editCtrl,
-          maxLines: null,
-          style: TextStyle(color: c.textPrimary),
-          decoration: InputDecoration(
-            hintText: 'Edit your message',
-            hintStyle: TextStyle(color: c.textTertiary),
+class _DirectEditBar extends StatefulWidget {
+  const _DirectEditBar({
+    super.key,
+    required this.message,
+    required this.colors,
+    required this.onSave,
+    required this.onClose,
+  });
+
+  final ChatMessage message;
+  final AzamanColors colors;
+  final Future<bool> Function(String) onSave;
+  final VoidCallback onClose;
+
+  @override
+  State<_DirectEditBar> createState() => _DirectEditBarState();
+}
+
+class _DirectEditBarState extends State<_DirectEditBar> {
+  late final _text = TextEditingController.fromValue(
+    TextEditingValue(
+      text: widget.message.text,
+      selection: TextSelection.collapsed(offset: widget.message.text.length),
+    ),
+  );
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final value = _text.text.trim();
+    if (_saving || value.isEmpty || value == widget.message.text.trim()) return;
+    setState(() => _saving = true);
+    final accepted = await widget.onSave(value);
+    if (!mounted) return;
+    if (accepted) {
+      widget.onClose();
+    } else {
+      setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    return PopScope<Object?>(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) widget.onClose();
+      },
+      child: Row(
+        children: [
+          SizedBox.square(
+            dimension: 48,
+            child: IconButton(
+              tooltip: _saving ? 'Close editor' : 'Cancel edit',
+              icon: Icon(HugeIconsStroke.cancel01, color: colors.textSecondary),
+              onPressed: widget.onClose,
+            ),
           ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: c.textTertiary)),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('chat_inline_edit'),
+              controller: _text,
+              autofocus: true,
+              readOnly: _saving,
+              maxLines: 4,
+              minLines: 1,
+              style: TextStyle(color: colors.textPrimary),
+              decoration: InputDecoration(
+                labelText: _saving ? 'Saving changes' : 'Edit message',
+                filled: true,
+                fillColor: colors.card,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+            ),
           ),
-          TextButton(
-            onPressed: () {
-              final newText = editCtrl.text.trim();
-              if (newText.isNotEmpty) {
-                ref
-                    .read(premiumChatProvider(params).notifier)
-                    .editMessage(msg.id, newText);
-              }
-              Navigator.pop(ctx);
-            },
-            child: Text('Save', style: TextStyle(color: c.accent)),
+          SizedBox.square(
+            dimension: 48,
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _text,
+              builder: (_, value, _) {
+                final text = value.text.trim();
+                return IconButton(
+                  tooltip: 'Save edit',
+                  color: colors.accent,
+                  icon: const Icon(HugeIconsStroke.tick02),
+                  onPressed:
+                      _saving ||
+                          text.isEmpty ||
+                          text == widget.message.text.trim()
+                      ? null
+                      : _save,
+                );
+              },
+            ),
           ),
         ],
       ),
     );
   }
-
-  // ===========================================================================
-  // HELPERS
-  // ===========================================================================
 }
 
 // =============================================================================

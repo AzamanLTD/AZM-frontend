@@ -11,6 +11,7 @@ import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
+import 'package:azaman/widgets/premium_message_bubble.dart';
 
 import '../support/chat_server_fake.dart';
 import '../support/safety_fake.dart';
@@ -63,6 +64,100 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
   }
+
+  final editor = find.byKey(const ValueKey('chat_inline_edit'));
+
+  Future<void> editOwnMessage(WidgetTester tester) async {
+    server.add(4, 4, sender: me);
+    socket.connected = true;
+    await openChat(tester);
+    await tester.enterText(find.byType(TextField), 'My unfinished draft');
+    await tester.pump();
+    final bubble = tester.widget<PremiumMessageBubble>(
+      find.byKey(const ValueKey('l4')),
+    );
+    bubble.onEdit!(bubble.message);
+    await settle(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(tester.widget<TextField>(editor).controller!.text, 'Message 4');
+    expect(find.byKey(const ValueKey('chat_composer_plus')), findsNothing);
+  }
+
+  testWidgets('a direct edit waits for confirmation and restores the draft', (
+    tester,
+  ) async {
+    await editOwnMessage(tester);
+    await tester.enterText(editor, '  Corrected  ');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save edit'));
+    await tester.pump();
+    expect(tester.widget<TextField>(editor).readOnly, isTrue);
+    final sent = socket.sent.singleWhere((e) => e.$1 == 'edit_message');
+    expect(sent.$2['messageId'], 'm4');
+    expect(sent.$2['newContent'], 'Corrected');
+    expect(
+      find.textContaining('Message 4', findRichText: true),
+      findsOneWidget,
+    );
+    socket.acks['edit_message']!({'ok': true});
+    await settle(tester);
+    expect(editor, findsNothing);
+    expect(
+      find.textContaining('Corrected', findRichText: true),
+      findsOneWidget,
+    );
+    expect(find.text('My unfinished draft'), findsOneWidget);
+    expect(server.posts, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('a refused correction is kept and back returns to the draft', (
+    tester,
+  ) async {
+    await editOwnMessage(tester);
+    await tester.enterText(editor, 'Keep this correction');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save edit'));
+    await tester.pump();
+    socket.acks['edit_message']!({'ok': false, 'reason': 'too_old'});
+    await settle(tester);
+    expect(tester.widget<TextField>(editor).readOnly, isFalse);
+    expect(find.text('Keep this correction'), findsOneWidget);
+    expect(
+      find.textContaining('Message 4', findRichText: true),
+      findsOneWidget,
+    );
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(editor, findsNothing);
+    expect(find.text('My unfinished draft'), findsOneWidget);
+    expect(server.posts, isEmpty);
+    await close(tester);
+  });
+
+  testWidgets('the room can confirm an edit before a late refusal arrives', (
+    tester,
+  ) async {
+    await editOwnMessage(tester);
+    await tester.enterText(editor, 'New text');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Save edit'));
+    await tester.pump();
+    socket.receive('message_edited', {
+      'messageId': 'm4',
+      'newContent': 'New text',
+    });
+    await settle(tester);
+    expect(editor, findsNothing);
+    socket.acks['edit_message']!({'ok': false, 'reason': 'too_old'});
+    await settle(tester);
+    expect(find.textContaining('New text', findRichText: true), findsOneWidget);
+    expect(
+      find.text('You can only edit a message for 15 minutes.'),
+      findsNothing,
+    );
+    await close(tester);
+  });
 
   testWidgets('a waiting message says so, and leaves when it can', (
     tester,

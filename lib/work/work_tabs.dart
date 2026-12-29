@@ -472,8 +472,12 @@ WorkAction? _reviewsAction(BuildContext context, WidgetRef ref) {
 /// The way to the news for followers.
 WorkAction? _newsAction(BuildContext context, WidgetRef ref) {
   final access = ref.watch(staffAccessProvider).asData?.value;
-  if (access == null ||
-      !(access.can('followers.broadcast') || access.can('marketing.view'))) {
+  if (access == null) return null;
+  final events =
+      access.business.category == 'HOSPITALITY' &&
+      access.can('marketing.publish');
+  if (!events &&
+      !access.canAny(const ['followers.broadcast', 'marketing.view'])) {
     return null;
   }
   return WorkAction(
@@ -481,8 +485,10 @@ WorkAction? _newsAction(BuildContext context, WidgetRef ref) {
 
     tileKey: const ValueKey('work-news'),
     icon: HugeIconsStroke.megaphone01,
-    title: 'News to followers',
-    body: 'Tell the people who follow the shop what is new',
+    title: events ? 'News and events' : 'News to followers',
+    body: events
+        ? 'Schedule an event at your hotel'
+        : 'Share updates with followers',
     onTap: () => context.push(AzRoutes.businessNews(access.business.id)),
   );
 }
@@ -711,6 +717,151 @@ WorkGuideScope? _staffGuide(WidgetRef ref, Workplace workplace) {
   );
 }
 
+// Business and Today use the same permitted stations. Only the controls
+// that switch tabs differ. A shortcut never starts a shift or a sale.
+WorkAction _shopStationAction(
+  WidgetRef ref,
+  StaffAccess access,
+  ShopView view,
+  Key key,
+  VoidCallback open,
+) => WorkAction(
+  group: 'Daily operations',
+  tileKey: key,
+  icon: switch (view) {
+    ShopView.till => HugeIconsStroke.store01,
+    ShopView.stock => HugeIconsStroke.package,
+    ShopView.pickups => HugeIconsStroke.shoppingBag01,
+  },
+  title: switch (view) {
+    ShopView.till => 'Till',
+    ShopView.stock => 'Stock',
+    ShopView.pickups => 'Pickups',
+  },
+  body: switch (view) {
+    ShopView.till => 'Record a counter sale',
+    ShopView.stock =>
+      access.canCountStock
+          ? 'Check stock and update counts'
+          : 'Review low stock',
+    ShopView.pickups =>
+      access.canWorkOrders ? 'Pack and hand over orders' : 'View pickup orders',
+  },
+  onTap: () {
+    ref.read(shopStationProvider(access.business.id).notifier).state = view;
+    open();
+  },
+);
+
+WorkAction _rideStationAction(
+  WidgetRef ref,
+  StaffAccess access,
+  RideView view,
+  Key key,
+  VoidCallback open,
+) => WorkAction(
+  group: 'Daily operations',
+  tileKey: key,
+  icon: switch (view) {
+    RideView.trip => HugeIconsStroke.bus01,
+    RideView.seats => HugeIconsStroke.ticket01,
+    RideView.counter => HugeIconsStroke.store01,
+    RideView.vehicle => HugeIconsStroke.bus01,
+  },
+  title: switch (view) {
+    RideView.trip => 'Boarding',
+    RideView.seats => 'Seats',
+    RideView.counter => 'Trip summary',
+    RideView.vehicle => 'Fleet',
+  },
+  body: switch (view) {
+    RideView.trip => 'Open the passenger list',
+    RideView.seats => 'Choose a departure and seat',
+    RideView.counter => 'Check passenger and counter totals',
+    RideView.vehicle => 'View vehicles',
+  },
+  onTap: () {
+    ref.read(rideStationProvider(access.business.id).notifier).state =
+        rideStationFor(view);
+    open();
+  },
+);
+
+List<WorkAction> _todayStations(
+  WidgetRef ref,
+  StaffAccess access,
+  Workplace workplace,
+  VoidCallback open,
+) {
+  final id = access.business.id;
+  if (id != workplace.id &&
+      !(AppConfig.demoMode && id == 'biz-${workplace.id}')) {
+    return const [];
+  }
+  Key key(String name, bool first) =>
+      ValueKey(first ? 'today-station' : 'today-$name');
+  switch (workplace.vertical.toLowerCase()) {
+    case 'shop':
+      final views = shopViewsFor(access);
+      final picked = ref.watch(shopStationProvider(id));
+      if (picked != null && views.remove(picked)) views.insert(0, picked);
+      return [
+        for (final view in views)
+          _shopStationAction(
+            ref,
+            access,
+            view,
+            key(view.name, view == views.first),
+            open,
+          ),
+      ];
+    case 'ride':
+      final views = rideViewsFor(access);
+      final picked = ref.watch(rideStationProvider(id));
+      final chosen = views
+          .where((v) => rideStationFor(v) == picked)
+          .firstOrNull;
+      if (chosen != null) {
+        views.remove(chosen);
+        views.insert(0, chosen);
+      }
+      return [
+        for (final view in views)
+          _rideStationAction(
+            ref,
+            access,
+            view,
+            key(view.name, view == views.first),
+            open,
+          ),
+      ];
+    case 'stay':
+      final views = liveStayViewsFor(access);
+      final picked = stayStation(access, ref);
+      if (picked != null && views.remove(picked)) views.insert(0, picked);
+      return [
+        for (final view in views)
+          WorkAction(
+            group: 'Daily operations',
+            tileKey: key(view.name, view == views.first),
+            title: view == StayView.rooms ? 'My rooms' : 'Front desk',
+            icon: view == StayView.rooms
+                ? HugeIconsStroke.bedSingle01
+                : HugeIconsStroke.key01,
+            body: view == StayView.rooms
+                ? 'Open housekeeping'
+                : 'Open arrivals and departures',
+            onTap: () {
+              ref.read(stayStationProvider(id).notifier).state = view;
+              open();
+            },
+          ),
+      ];
+    default:
+      return const [];
+  }
+}
+
 class WorkTodayTab extends ConsumerWidget {
   const WorkTodayTab({
     required this.station,
@@ -840,6 +991,14 @@ class WorkTodayTab extends ConsumerWidget {
                         openStation();
                       },
                     )
+                else if (station != null &&
+                    access != null &&
+                    const {
+                      'shop',
+                      'ride',
+                      'stay',
+                    }.contains(workplace.vertical.toLowerCase()))
+                  ..._todayStations(ref, access, workplace, openStation)
                 else if (station != null)
                   WorkAction(
                     group: 'Daily operations',
@@ -1858,71 +2017,21 @@ class WorkMyBusinessTab extends ConsumerWidget {
           actions: [
             if (shop && access != null) ...[
               for (final view in shopViewsFor(access))
-                WorkAction(
-                  group: 'Daily operations',
-                  tileKey: ValueKey('manage-shop-${view.name}'),
-                  icon: switch (view) {
-                    ShopView.till => HugeIconsStroke.store01,
-                    ShopView.stock => HugeIconsStroke.package,
-                    ShopView.pickups => HugeIconsStroke.shoppingBag01,
-                  },
-                  title: switch (view) {
-                    ShopView.till => 'Till',
-                    ShopView.stock => 'Stock',
-                    ShopView.pickups => 'Pickups',
-                  },
-                  body: switch (view) {
-                    ShopView.till => 'Record a counter sale',
-                    ShopView.stock =>
-                      access.canCountStock
-                          ? 'Check stock and update counts'
-                          : 'Review low stock',
-                    ShopView.pickups =>
-                      access.canWorkOrders
-                          ? 'Pack and hand over orders'
-                          : 'View pickup orders',
-                  },
-                  onTap: () {
-                    ref
-                            .read(
-                              shopStationProvider(access.business.id).notifier,
-                            )
-                            .state =
-                        view;
-                    openStation(WorkStation.tools);
-                  },
+                _shopStationAction(
+                  ref,
+                  access,
+                  view,
+                  ValueKey('manage-shop-${view.name}'),
+                  () => openStation(WorkStation.tools),
                 ),
             ] else if (ride && access != null) ...[
               for (final view in rideViewsFor(access))
-                WorkAction(
-                  group: 'Daily operations',
-                  tileKey: ValueKey('manage-ride-${view.name}'),
-                  icon: switch (view) {
-                    RideView.trip => HugeIconsStroke.bus01,
-                    RideView.seats => HugeIconsStroke.ticket01,
-                    RideView.counter => HugeIconsStroke.store01,
-                    RideView.vehicle => HugeIconsStroke.bus01,
-                  },
-                  title: switch (view) {
-                    RideView.trip => 'Boarding',
-                    RideView.seats => 'Seats',
-                    RideView.counter => 'Trip summary',
-                    RideView.vehicle => 'Fleet',
-                  },
-                  body: switch (view) {
-                    RideView.trip => 'Open the passenger list',
-                    RideView.seats => 'Choose a departure and seat',
-                    RideView.counter => 'Check passenger and counter totals',
-                    RideView.vehicle => 'View vehicles',
-                  },
-                  onTap: () {
-                    ref
-                        .read(rideStationProvider(access.business.id).notifier)
-                        .state = rideStationFor(
-                      view,
-                    );
-                    openStation(WorkStation.tools);
-                  },
+                _rideStationAction(
+                  ref,
+                  access,
+                  view,
+                  ValueKey('manage-ride-${view.name}'),
+                  () => openStation(WorkStation.tools),
                 ),
             ] else if (stay) ...[
               if (access?.canRunFrontDesk == true)

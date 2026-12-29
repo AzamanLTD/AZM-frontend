@@ -52,11 +52,25 @@ void main() {
         expect(find.text('News to followers'), findsNothing);
         await tester.tap(find.byTooltip('Find a tool'));
         await tester.pumpAndSettle();
+        // Opening search exposes the full authorised directory in place.
+        expect(find.text('News to followers'), findsOneWidget);
+        expect(find.text('All tools'), findsNothing);
+        await tester.enterText(
+          find.byType(TextField),
+          'followers  STORE   news',
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('News to followers'), findsOneWidget);
+        expect(find.text('Sales'), findsNothing);
         await tester.enterText(find.byType(TextField), ' NEWS ');
         await tester.pumpAndSettle();
         expect(find.text('Sales'), findsNothing);
         await tester.tap(find.text('News to followers'));
         expect(opened, 'News to followers');
+        await tester.pumpWidget(page('first', ['Stock']));
+        await tester.pumpAndSettle();
+        expect(find.text('News to followers'), findsNothing);
+        expect(find.text('No matching tools'), findsOneWidget);
         await tester.enterText(find.byType(TextField), 'salary');
         await tester.pump();
         expect(find.text('No matching tools'), findsOneWidget);

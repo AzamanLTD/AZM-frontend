@@ -19,50 +19,25 @@ import 'package:azaman/widgets/animated_rating_stars.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/marketplace/saved_products_row.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-class SavedBusinessesScreen extends ConsumerStatefulWidget {
+// Only request visible tiles. Replacing the account's bookmark notifier also
+// drops pending lookups, even if two accounts saved the same business.
+final _savedStore = FutureProvider.autoDispose.family<BusinessProfile?, String>(
+  (ref, id) {
+    ref.watch(savedBusinessesProvider.notifier);
+    return ref.watch(businessServiceProvider).getBusinessByBizId(id);
+  },
+);
+
+class SavedBusinessesScreen extends ConsumerWidget {
   const SavedBusinessesScreen({super.key});
 
   @override
-  ConsumerState<SavedBusinessesScreen> createState() =>
-      _SavedBusinessesScreenState();
-}
-
-class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
-  final Map<String, BusinessProfile> _cache = {};
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    final saved = ref.read(savedBusinessesProvider);
-    if (saved.isEmpty) {
-      if (mounted) setState(() => _loading = false);
-      return;
-    }
-    final svc = BusinessService();
-    for (final bizId in saved) {
-      try {
-        final b = await svc.getBusinessByBizId(bizId);
-        if (b != null && mounted) {
-          setState(() => _cache[bizId] = b);
-        }
-      } catch (_) {}
-    }
-    if (mounted) setState(() => _loading = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
-    final saved = ref.watch(savedBusinessesProvider);
+    final saved = ref.watch(savedBusinessesProvider).toList(growable: false);
 
     return Scaffold(
       backgroundColor: colors.background,
@@ -96,9 +71,7 @@ class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
         children: [
           const SavedProductsRow(),
           Expanded(
-            child: _loading
-                ? const SkeletonList(itemHeight: 90, count: 6)
-                : saved.isEmpty
+            child: saved.isEmpty
                 ? const AzamanEmptyState(
                     icon: HugeIconsStroke.bookmark01,
                     title: 'No saved businesses',
@@ -116,115 +89,150 @@ class _SavedBusinessesScreenState extends ConsumerState<SavedBusinessesScreen> {
                         ),
                     itemCount: saved.length,
                     itemBuilder: (context, i) {
-                      final bizId = saved.elementAt(i);
-                      final b = _cache[bizId];
-                      if (b == null) {
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: colors.softSurface,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        );
-                      }
-                      return Dismissible(
-                        key: ValueKey(bizId),
-                        direction: DismissDirection.up,
-                        background: Container(
-                          decoration: BoxDecoration(
-                            color: colors.danger.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            child: Padding(
-                              padding: const EdgeInsets.only(top: 12),
-                              child: Icon(
-                                HugeIconsStroke.delete02,
-                                color: colors.danger,
+                      final bizId = saved[i];
+                      return Consumer(
+                        key: ValueKey('saved-store-$bizId'),
+                        builder: (context, ref, _) {
+                          final lookup = _savedStore(bizId);
+                          final result = ref.watch(lookup);
+                          if (result.isLoading) return const SkeletonBlock();
+                          final b = result.asData?.value;
+                          return Dismissible(
+                            key: ValueKey(bizId),
+                            direction: DismissDirection.up,
+                            background: Container(
+                              decoration: BoxDecoration(
+                                color: colors.danger.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Align(
+                                alignment: Alignment.topCenter,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 12),
+                                  child: Icon(
+                                    HugeIconsStroke.delete02,
+                                    color: colors.danger,
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                        onDismissed: (_) {
-                          AzamanHaptics.toggle();
-                          ref
-                              .read(savedBusinessesProvider.notifier)
-                              .remove(bizId);
-                        },
-                        child: GestureDetector(
-                          onTap: () => pushWithVerticalTransition(
-                            context,
-                            BusinessProfileScreen(bizId: bizId),
-                          ),
-                          child: PremiumGlassContainer(
-                            blur: 12,
-                            opacity: 0.04,
-                            borderRadius: 16,
-                            padding: const EdgeInsets.all(12),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  flex: 3,
-                                  child: Center(
-                                    child: b.logoUrl != null
-                                        ? ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
+                            onDismissed: (_) {
+                              AzamanHaptics.toggle();
+                              ref
+                                  .read(savedBusinessesProvider.notifier)
+                                  .remove(bizId);
+                            },
+                            child: b == null
+                                ? Center(
+                                    child: SingleChildScrollView(
+                                      child: Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            result.hasError
+                                                ? 'Could not load this business'
+                                                : 'Business unavailable',
+                                            textAlign: TextAlign.center,
+                                          ),
+                                          Text(
+                                            bizId,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          TextButton(
+                                            onPressed: () =>
+                                                ref.invalidate(lookup),
+                                            style: TextButton.styleFrom(
+                                              minimumSize: const Size(48, 48),
                                             ),
-                                            child: AzamanNetworkImage(
-                                              imageUrl: b.logoUrl!,
-                                              fit: BoxFit.cover,
-                                              width: double.infinity,
-                                              height: double.infinity,
-                                            ),
-                                          )
-                                        : Container(
-                                            decoration: BoxDecoration(
-                                              color: colors.accent.withValues(
-                                                alpha: 0.1,
-                                              ),
-                                              shape: BoxShape.circle,
-                                            ),
-                                            padding: const EdgeInsets.all(16),
-                                            child: Icon(
-                                              HugeIconsStroke.store01,
-                                              size: 28,
-                                              color: colors.accent,
+                                            child: const Text('Retry'),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                : GestureDetector(
+                                    onTap: () => pushWithVerticalTransition(
+                                      context,
+                                      BusinessProfileScreen(bizId: bizId),
+                                    ),
+                                    child: PremiumGlassContainer(
+                                      blur: 12,
+                                      opacity: 0.04,
+                                      borderRadius: 16,
+                                      padding: const EdgeInsets.all(12),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Expanded(
+                                            flex: 3,
+                                            child: Center(
+                                              child: b.logoUrl != null
+                                                  ? ClipRRect(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            12,
+                                                          ),
+                                                      child: AzamanNetworkImage(
+                                                        imageUrl: b.logoUrl!,
+                                                        fit: BoxFit.cover,
+                                                        width: double.infinity,
+                                                        height: double.infinity,
+                                                      ),
+                                                    )
+                                                  : Container(
+                                                      decoration: BoxDecoration(
+                                                        color: colors.accent
+                                                            .withValues(
+                                                              alpha: 0.1,
+                                                            ),
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            16,
+                                                          ),
+                                                      child: Icon(
+                                                        HugeIconsStroke.store01,
+                                                        size: 28,
+                                                        color: colors.accent,
+                                                      ),
+                                                    ),
                                             ),
                                           ),
-                                  ),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  b.businessName,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: colors.textPrimary,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 3),
-                                Row(
-                                  children: [
-                                    AnimatedRatingStars(
-                                      rating: b.averageRating,
-                                      size: 10,
+                                          const SizedBox(height: 8),
+                                          Text(
+                                            b.businessName,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              fontWeight: FontWeight.w800,
+                                              color: colors.textPrimary,
+                                            ),
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Row(
+                                            children: [
+                                              AnimatedRatingStars(
+                                                rating: b.averageRating,
+                                                size: 10,
+                                              ),
+                                              const Spacer(),
+                                              Icon(
+                                                HugeIconsSolid.bookmark01,
+                                                size: 14,
+                                                color: colors.accent,
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                    const Spacer(),
-                                    Icon(
-                                      HugeIconsSolid.bookmark01,
-                                      size: 14,
-                                      color: colors.accent,
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                                  ),
+                          );
+                        },
                       );
                     },
                   ),
