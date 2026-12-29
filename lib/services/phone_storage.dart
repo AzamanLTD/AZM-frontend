@@ -7,9 +7,11 @@ import 'dart:io';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:path/path.dart' as path;
 
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/chat_picture_index.dart';
+import 'package:azaman/services/chat_document_download.dart';
 import 'package:azaman/services/picture_cache.dart';
 
 /// Sizes in bytes. [pictures] is everything "Clear saved pictures" removes;
@@ -21,15 +23,17 @@ class PhoneStorage {
     required this.pictures,
     required this.total,
     this.chats = const [],
+    this.chatDocuments = 0,
   });
 
   final int chat;
   final int stories;
   final int pictures;
   final int total;
+  final int chatDocuments;
   final List<ChatPictureUsage> chats;
 
-  int get other => total - chat - stories;
+  int get other => total - chat - stories - chatDocuments;
 }
 
 /// Splits the saved pictures by where they came from. [sizeOf] is the size of
@@ -52,7 +56,10 @@ class PhoneStorage {
   return (chat: chat, stories: stories);
 }
 
-Future<PhoneStorage> measurePhoneStorage({String owner = ''}) async {
+Future<PhoneStorage> measurePhoneStorage({
+  String owner = '',
+  ChatDocumentDownloads? downloads,
+}) async {
   final temp = await getTemporaryDirectory();
   final documents = await getApplicationDocumentsDirectory();
   final support = await getApplicationSupportDirectory();
@@ -60,10 +67,14 @@ Future<PhoneStorage> measurePhoneStorage({String owner = ''}) async {
 
   final sizes = <String, int>{};
   if (await folder.exists()) {
-    await for (final entry in folder.list(recursive: true)) {
+    await for (final entry in folder.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entry is! File) continue;
       try {
-        sizes[entry.uri.pathSegments.last] = await entry.length();
+        sizes[path.relative(entry.path, from: folder.path)] = await entry
+            .length();
       } on FileSystemException {
         // Removed while we were counting.
       }
@@ -74,39 +85,54 @@ Future<PhoneStorage> measurePhoneStorage({String owner = ''}) async {
   // The list of what was saved from where. Without it the pictures are still
   // counted, only not told apart.
   var split = (chat: 0, stories: 0);
-  List<ChatPictureUsage> chats = const [];
+  List<({String url, String file})> files = const [];
+  int sizeOf(String file) => sizes[file] ?? 0;
   try {
     final list = Config(DefaultCacheManager.key).repo;
     await list.open();
     final saved = await list.getAllObjects();
-    final files = [for (final o in saved) (url: o.url, file: o.relativePath)];
-    int sizeOf(String file) => sizes[file] ?? 0;
+    files = [for (final o in saved) (url: o.url, file: o.relativePath)];
     split = splitPictures(files, sizeOf);
-    chats = await ChatPictureIndex.rank(owner, files, sizeOf);
   } catch (_) {}
 
+  // A completed document belongs to the temporary session folder, not the
+  // picture cache. A missing picture database must not hide these files.
+  final savedDocuments =
+      await downloads?.measuredBytes(owner) ?? const <String, int>{};
+  final chats = await ChatPictureIndex.rank(
+    owner,
+    files,
+    sizeOf,
+    documents: savedDocuments,
+  );
+  final chatDocuments = savedDocuments.values.fold<int>(
+    0,
+    (sum, bytes) => sum + bytes,
+  );
+
   var total = 0;
-  for (final place in [temp, documents, support]) {
-    // One can sit inside another; count each file once.
-    final inside = [
-      temp,
-      documents,
-      support,
-    ].any((o) => o.path != place.path && place.path.startsWith('${o.path}/'));
-    if (!inside) total += await folderBytes(place);
+  final roots = {
+    for (final dir in [temp, documents, support]) path.normalize(dir.path),
+  };
+  for (final root in roots) {
+    if (!roots.any((other) => path.isWithin(other, root))) {
+      total += await folderBytes(Directory(root));
+    }
   }
   return PhoneStorage(
     chat: split.chat,
     chats: chats,
+    chatDocuments: chatDocuments,
     stories: split.stories,
     pictures: pictures,
-    total: total < pictures ? pictures : total,
+    total: total < pictures + chatDocuments ? pictures + chatDocuments : total,
   );
 }
 
 final phoneStorageProvider = FutureProvider.autoDispose<PhoneStorage>(
   (ref) => measurePhoneStorage(
     owner: ref.watch(authProvider.select((a) => a.user?.id)) ?? '',
+    downloads: ref.watch(chatDocumentDownloadsProvider),
   ),
 );
 

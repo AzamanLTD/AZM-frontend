@@ -17,6 +17,7 @@ void main() {
     String id,
     String url, {
     bool deleted = false,
+    MessageKind kind = MessageKind.image,
     DateTime? expiry,
     MessageStatus status = MessageStatus.sent,
   }) => ChatMessage(
@@ -24,7 +25,7 @@ void main() {
     localId: id,
     senderId: '2',
     isMe: false,
-    kind: MessageKind.image,
+    kind: kind,
     text: 'private caption',
     mediaUrl: url,
     timestamp: DateTime.now(),
@@ -126,6 +127,67 @@ void main() {
           'https://example.com/profile?name=/chat/',
         ),
         isNull,
+      );
+    },
+  );
+
+  test(
+    'only actual frame files and completed, matching documents count',
+    () async {
+      const video =
+          'https://res.cloudinary.com/test/video/upload/v12/chat/example.mp4';
+      const voice =
+          'https://res.cloudinary.com/test/video/upload/v12/chat/note.m4a';
+      const doc = 'https://res.cloudinary.com/test/raw/upload/v12/chat/doc.pdf';
+      final movie = photo('movie', video, kind: MessageKind.video);
+      final document = photo('doc', doc, kind: MessageKind.document);
+      await ChatPictureIndex.record(owner, 'group', chat, [
+        movie,
+        document,
+        photo('voice', voice, kind: MessageKind.audio),
+        photo('one', image),
+      ]);
+      final frame = ChatPictureIndex.mediaKey(owner, movie)!;
+      final downloaded = ChatPictureIndex.documentKey(owner, 'doc', doc);
+      expect(await ChatPictureIndex.rank(owner, [], (_) => 0), isEmpty);
+      final result = await ChatPictureIndex.rank(
+        owner,
+        [
+          (url: videoStillUrl(video)!, file: 'normal.jpg'),
+          (url: videoStillUrl(video, less: true)!, file: 'small.jpg'),
+          (url: videoStillUrl(video, less: true)!, file: 'small.jpg'),
+          (url: image, file: 'photo.jpg'),
+          (url: video, file: 'stream.mp4'),
+          (url: voice, file: 'audio.m4a'),
+          (url: doc, file: 'not-a-picture.pdf'),
+        ],
+        (name) => name == 'small.jpg' ? 10 : 20,
+        documents: {
+          downloaded: 500,
+          ChatPictureIndex.documentKey(owner, 'wrong', doc): 800,
+          ChatPictureIndex.documentKey('other', 'doc', doc): 800,
+        },
+      );
+      final entry = result.single;
+      expect(entry.bytes, 550);
+      expect(entry.sizes.length, 3);
+      expect(entry.documentBytes, 500);
+      expect(entry.documents, {downloaded});
+      expect(entry.videoPreviews, {frame});
+      expect(entry.previewFiles[frame], 'small.jpg');
+      expect(entry.previewFiles.values, contains('photo.jpg'));
+      expect(entry.previewFiles.containsKey(downloaded), isFalse);
+      await ChatPictureIndex.record(owner, 'group', chat, [
+        photo('doc', '', deleted: true),
+      ]);
+      expect(
+        await ChatPictureIndex.rank(
+          owner,
+          [],
+          (_) => 0,
+          documents: {downloaded: 500},
+        ),
+        isEmpty,
       );
     },
   );

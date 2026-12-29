@@ -5,14 +5,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/config.dart';
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/utils/picture_size.dart' show videoStillUrl;
 
-/// A picture can have several physical copies at different display sizes.
+/// Measured cache entries. A photo or video preview can have several physical
+/// copies at different sizes. Streamed originals never contribute a byte.
 class ChatPictureUsage {
   const ChatPictureUsage(
     this.chat,
     this.sizes,
     this.bytes, {
     this.previewFiles = const {},
+    this.videoPreviews = const {},
+    this.documents = const {},
   });
 
   /// Only populated in memory while storage settings are open. Cache filenames
@@ -23,6 +27,10 @@ class ChatPictureUsage {
   final String chat;
   final Map<String, int> sizes;
   final int bytes;
+  final Set<String> videoPreviews;
+  final Set<String> documents;
+  int get documentBytes =>
+      documents.fold(0, (sum, key) => sum + (sizes[key] ?? 0));
 }
 
 /// A bounded index of confirmed references, not a second message store.
@@ -42,13 +50,38 @@ abstract final class ChatPictureIndex {
     r'^(https?://res\.cloudinary\.com/[^/]+/image/upload/)c_limit,f_auto,q_auto(?::eco)?,w_\d+/',
   );
 
+  // Both videoStillUrl variants describe the same frame. Do not map an
+  // original .mp4 or a stream URL to the physical bytes of that frame.
+  static final _videoPreview = RegExp(
+    r'^(https?://res\.cloudinary\.com/[^/]+/video/upload/)so_0,c_limit,(?:q_auto,w_800|q_auto:eco,w_320)/(.+\.jpg)$',
+  );
+
+  static String _resolve(String url) {
+    if (!url.startsWith('/uploads/chat/')) return url;
+    final api = AppConfig.apiUrl;
+    return (api.endsWith('/api') ? api.substring(0, api.length - 4) : api) +
+        url;
+  }
+
+  /// Only the completed signed-in transfer with the same message and source
+  /// may contribute bytes. No path or original filename is part of the key.
+  static String documentKey(String owner, String message, String url) =>
+      _digest('document:$owner:$message:${_resolve(url.trim())}');
+
+  static String? mediaKey(String owner, ChatMessage message) {
+    final url = message.mediaUrl;
+    if (!eligible(message) || url == null || url.trim().isEmpty) return null;
+    return switch (message.kind) {
+      MessageKind.document => documentKey(owner, message.id, url),
+      MessageKind.video => pictureKey(owner, videoStillUrl(url)),
+      MessageKind.image => pictureKey(owner, url),
+      _ => null,
+    };
+  }
+
   static String? pictureKey(String owner, String? url) {
     if (owner.isEmpty || url == null || url.isEmpty) return null;
-    if (url.startsWith('/uploads/chat/')) {
-      final api = AppConfig.apiUrl;
-      url =
-          (api.endsWith('/api') ? api.substring(0, api.length - 4) : api) + url;
-    }
+    url = _resolve(url);
     final source = Uri.tryParse(url);
     if (source == null ||
         !{'http', 'https'}.contains(source.scheme) ||
@@ -56,6 +89,8 @@ abstract final class ChatPictureIndex {
         !source.path.contains('/chat/')) {
       return null;
     }
+    final still = _videoPreview.firstMatch(url);
+    if (still != null) return _digest('frame:$owner:${still[1]}${still[2]}');
     final original = url.replaceFirstMapped(_sized, (match) => match.group(1)!);
     return _digest('image:$owner:$original');
   }
@@ -65,7 +100,9 @@ abstract final class ChatPictureIndex {
       !m.isDeleted &&
       m.expiresAt == null &&
       (m.disappearAfterSeconds ?? 0) <= 0 &&
-      m.kind == MessageKind.image &&
+      (m.kind == MessageKind.image ||
+          m.kind == MessageKind.video ||
+          m.kind == MessageKind.document) &&
       (m.status == MessageStatus.sent ||
           m.status == MessageStatus.delivered ||
           m.status == MessageStatus.read);
@@ -131,7 +168,7 @@ abstract final class ChatPictureIndex {
           (message.disappearAfterSeconds ?? 0) > 0) {
         changes[_digest('$chat:${message.id}')] = null;
       } else if (eligible(message)) {
-        final picture = pictureKey(owner, message.mediaUrl);
+        final picture = mediaKey(owner, message);
         if (picture != null) {
           changes[_digest('$chat:${message.id}')] = '$chat$picture';
         }
@@ -166,8 +203,9 @@ abstract final class ChatPictureIndex {
   static Future<List<ChatPictureUsage>> rank(
     String owner,
     Iterable<({String url, String file})> saved,
-    int Function(String file) sizeOf,
-  ) async {
+    int Function(String file) sizeOf, {
+    Map<String, int> documents = const {},
+  }) async {
     if (owner.isEmpty) return const [];
     await _tail;
     final index = await _read(owner);
@@ -186,6 +224,7 @@ abstract final class ChatPictureIndex {
     }
     final sizes = <String, Map<String, int>>{};
     final previews = <String, String>{};
+    final frames = <String>{};
     final files = <String>{};
     for (final item in saved) {
       final picture = pictureKey(owner, item.url);
@@ -193,6 +232,7 @@ abstract final class ChatPictureIndex {
       if (picture == null || chat == null || !files.add(item.file)) continue;
       final bytes = sizeOf(item.file);
       if (bytes <= 0) continue;
+      if (_videoPreview.hasMatch(item.url)) frames.add(picture);
       if (RegExp(
         r'^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?$',
       ).hasMatch(item.file)) {
@@ -204,12 +244,23 @@ abstract final class ChatPictureIndex {
       final entry = sizes.putIfAbsent(chat, () => {});
       entry[picture] = (entry[picture] ?? 0) + bytes;
     }
+    for (final file in documents.entries) {
+      final chat = byPicture[file.key];
+      if (chat == null || file.value <= 0) continue;
+      sizes.putIfAbsent(chat, () => {})[file.key] = file.value;
+    }
     return [
       for (final chat in sizes.entries)
         ChatPictureUsage(
           chat.key,
           Map.unmodifiable(chat.value),
           chat.value.values.fold<int>(0, (sum, n) => sum + n),
+          documents: Set.unmodifiable(
+            chat.value.keys.where(documents.containsKey),
+          ),
+          videoPreviews: Set.unmodifiable(
+            chat.value.keys.where(frames.contains),
+          ),
           previewFiles: Map.unmodifiable({
             for (final key in chat.value.keys)
               if (previews[key] != null) key: previews[key]!,

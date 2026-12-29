@@ -199,6 +199,7 @@ class _Sizes extends StatelessWidget {
         ? const <(String, int, double)>[]
         : [
             ('Chat pictures', s.chat, 1.0),
+            if (s.chatDocuments > 0) ('Chat documents', s.chatDocuments, 0.8),
             ('Stories', s.stories, 0.6),
             ('Other', s.other, 0.3),
           ];
@@ -350,7 +351,7 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsGroupTitle('Saved pictures by chat', look: widget.look),
+        SettingsGroupTitle('Saved media by chat', look: widget.look),
         SettingsCard(
           tone: widget.tone,
           children: [
@@ -361,9 +362,7 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
                     ? HugeIconsStroke.userGroup
                     : HugeIconsStroke.bubbleChat,
                 title: names[usage.chat]!.title,
-                subtitle: usage.sizes.length == 1
-                    ? '1 picture'
-                    : '${usage.sizes.length} pictures',
+                subtitle: _summary(usage),
                 value: sizeWords(usage.bytes),
                 onTap: () => setState(
                   () => expanded = expanded == usage.chat ? null : usage.chat,
@@ -382,11 +381,23 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
           ],
         ),
         SettingsNote(
-          'Only pictures matched to your current chats appear here. Clearing pictures keeps your messages and transaction records.',
+          'Videos and voice notes stream. Only saved pictures, video previews and downloaded documents count here. Clearing pictures keeps documents, messages and transaction records.',
           look: widget.look,
         ),
       ],
     );
+  }
+
+  String _summary(ChatPictureUsage usage) {
+    final frames = usage.videoPreviews.length;
+    final documents = usage.documents.length;
+    final photos = usage.sizes.length - frames - documents;
+    return [
+      if (photos > 0) photos == 1 ? '1 picture' : '$photos pictures',
+      if (frames > 0)
+        frames == 1 ? '1 video preview' : '$frames video previews',
+      if (documents > 0) documents == 1 ? '1 document' : '$documents documents',
+    ].join(' · ');
   }
 
   /// Show sizes here. Only a still-available, recently opened message can
@@ -405,8 +416,7 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
     final ids = <String, String>{};
     if (recent != null) {
       for (final m in recent.messages) {
-        if (!ChatPictureIndex.eligible(m)) continue;
-        final key = ChatPictureIndex.pictureKey(owner, m.mediaUrl);
+        final key = ChatPictureIndex.mediaKey(owner, m);
         if (key != null) ids.putIfAbsent(key, () => m.id);
       }
     }
@@ -416,11 +426,21 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
       for (final item in pictures.take(3))
         SettingsRow(
           look: widget.look,
-          icon: HugeIconsStroke.image01,
+          icon: usage.documents.contains(item.key)
+              ? HugeIconsStroke.file01
+              : usage.videoPreviews.contains(item.key)
+              ? HugeIconsStroke.film01
+              : HugeIconsStroke.image01,
           title: sizeWords(item.value),
-          subtitle: ids.containsKey(item.key)
-              ? 'View in chat'
-              : 'Saved picture',
+          subtitle: usage.documents.contains(item.key)
+              ? (ids.containsKey(item.key)
+                    ? 'Document · View in chat'
+                    : 'Downloaded document')
+              : usage.videoPreviews.contains(item.key)
+              ? (ids.containsKey(item.key)
+                    ? 'Video preview · View in chat'
+                    : 'Video preview')
+              : (ids.containsKey(item.key) ? 'View in chat' : 'Saved picture'),
           trailing:
               !kIsWeb &&
                   ids.containsKey(item.key) &&

@@ -89,7 +89,13 @@ void main() {
                   usage('$me', 'friend', 'a'),
                   usage('$me', 'friend', 'b'),
                   usage('different', 'friend', 'c'),
-                  usage('$me', 'group', 'day'),
+                  ChatPictureUsage(
+                    ChatPictureIndex.chatKey('$me', 'group', 'day'),
+                    const {'frame': 1024, 'doc': 2048},
+                    3072,
+                    documents: const {'doc'},
+                    videoPreviews: const {'frame'},
+                  ),
                   usage('$me', 'group', 'night'),
                 ],
               ),
@@ -102,6 +108,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('Nana'), findsOneWidget);
       expect(find.text('Day team'), findsOneWidget);
+      expect(find.text('1 video preview · 1 document'), findsOneWidget);
       expect(find.text('Blocked person'), findsNothing);
       expect(find.text('Former team'), findsNothing);
       expect(find.text('Another account'), findsNothing);
@@ -110,6 +117,14 @@ void main() {
       await tester.pump();
       expect(find.text('Saved picture'), findsOneWidget);
       expect(find.text('View in chat'), findsNothing);
+      await tester.ensureVisible(find.text('Day team'));
+      await tester.tap(find.text('Day team'));
+      await tester.pump();
+      expect(find.text('Downloaded document'), findsOneWidget);
+      expect(find.text('Video preview'), findsOneWidget);
+      await tester.ensureVisible(find.text('Nana'));
+      await tester.tap(find.text('Nana'));
+      await tester.pump();
       friends.loseAccess();
       await tester.pump();
       expect(find.text('Nana'), findsNothing);
