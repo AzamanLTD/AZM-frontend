@@ -867,7 +867,13 @@ class BusinessStory {
   String? get thumbnailUrl =>
       isVideo ? videoStillUrl(mediaUrl, less: true) : null;
 
+  /// The server supplies both fields only for publicly scheduled venues.
+  final bool? liked;
+  final int? likeCount;
+
   const BusinessStory({
+    this.liked,
+    this.likeCount,
     required this.id,
     required this.userId,
     this.businessProfileId,
@@ -889,7 +895,13 @@ class BusinessStory {
 
   factory BusinessStory.fromJson(Map<String, dynamic> json) {
     final user = json['user'] as Map<String, dynamic>?;
+    final count = json['likeCount'];
+    final liked = json['liked'];
+    final available =
+        count is int && count >= 0 && liked is bool && (!liked || count > 0);
     return BusinessStory(
+      liked: available ? liked : null,
+      likeCount: available ? count : null,
       id: json['id']?.toString() ?? '',
       eventStartsAt: DateTime.tryParse(json['eventStartsAt']?.toString() ?? ''),
       eventLocation: switch (json['eventLocation']) {

@@ -114,15 +114,54 @@ bool isEventHotel(BusinessProfile h) =>
 
 typedef _Event = ({BusinessProfile hotel, BusinessStory story, String title});
 
+typedef StayFeature = ({BusinessProfile hotel, BusinessStory story});
+
+final staySpotlightProvider = FutureProvider.autoDispose<List<StayFeature>>((
+  ref,
+) {
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  if (userId == null) return const [];
+  return _brieflyRetain(
+    ref,
+    ref.watch(marketplaceBookingServiceProvider).getStaySpotlight(),
+  );
+});
+
+/// Stay opens on the hotel list. A single ranked read adds a small poster rail
+/// there without displacing the search, the map or the full Events tab.
+class StaySpotlight extends ConsumerWidget {
+  const StaySpotlight({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final result = ref.watch(staySpotlightProvider);
+    final features = result.isRefreshing
+        ? result.valueOrNull
+        : result.asData?.value;
+    if (features == null || features.isEmpty) return const SizedBox.shrink();
+    return StayEvents._spotlight(features);
+  }
+}
+
 class StayEvents extends ConsumerStatefulWidget {
   const StayEvents({
     super.key,
     required this.query,
     required this.bottomPadding,
-  }) : hotels = null;
+  }) : hotels = null,
+       features = null;
+
+  StayEvents._spotlight(List<StayFeature> items)
+    : features = {for (final item in items) item.hotel.id: item.story},
+      hotels = [for (final item in items) item.hotel],
+      query = '',
+      bottomPadding = 0;
+
+  final Map<String, BusinessStory>? features;
 
   const StayEvents.rail({super.key, required this.hotels})
     : assert(hotels != null),
+      features = null,
       query = '',
       bottomPadding = 0;
 
@@ -198,7 +237,10 @@ class _StayEventsState extends ConsumerState<StayEvents>
       final latest = fresh == null
           ? null
           : stayEventTitle(fresh, venue.id, now);
-      if (fresh == null || latest == null) {
+      if (fresh == null ||
+          latest == null ||
+          (widget.features != null && fresh.liked == null)) {
+        if (widget.features != null) ref.invalidate(staySpotlightProvider);
         notice('This event is no longer listed.');
         return;
       }
@@ -208,7 +250,9 @@ class _StayEventsState extends ConsumerState<StayEvents>
           latest != title ||
           fresh.mediaUrl != story.mediaUrl ||
           (widget.hotels != null &&
+              widget.features == null &&
               !(fresh.eventStartsAt?.isAfter(now) ?? false))) {
+        if (widget.features != null) ref.invalidate(staySpotlightProvider);
         notice('This event changed. Check the latest details.');
         return;
       }
@@ -245,6 +289,7 @@ class _StayEventsState extends ConsumerState<StayEvents>
   Widget build(BuildContext context) {
     super.build(context);
     final rail = widget.hotels != null;
+    final featured = widget.features != null;
     ref.listen(authProvider.select((a) => a.user?.id), (_, __) {
       setState(() {
         _checking = null;
@@ -266,8 +311,10 @@ class _StayEventsState extends ConsumerState<StayEvents>
     final now = DateTime.now();
     DateTime? next;
     for (final hotel in hotels.values.take(limit)) {
-      final result = ref.watch(stayEventStories(hotel.id));
-      final checking = _checking != null && result.isRefreshing;
+      final result = featured
+          ? AsyncData<List<BusinessStory>>([widget.features![hotel.id]!])
+          : ref.watch(stayEventStories(hotel.id));
+      final checking = result.isRefreshing && result.hasValue;
       if (result.isLoading && !checking) loading = true;
       if (result.hasError) failed.add(hotel.id);
       if ((result.isLoading && !checking) || result.hasError) continue;
@@ -275,23 +322,29 @@ class _StayEventsState extends ConsumerState<StayEvents>
         final title = stayEventTitle(story, hotel.id, now);
         final start = story.eventStartsAt;
         if (title == null ||
-            (rail && (start == null || !start.isAfter(now))) ||
+            (rail && (start == null || (!featured && !start.isAfter(now)))) ||
             !seen.add(story.id)) {
           continue;
         }
-        final boundary = rail ? start! : story.expiresAt;
+        final boundary = rail && start != null && start.isAfter(now)
+            ? start
+            : story.expiresAt;
         if (next == null || boundary.isBefore(next)) next = boundary;
         rows.add((hotel: hotel, story: story, title: title));
       }
     }
-    rows.sort((a, b) {
-      final x = a.story.eventStartsAt;
-      final y = b.story.eventStartsAt;
-      if (x == null && y != null) return 1;
-      if (y == null && x != null) return -1;
-      final order = (x ?? a.story.expiresAt).compareTo(y ?? b.story.expiresAt);
-      return order == 0 ? a.story.id.compareTo(b.story.id) : order;
-    });
+    if (!featured) {
+      rows.sort((a, b) {
+        final x = a.story.eventStartsAt;
+        final y = b.story.eventStartsAt;
+        if (x == null && y != null) return 1;
+        if (y == null && x != null) return -1;
+        final order = (x ?? a.story.expiresAt).compareTo(
+          y ?? b.story.expiresAt,
+        );
+        return order == 0 ? a.story.id.compareTo(b.story.id) : order;
+      });
+    }
     if (scheduled != next) {
       scheduled = next;
       expiry?.cancel();
@@ -301,13 +354,16 @@ class _StayEventsState extends ConsumerState<StayEvents>
         final delay = next.difference(now);
         const segment = Duration(days: 20);
         expiry = Timer(delay > segment ? segment : delay, () {
-          if (mounted) setState(() => scheduled = null);
+          if (!mounted) return;
+          if (widget.features != null) ref.invalidate(staySpotlightProvider);
+          setState(() => scheduled = null);
         });
       }
     }
     if (rail) {
       if (rows.isEmpty) return const SizedBox.shrink();
       return _UpcomingRail(
+        heading: featured ? 'On now & coming up' : 'Upcoming events',
         events: rows.take(4).toList(),
         open: _open,
         checking: _checking,
@@ -445,7 +501,9 @@ class _Heading extends StatelessWidget {
 }
 
 class _UpcomingRail extends StatelessWidget {
+  final String heading;
   const _UpcomingRail({
+    required this.heading,
     required this.events,
     required this.open,
     required this.checking,
@@ -461,7 +519,7 @@ class _UpcomingRail extends StatelessWidget {
       key: const ValueKey('marketplace-upcoming-events'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _Heading('Upcoming events'),
+        _Heading(heading),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -624,10 +682,12 @@ class _EventCard extends StatelessWidget {
                                   vertical: 5,
                                 ),
                                 child: Text(
-                                  DateFormat(
-                                    'd MMM',
-                                    'en_US',
-                                  ).format(start).toUpperCase(),
+                                  !start.isAfter(DateTime.now())
+                                      ? 'ON NOW'
+                                      : DateFormat(
+                                          'd MMM',
+                                          'en_US',
+                                        ).format(start).toUpperCase(),
                                   style: const TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
@@ -663,36 +723,138 @@ class _EventCard extends StatelessWidget {
             ),
           ),
         ),
-        Tooltip(
-          message: 'Open ${hotel.businessName}',
-          child: InkWell(
-            onTap: hotel.bizId.isEmpty
-                ? null
-                : () => context.push(
-                    Uri(pathSegments: ['', 'business', hotel.bizId]).toString(),
-                  ),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      venue,
-                      maxLines: compact
-                          ? (story.eventLocation == null ? 1 : 2)
-                          : 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 13),
+        Row(
+          children: [
+            Expanded(
+              child: Tooltip(
+                message: 'Open ${hotel.businessName}',
+                child: InkWell(
+                  onTap: hotel.bizId.isEmpty
+                      ? null
+                      : () => context.push(
+                          Uri(
+                            pathSegments: ['', 'business', hotel.bizId],
+                          ).toString(),
+                        ),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            venue,
+                            maxLines: compact
+                                ? (story.eventLocation == null ? 1 : 2)
+                                : 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                        ),
+                        if (hotel.bizId.isNotEmpty)
+                          const Icon(HugeIconsStroke.arrowRight01, size: 16),
+                      ],
                     ),
                   ),
-                  if (hotel.bizId.isNotEmpty)
-                    const Icon(HugeIconsStroke.arrowRight01, size: 16),
-                ],
+                ),
               ),
             ),
-          ),
+            if (start != null && story.liked != null && story.likeCount != null)
+              _EventLike(
+                key: ValueKey((story.id, start)),
+                story: story,
+                title: title,
+              ),
+          ],
         ),
       ],
+    );
+  }
+}
+
+class _EventLike extends ConsumerStatefulWidget {
+  const _EventLike({super.key, required this.story, required this.title});
+  final BusinessStory story;
+  final String title;
+
+  @override
+  ConsumerState<_EventLike> createState() => _EventLikeState();
+}
+
+class _EventLikeState extends ConsumerState<_EventLike> {
+  bool _sending = false;
+
+  Future<void> _setLike() async {
+    final story = widget.story;
+    final user = ref.read(authProvider).user?.id;
+    if (_sending || user == null || !story.expiresAt.isAfter(DateTime.now())) {
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await ref
+          .read(marketplaceBookingServiceProvider)
+          .setStayEventLike(story, !story.liked!);
+    } catch (_) {
+      if (mounted && ref.read(authProvider).user?.id == user) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          azMessage('Could not confirm your like. Check this event again.'),
+        );
+      }
+    } finally {
+      if (mounted) {
+        if (ref.read(authProvider).user?.id == user) {
+          ref.invalidate(stayEventStories(story.businessProfileId!));
+          ref.invalidate(staySpotlightProvider);
+        }
+        setState(() => _sending = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final liked = widget.story.liked!;
+    final count = widget.story.likeCount!;
+    final action = liked ? 'Unlike' : 'Like';
+    return Semantics(
+      selected: liked,
+      button: true,
+      excludeSemantics: true,
+      label: '$action ${widget.title}, $count ${count == 1 ? 'like' : 'likes'}',
+      onTap: _sending ? null : _setLike,
+      child: Tooltip(
+        message: '$action event',
+        child: TextButton(
+          key: ValueKey('stay-event-like-${widget.story.id}'),
+          onPressed: _sending ? null : _setLike,
+          style: TextButton.styleFrom(
+            minimumSize: const Size(48, 48),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            foregroundColor: liked
+                ? Theme.of(context).colorScheme.primary
+                : Theme.of(context).colorScheme.onSurface,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                liked ? HugeIconsSolid.favourite : HugeIconsStroke.favourite,
+                size: 19,
+              ),
+              if (count > 0)
+                SizedBox(
+                  width: 40,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      NumberFormat.compact(locale: 'en_US').format(count),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

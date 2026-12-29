@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/marketplace/browse/store_interests.dart';
 
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/providers/presence_preferences_provider.dart';
@@ -160,6 +162,8 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     final findable = _findable ?? card.valueOrNull?.discoverable;
     final blocked = ref.watch(blockedPeopleProvider);
     final failed = _failed;
+    final interests = ref.watch(storeInterestsProvider);
+    final preferences = ref.read(storeInterestsProvider.notifier);
 
     return SettingsPage(
       title: 'Privacy',
@@ -258,6 +262,37 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
               tone: tone,
               text: 'Your choices are still kept.',
               onRetry: ref.read(privacyChoicesProvider.notifier).reload,
+            ),
+          ],
+          if (ref.watch(storeInterestAccountProvider) != null) ...[
+            SettingsGroupTitle('Marketplace', look: look),
+            SettingsCard(
+              tone: tone,
+              children: [
+                SettingsSwitchRow(
+                  key: const ValueKey('store-suggestions'),
+                  look: look,
+                  tone: tone,
+                  icon: HugeIconsStroke.shoppingBag01,
+                  title: 'Personalised suggestions',
+                  subtitle:
+                      'Use counts of Shop and Eat categories you browse on this device. Turning this off clears them.',
+                  value: interests.loading ? null : interests.enabled,
+                  saving: interests.saving,
+                  problem: interests.failed
+                      ? 'Could not update this preference. Suggestions are paused.'
+                      : null,
+                  onChanged: preferences.setEnabled,
+                ),
+                if (interests.enabled && interests.counts.isNotEmpty)
+                  SettingsRow(
+                    look: look,
+                    icon: HugeIconsStroke.delete02,
+                    title: 'Clear interests',
+                    subtitle: 'Start fresh and keep suggestions on.',
+                    onTap: interests.saving ? null : preferences.clear,
+                  ),
+              ],
             ),
           ],
         ],

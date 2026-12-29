@@ -736,6 +736,59 @@ class MarketplaceBookingService {
     return body['success'] == true;
   }
 
+  /// Only the signed-in member's choice and an aggregate count are public.
+  Future<List<({BusinessProfile hotel, BusinessStory story})>>
+  getStaySpotlight() async {
+    final res = await _client.get('/stories/events/discovery');
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    if (body['success'] != true || body['events'] is! List) {
+      throw MarketplaceBookingException('Events are unavailable right now.');
+    }
+    final result = <({BusinessProfile hotel, BusinessStory story})>[];
+    for (final entry in (body['events'] as List).take(4)) {
+      if (entry is! Map<String, dynamic> ||
+          entry['hotel'] is! Map<String, dynamic> ||
+          entry['story'] is! Map<String, dynamic>) {
+        continue;
+      }
+      final hotel = BusinessProfile.fromJson(
+        entry['hotel'] as Map<String, dynamic>,
+      );
+      final story = BusinessStory.fromJson(
+        entry['story'] as Map<String, dynamic>,
+      );
+      if (hotel.bizId.isEmpty ||
+          hotel.businessName.isEmpty ||
+          story.businessProfileId != hotel.id ||
+          story.eventStartsAt == null ||
+          story.liked == null) {
+        continue;
+      }
+      result.add((hotel: hotel, story: story));
+    }
+    return result;
+  }
+
+  Future<void> setStayEventLike(BusinessStory story, bool liked) async {
+    if (!RegExp(r'^[1-9][0-9]{0,9}$').hasMatch(story.id) ||
+        story.eventStartsAt == null) {
+      throw MarketplaceBookingException('Check this event again.');
+    }
+    final res = await _client.put('/stories/${story.id}/like', {
+      'liked': liked,
+      'expectedStartsAt': story.eventStartsAt!.toUtc().toIso8601String(),
+    });
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    final count = body['likeCount'];
+    if (body['success'] != true ||
+        body['storyId']?.toString() != story.id ||
+        body['liked'] != liked ||
+        count is! int ||
+        count < (liked ? 1 : 0)) {
+      throw MarketplaceBookingException('Check your like again.');
+    }
+  }
+
   /// Get business stories (viral loop).
   Future<List<BusinessStory>> getBusinessStories(String businessProfileId) =>
       _readStories(businessProfileId, forEvents: false);

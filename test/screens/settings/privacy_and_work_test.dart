@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
+import 'package:azaman/marketplace/browse/store_interests.dart';
+import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/screens/settings/privacy_screen.dart';
@@ -74,6 +76,64 @@ void main() {
 
   bool toggled(WidgetTester tester) =>
       tester.widget<AzToggle>(find.byType(AzToggle)).value;
+
+  testWidgets(
+    'Marketplace interests are optional and can be cleared independently',
+    (tester) async {
+      final card = _Card(true);
+      await _pump(
+        tester,
+        const PrivacyScreen(),
+        overrides: [
+          storeInterestAccountProvider.overrideWithValue('42'),
+          azamanIdRepositoryProvider.overrideWithValue(card),
+          safetyServiceProvider.overrideWithValue(_Safety(() async => [])),
+        ],
+      );
+      await tester.pump();
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PrivacyScreen)),
+        listen: false,
+      );
+      final toggle = find.descendant(
+        of: find.byKey(const ValueKey('store-suggestions')),
+        matching: find.byType(AzToggle),
+      );
+      expect(tester.widget<AzToggle>(toggle).value, isFalse);
+      await tester.ensureVisible(find.text('Personalised suggestions'));
+      await tester.tap(find.text('Personalised suggestions'));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<AzToggle>(toggle).value, isTrue);
+      await container
+          .read(storeInterestsProvider.notifier)
+          .visit(
+            BusinessProfile.fromJson({
+              'user': <String, dynamic>{'id': 9},
+              'id': '1',
+              'bizId': 'BIZ-1',
+              'businessName': 'Bakery',
+              'category': 'FOOD_BEVERAGE',
+              'subcategory': 'BAKERY',
+              'isVerified': true,
+            }),
+          );
+      await tester.pump();
+      final clear = find.text('Clear interests');
+      await tester.ensureVisible(clear);
+      await tester.tap(clear);
+      await tester.pump();
+      await tester.pump();
+      expect(clear, findsNothing);
+      expect(tester.widget<AzToggle>(toggle).value, isTrue);
+      await tester.ensureVisible(find.text('Personalised suggestions'));
+      await tester.tap(find.text('Personalised suggestions'));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<AzToggle>(toggle).value, isFalse);
+      expect(card.asked, isEmpty);
+    },
+  );
 
   testWidgets('the switch waits for the answer and shows what it was', (
     tester,
