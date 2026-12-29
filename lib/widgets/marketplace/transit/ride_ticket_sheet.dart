@@ -11,7 +11,13 @@
 // reads "—".
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/marketplace_booking_provider.dart';
+import 'package:azaman/providers/ride_memory.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/marketplace_booking_models.dart';
@@ -33,9 +39,13 @@ Future<void> showRideTicketSheet(
   required AzamanColors colors,
   VoidCallback? onBoardingQr,
   VoidCallback? onPaid,
-  VoidCallback? onGiveUp,
+  ValueChanged<TransitBookingSummary>? onGiveUp,
   DateTime? was,
 }) {
+  final member = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(authProvider).user?.id;
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -43,25 +53,156 @@ Future<void> showRideTicketSheet(
     backgroundColor: colors.background,
     shape: rideSquircle(26),
     clipBehavior: Clip.antiAlias,
-    builder: (sheetContext) => RideTicketSheet(
-      trip: trip,
-      colors: colors,
-      was: was,
-      onPaid: onPaid,
-      onGiveUp: onGiveUp == null
-          ? null
-          : () {
-              Navigator.of(sheetContext).pop();
-              onGiveUp();
-            },
-      onBoardingQr: onBoardingQr == null
-          ? null
-          : () {
-              Navigator.of(sheetContext).pop();
-              onBoardingQr();
-            },
+    builder: (sheetContext) => _JourneyUpdates(
+      original: trip,
+      member: member,
+      builder: (current, previous, refresh) => RideTicketSheet(
+        trip: current,
+        refreshJourney: refresh,
+        colors: colors,
+        was: previous ?? was,
+        onPaid: onPaid,
+        onGiveUp: onGiveUp == null
+            ? null
+            : () {
+                Navigator.of(sheetContext).pop();
+                onGiveUp(current);
+              },
+        onBoardingQr: onBoardingQr == null
+            ? null
+            : () {
+                Navigator.of(sheetContext).pop();
+                onBoardingQr();
+              },
+      ),
     ),
   );
+}
+
+/// Only the visible, open ticket needs recurring crew updates. The trips list,
+/// changes note and boarding code screen share the same passenger read.
+class _JourneyUpdates extends ConsumerStatefulWidget {
+  const _JourneyUpdates({
+    required this.original,
+    required this.member,
+    required this.builder,
+  });
+
+  final TransitBookingSummary original;
+  final String? member;
+  final Widget Function(TransitBookingSummary, DateTime?, Widget) builder;
+
+  @override
+  ConsumerState<_JourneyUpdates> createState() => _JourneyUpdatesState();
+}
+
+class _JourneyUpdatesState extends ConsumerState<_JourneyUpdates>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  bool get _current =>
+      mounted && !_changed && widget.member == ref.read(authProvider).user?.id;
+
+  void _refresh() {
+    if (!_current ||
+        ModalRoute.of(context)?.isCurrent != true ||
+        ref.read(myTransitBookingsProvider).isLoading) {
+      return;
+    }
+    ref.invalidate(myTransitBookingsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(authProvider.select((account) => account.user?.id), (_, next) {
+      if (next != widget.member) setState(() => _changed = true);
+    });
+    if (!_current) {
+      _timer?.cancel();
+      return const SafeArea(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Open Your trips again for this account.'),
+        ),
+      );
+    }
+    final state = ref.watch(myTransitBookingsProvider);
+    final target = widget.original;
+    final matches = state.valueOrNull
+        ?.where((row) => row.id == target.id)
+        .toList();
+    final item = matches != null && matches.length == 1 ? matches.single : null;
+    final verified =
+        !state.hasError &&
+            item != null &&
+            item.bookingRef == target.bookingRef &&
+            item.businessProfileId == target.businessProfileId &&
+            item.tripId == target.tripId
+        ? item
+        : null;
+    if (verified == null ||
+        !verified.isLive ||
+        verified.tripCancelled ||
+        verified.journey?.step == 3) {
+      _timer?.cancel();
+      _timer = null;
+    } else {
+      _timer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+        final lifecycle = WidgetsBinding.instance.lifecycleState;
+        if (lifecycle == AppLifecycleState.resumed) {
+          _refresh();
+        }
+      });
+    }
+    final refresh = TextButton.icon(
+      key: const ValueKey('ride-journey-refresh'),
+      style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+      onPressed: state.isLoading ? null : _refresh,
+      icon: const Icon(HugeIconsStroke.refresh, size: 18),
+      label: Text(state.isLoading ? 'Checking journey…' : 'Refresh journey'),
+    );
+    if (verified == null) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!state.isLoading)
+                const Text(
+                  'We could not verify this ticket. Refresh or reopen it from Your trips.',
+                ),
+              refresh,
+            ],
+          ),
+        ),
+      );
+    }
+    final previous = ref.watch(movedTripsProvider).valueOrNull?[verified.id];
+    return widget.builder(verified, previous, refresh);
+  }
 }
 
 class RideTicketSheet extends StatelessWidget {
@@ -69,6 +210,7 @@ class RideTicketSheet extends StatelessWidget {
     super.key,
     required this.trip,
     required this.colors,
+    this.refreshJourney,
     this.onBoardingQr,
     this.onPaid,
     this.onGiveUp,
@@ -77,6 +219,7 @@ class RideTicketSheet extends StatelessWidget {
 
   final TransitBookingSummary trip;
   final AzamanColors colors;
+  final Widget? refreshJourney;
   final VoidCallback? onBoardingQr;
 
   /// The passenger came back from paying the operator.
@@ -202,6 +345,7 @@ class RideTicketSheet extends StatelessWidget {
                   colors: colors,
                   keyPrefix: 'ride-ticket-status',
                 ),
+                if (refreshJourney != null) refreshJourney!,
                 const SizedBox(height: 12),
                 RideFareBreakdown(trip: trip, colors: colors),
                 if (trip.canPayOperator) ...[

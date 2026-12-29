@@ -20,6 +20,7 @@ import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/recent_chats.dart';
+import 'package:azaman/services/direct_history.dart';
 
 class FriendProvider with ChangeNotifier {
   final Ref _ref;
@@ -122,6 +123,18 @@ class FriendProvider with ChangeNotifier {
       _socketUnsubscribers.add(
         _socket!.on(event, (data) {
           if (data is! Map || data['context'] != 'friend') return;
+          if (!_isDisposed) {
+            // The conversation may no longer be mounted. Never reopen an
+            // older version of a removed or edited direct message.
+            final id = data['messageId']?.toString();
+            final user = _userId;
+            if (id != null && user != null) {
+              _ref.read(directHistoryProvider).forgetMessage(user, id);
+            }
+            _ref
+                .read(recentChatsProvider)
+                .forgetMessage(data['messageId']?.toString());
+          }
           if (_listRead) fetchFriends();
         }),
       );
@@ -362,6 +375,13 @@ class FriendProvider with ChangeNotifier {
   /// The server confirmed a block or an unblock: the row says so at once, and
   /// the list is read again behind it.
   void markBlocked(int userId, bool blocked) {
+    if (blocked && !_isDisposed) {
+      final user = _userId;
+      if (user != null) {
+        _ref.read(directHistoryProvider).forgetPeer(user, '$userId');
+      }
+      _ref.read(recentChatsProvider).forgetPerson('$userId');
+    }
     final i = friends.indexWhere((row) => _personIdOf(row) == userId);
     if (i < 0) return;
     friends[i] = {...friends[i], 'blockedByMe': blocked};

@@ -18,6 +18,7 @@
 // route: go_router's push would land them below it.
 // =============================================================================
 
+import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -360,8 +361,8 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
           onPressed: _busy
               ? null
               : () => _away(() async {
-                  await showDialog<void>(
-                    context: context,
+                  await AzamanSheet.showWhisper<void>(
+                    context,
                     builder: (_) => StayEventRsvp(event: event),
                   );
                 }),

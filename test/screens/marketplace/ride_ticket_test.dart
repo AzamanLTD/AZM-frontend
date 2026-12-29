@@ -25,8 +25,12 @@ class _StillTier extends AzTierController {
 class _FakeService extends MarketplaceBookingService {
   _FakeService(this.trips);
   final List<TransitBookingSummary> trips;
+  int reads = 0;
   @override
-  Future<List<TransitBookingSummary>> myTransitBookings() async => trips;
+  Future<List<TransitBookingSummary>> myTransitBookings() async {
+    reads++;
+    return List.of(trips);
+  }
 }
 
 AzamanColors _colors() {
@@ -76,6 +80,7 @@ TransitBookingSummary _t(Map<String, dynamic> m) =>
 Future<void> _pump(
   WidgetTester tester,
   TransitBookingSummary trip, {
+  _FakeService? service,
   double textScale = 1,
 }) async {
   const secure = MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -95,7 +100,7 @@ Future<void> _pump(
       overrides: [
         azTierControllerProvider.overrideWith(_StillTier.new),
         marketplaceBookingServiceProvider.overrideWithValue(
-          _FakeService([trip]),
+          service ?? _FakeService([trip]),
         ),
       ],
       child: MaterialApp(
@@ -427,6 +432,89 @@ void main() {
       expect(find.text('Trip status —'), findsOneWidget);
     });
 
+    testWidgets(
+      'the open ticket updates the terminal and disables obsolete boarding actions',
+      (tester) async {
+        final before = _t(_booking(journey: {'status': 'BOARDING'}));
+        final service = _FakeService([before]);
+        await _pump(tester, before, service: service);
+        await tester.tap(find.byKey(const ValueKey('my-trip-open-b1')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('ride-ticket-qr')), findsOneWidget);
+        service.trips[0] = _t(
+          _booking(
+            journey: {
+              'status': 'DEPARTED',
+              'origin': 'Accra Circle',
+              'destination': 'Kumasi Central',
+              'departureAt': _at(7, 10),
+              'departedAt': _at(7, 15),
+            },
+          ),
+        );
+        final refresh = find.byKey(const ValueKey('ride-journey-refresh'));
+        await tester.ensureVisible(refresh);
+        await tester.tap(refresh);
+        await tester.pumpAndSettle();
+        expect(find.text('Accra Circle → Kumasi Central'), findsWidgets);
+        expect(find.textContaining('On the road since 07:15'), findsWidgets);
+        expect(find.byKey(const ValueKey('ride-ticket-qr')), findsNothing);
+        expect(find.byKey(const ValueKey('ride-ticket-give-up')), findsNothing);
+        expect(
+          service.trips.single.departureAt?.toLocal(),
+          DateTime(2026, 12, 24, 7, 10),
+        );
+      },
+    );
+
+    testWidgets(
+      'the active sheet refreshes, but a different operator never replaces the ticket',
+      (tester) async {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        final before = _t(_booking(journey: {'status': 'SCHEDULED'}));
+        final service = _FakeService([before]);
+        await _pump(tester, before, service: service);
+        await tester.tap(find.byKey(const ValueKey('my-trip-open-b1')));
+        await tester.pumpAndSettle();
+        final reads = service.reads;
+        service.trips[0] = _t({
+          ..._booking(),
+          'businessProfileId': 'different',
+        });
+        await tester.pump(const Duration(minutes: 1));
+        await tester.pumpAndSettle();
+        expect(service.reads, reads + 1);
+        expect(
+          find.textContaining('We could not verify this ticket'),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('ride-ticket-qr')), findsNothing);
+        await tester.pump(const Duration(minutes: 1));
+        expect(service.reads, reads + 1);
+      },
+    );
+
+    test('a journey for another trip never replaces the passenger route', () {
+      final ticket = _t({
+        ..._booking(
+          journey: {
+            'tripId': 'other',
+            'status': 'CANCELLED',
+            'origin': 'Wrong',
+            'destination': 'Elsewhere',
+            'departureAt': _at(9, 0),
+          },
+        ),
+        'tripId': 't1',
+      });
+      expect(ticket.origin, 'Accra');
+      expect(ticket.destination, 'Kumasi');
+      expect(ticket.journey, isNull);
+      expect(ticket.departureAt?.toUtc().toIso8601String(), _at(6, 20));
+    });
+
     testWidgets('opening the trip shows the real model and the fare', (
       tester,
     ) async {
@@ -493,7 +581,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('my-trip-open-b1')));
       await tester.pumpAndSettle();
       final e = tester.takeException();
-      expect(e == null ? null : e.toString(), isNull);
+      expect(e?.toString(), isNull);
     });
   });
 }

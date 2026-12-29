@@ -58,6 +58,7 @@ class _Api extends ApiClient {
 }
 
 void main() {
+  final scheduled = DateTime.now().toUtc().add(const Duration(hours: 1));
   Future<void> show(
     WidgetTester tester,
     _Api api, {
@@ -80,7 +81,9 @@ void main() {
                 name: 'Inn',
                 storyId: 's1',
                 title: 'Music night',
-                startsAt: DateTime.now().add(Duration(hours: closed ? -1 : 1)),
+                startsAt: closed
+                    ? scheduled.subtract(const Duration(hours: 2))
+                    : scheduled.toLocal(),
               ),
             ),
           ),
@@ -98,7 +101,7 @@ void main() {
     await t.tap(find.text('Join guest list'));
     await t.pump();
     expect(api.writes, [
-      {'going': true},
+      {'going': true, 'expectedStartsAt': scheduled.toIso8601String()},
     ]);
     expect(find.text('You’re going.'), findsNothing);
     expect(find.text('Join guest list'), findsNothing);
@@ -108,7 +111,10 @@ void main() {
     api.pending = null;
     await t.tap(find.text('Cancel RSVP'));
     await t.pumpAndSettle();
-    expect(api.writes.last, {'going': false});
+    expect(api.writes.last, {
+      'going': false,
+      'expectedStartsAt': scheduled.toIso8601String(),
+    });
     expect(find.text('Join guest list'), findsOneWidget);
   });
 

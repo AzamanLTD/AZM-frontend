@@ -8,6 +8,7 @@
 //                      answer the store is paid 3 days after hand-over
 //   problem reported → held for review
 import 'package:flutter/material.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_repeat_order.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
@@ -870,7 +871,22 @@ class _OrderDetailSheet extends StatelessWidget {
           if (business?['contactPhone'] != null)
             _section(context, 'Contact', business!['contactPhone']),
           const SizedBox(height: 24),
-          if (status == 'COMPLETED' || status == 'FULFILLED')
+          if (business?['category'] == 'FOOD_BEVERAGE' &&
+              business?['id'] is String &&
+              order['id'] is String &&
+              (status == 'COMPLETED' ||
+                  status == 'FULFILLED' ||
+                  (status == 'DELIVERED' &&
+                      order['shopStage'] == 'HANDED_OVER')))
+            RepeatMealButton(
+              orderId: order['id'] as String,
+              storeId: business!['id'] as String,
+              onMenu: () {
+                Navigator.pop(context);
+                onReorder();
+              },
+            )
+          else if (status == 'COMPLETED' || status == 'FULFILLED')
             FilledButton.icon(
               onPressed: onReorder,
               icon: const Icon(HugeIconsStroke.refresh),

@@ -39,6 +39,7 @@ import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
+import 'package:azaman/services/direct_history.dart';
 import 'package:azaman/services/push_notification_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/support_service.dart';
@@ -526,6 +527,7 @@ class AuthProvider with ChangeNotifier {
     // storage part is awaited, after the teardown.
     final clears = <Future<void>>[];
     try {
+      clears.add((ref?.read(directHistoryProvider) ?? DirectHistory()).clear());
       final drafts = ref?.read(launcherDraftsProvider.notifier);
       if (drafts != null) clears.add(drafts.clearForLogout());
       final deposits = ref?.read(depositContinuationsProvider.notifier);

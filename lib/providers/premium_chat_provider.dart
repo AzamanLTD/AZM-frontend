@@ -1,5 +1,8 @@
 // lib/providers/premium_chat_provider.dart
 import 'dart:async';
+import 'package:http/http.dart' as http;
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/services/direct_history.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:azaman/utils/plain_error.dart';
@@ -297,7 +300,104 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _joinRoom();
   }
 
+  bool get _direct =>
+      _params.context == ChatContext.friend && !AppConfig.demoMode;
+  bool _denied = false;
+  int _changes = 0;
+
+  // A cached account id alone is not proof of a current friendship.
+  String? _knownPeer() {
+    if (!_direct || !_ref.exists(friendProvider)) return null;
+    for (final row in _ref.read(friendProvider).friends) {
+      if ((row['friendshipId'] ?? row['id'])?.toString() != _params.contextId) {
+        continue;
+      }
+      if (row['blockedByMe'] != false) return null;
+      final person = row['friend'];
+      final id = (person is Map ? person['id'] : row['friendId'])?.toString();
+      return id != null && id.isNotEmpty && id != _myUserId ? id : null;
+    }
+    return null;
+  }
+
+  void _forgetDirect() {
+    if (!_direct) return;
+    _changes++;
+    _recent.forget(_params);
+    unawaited(
+      _ref.read(directHistoryProvider).forget(_myUserId, _params.contextId),
+    );
+  }
+
+  void _rememberDirect(
+    Map<String, dynamic> body,
+    List<ChatMessage> page,
+    int changes,
+  ) {
+    if (!_direct || !_sameSession || changes != _changes) return;
+    _denied = false;
+    final peer = _knownPeer();
+    final friend = body['friend'];
+    if (peer == null ||
+        friend is! Map ||
+        friend['id']?.toString() != peer ||
+        body['disappearAfterSeconds'] != null ||
+        body['success'] == false) {
+      _forgetDirect();
+      return;
+    }
+    unawaited(
+      _ref
+          .read(directHistoryProvider)
+          .save(_myUserId, _params.contextId, peer, page),
+    );
+  }
+
+  Future<void> _offlinePage(int changes) async {
+    if (_denied ||
+        !_sameSession ||
+        changes != _changes ||
+        _syncedTo != null ||
+        state.messages.any((m) => m.id.isNotEmpty)) {
+      return;
+    }
+    final peer = _knownPeer();
+    if (peer == null) return;
+    final rows = await _ref
+        .read(directHistoryProvider)
+        .restore(_myUserId, _params.contextId, peer);
+    if (!mounted ||
+        !_sameSession ||
+        _knownPeer() != peer ||
+        changes != _changes ||
+        rows.isEmpty) {
+      return;
+    }
+    _fromLastVisit = {for (final m in rows) m.id};
+    final ids = {for (final m in state.messages) m.id};
+    state = state.copyWith(
+      messages: _joined(
+        state.messages,
+        rows.where((m) => !ids.contains(m.id)).toList(),
+      ),
+    );
+  }
+
   void _showLastVisit() {
+    if (_direct &&
+        _ref.exists(friendProvider) &&
+        _ref
+            .read(friendProvider)
+            .friends
+            .any(
+              (row) =>
+                  (row['friendshipId'] ?? row['id'])?.toString() ==
+                      _params.contextId &&
+                  row['blockedByMe'] == true,
+            )) {
+      _forgetDirect();
+      return;
+    }
     final kept = _recent.of(_params);
     if (kept == null) return;
     final messages = kept.messages.where((m) => !m.isExpired).toList();
@@ -311,7 +411,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   void _keepForNextVisit() {
     // Never read this time: what is kept is still the best there is.
-    if (_syncedTo == null) return;
+    if (_syncedTo == null || _denied) return;
     final known = [
       for (final m in state.messages)
         if (m.id.isNotEmpty && !m.isExpired)
@@ -448,6 +548,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (loadMore && !state.hasMore) return;
     state = state.copyWith(isLoading: true, clearError: true);
     final epoch = _historyEpoch;
+    final changes = _changes;
     final page = loadMore ? _nextFriendPage : 1;
     if (!loadMore) _gap = false;
     final updates = <String, Map<String, List<int>>>{};
@@ -477,7 +578,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _friendPage = page;
       _groupCursor = body['nextCursor']?.toString();
       _olderUnread = false;
-      if (!loadMore) _syncedThrough(loaded);
+      if (!loadMore) {
+        _syncedThrough(loaded);
+        _rememberDirect(body, loaded.reversed.toList(), changes);
+      }
       state = state.copyWith(
         messages: merged,
         hasMore: _params.context == ChatContext.group
@@ -496,10 +600,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
       // Not a friend any more, or no longer in the group: what was kept from
       // the last visit is not theirs to read.
-      final shut = e is ApiException && {403, 404}.contains(e.statusCode);
-      if (shut) _recent.forget(_params);
+      final shut = e is ApiException && {401, 403, 404}.contains(e.statusCode);
+      if (shut) {
+        _recent.forget(_params);
+        _denied = true;
+        _forgetDirect();
+      } else if (_direct &&
+          !loadMore &&
+          (e is http.ClientException || e is TimeoutException)) {
+        await _offlinePage(changes);
+        if (!mounted) return;
+      }
       state = state.copyWith(
-        messages: shut ? _stillThere(state.messages, const []) : null,
+        messages: shut
+            ? state.messages.where((m) => m.id.isEmpty).toList()
+            : null,
         isLoading: false,
         hasMore: false,
         errorMessage: e.toString(),
@@ -555,6 +670,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
 
     _catchingUp = true;
+    final changes = _changes;
     final updates = <String, Map<String, List<int>>>{};
     _reactionReads.add(updates);
     _gap = false;
@@ -572,6 +688,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         final body = jsonDecode(res.body) as Map<String, dynamic>;
         _readTimer(body);
         final loaded = _parseRows(body);
+        if (page == 1) _rememberDirect(body, loaded.reversed.toList(), changes);
         rows.addAll(loaded);
         cursor = body['nextCursor']?.toString();
         more = group ? cursor != null : body['hasMore'] == true;
@@ -603,6 +720,20 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       unawaited(_sendNext());
     } catch (e) {
       if (!mounted) return;
+      if (_direct &&
+          e is ApiException &&
+          {401, 403, 404}.contains(e.statusCode)) {
+        _denied = true;
+        _forgetDirect();
+        _historyEpoch++;
+        _syncedTo = null;
+        state = state.copyWith(
+          messages: state.messages.where((m) => m.id.isEmpty).toList(),
+          hasMore: false,
+          errorMessage: e.toString(),
+        );
+        return;
+      }
       _syncedTo = from;
       _gap = true;
       if (_refused(e)) unawaited(_checkMembership());
@@ -1845,6 +1976,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     // message_edited
     _onSocket('message_edited', (data) {
       if (data is! Map) return;
+      if (_direct && _params.acceptsTyping(data)) {
+        _changes++;
+        unawaited(
+          _ref
+              .read(directHistoryProvider)
+              .forgetMessage(_myUserId, data['messageId']?.toString() ?? ''),
+        );
+      }
       final msgId = data['messageId']?.toString() ?? '';
       final newTxt = data['newContent']?.toString() ?? '';
       final key = ('edit_message', msgId);
@@ -1858,6 +1997,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     // message_deleted
     _onSocket('message_deleted', (data) {
       if (data is! Map) return;
+      if (_direct && _params.acceptsTyping(data)) {
+        _changes++;
+        unawaited(
+          _ref
+              .read(directHistoryProvider)
+              .forgetMessage(_myUserId, data['messageId']?.toString() ?? ''),
+        );
+      }
       final msgId = data['messageId']?.toString() ?? '';
       _updateMessageById(msgId, (m) => m.copyWith(isDeleted: true));
     });
