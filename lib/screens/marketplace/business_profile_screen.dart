@@ -80,6 +80,7 @@ import 'package:azaman/storefront/widgets/shop_presentation.dart';
 import 'package:azaman/storefront/widgets/eat_presentation.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/store_offer.dart';
+import 'package:azaman/marketplace/shop/cart_deals.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/providers/money_access_provider.dart';
@@ -899,6 +900,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// Restaurants open into the menu book: pages you turn, a dish dossier
   /// with its options, the paper-rip commit and the order tray (the frame
   /// floats the tray above the nav band; the cart is the tray).
+  Widget _cartDeals(AzamanColors colors) {
+    if (widget.asPreview) {
+      return const SizedBox.shrink();
+    }
+    return CartDeals(bizId: widget.bizId, color: colors.textSecondary);
+  }
+
   Widget _restaurantBody(BuildContext context, AzamanColors colors) {
     final business = _experienceBusiness;
     // The book is a fixed object at its natural proportion (FlipBookFrame:
@@ -1113,6 +1121,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       key: const Key('storefront-retail'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        _cartDeals(colors),
         BusinessBookTab(
           business: shelf,
           menuSections: _menuSections,
@@ -2472,15 +2481,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       hasCatalog: _hasCatalog,
       catalogLabel: _catalogTabLabel(business.category),
       bodyBuilder: (context, lowerColors) => switch (experience) {
-        StorefrontExperience.restaurant => _restaurantBody(
-          context,
-          lowerColors,
+        StorefrontExperience.restaurant => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _cartDeals(lowerColors),
+            _restaurantBody(context, lowerColors),
+          ],
         ),
         StorefrontExperience.retail when design != null && items.isNotEmpty =>
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (_menuFailed) retryMenu(),
+              _cartDeals(lowerColors),
               ShopPresentation(
                 componentBrand: business.storefrontAccent,
                 branch: _locations.length == 1 ? _locations.single.label : null,

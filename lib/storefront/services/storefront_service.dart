@@ -189,6 +189,7 @@ class StorefrontService {
   /// withdrawn again. The next try is a new order, so its key is not kept.
   static const _noOrderCodes = {
     'TOTAL_CHANGED',
+    'CART_OFFER_CHANGED',
     'NOT_AT_THIS_BRANCH',
     'INSUFFICIENT_STOCK',
     'PROMOTION_LIMIT_REACHED',
@@ -481,8 +482,9 @@ class StorefrontService {
       'offset': offset.toString(),
     };
     if (query != null && query.trim().isNotEmpty) params['q'] = query.trim();
-    if (category != null && category.trim().isNotEmpty)
+    if (category != null && category.trim().isNotEmpty) {
       params['category'] = category.trim();
+    }
     final queryString = Uri(queryParameters: params).query;
     final response = await _apiClient.get(
       '/storefront/discover?$queryString',
@@ -962,8 +964,9 @@ class StorefrontService {
       );
     }
     final body = jsonDecode(response.body);
-    if (body is! Map<String, dynamic>)
+    if (body is! Map<String, dynamic>) {
       throw const FormatException('Storefront response must be a JSON object.');
+    }
     if (body['success'] == true) return body['data'];
     if (body['data'] != null) return body['data'];
     return body;

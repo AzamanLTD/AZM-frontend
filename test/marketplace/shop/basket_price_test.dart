@@ -3,6 +3,7 @@
 // that changed since is told, not charged.
 
 import 'package:azaman/marketplace/shop/basket_price.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -140,6 +141,68 @@ class _Shop extends BusinessServer {
   }
 }
 
+class _CartOfferShop extends _Shop {
+  bool lost = false;
+  bool stale = false;
+  bool expired = false;
+  bool shown = true;
+
+  @override
+  Json _count(Json body) {
+    final result = super._count(body);
+    final chosen = body['cartOfferId'] == 'offer-1';
+    result['quantityDeal'] = {'minQuantity': 3, 'percent': 10};
+    if (shown &&
+        !lost &&
+        body['promotionCode'] == null &&
+        result['subtotalGhs'] == '100.00') {
+      result['cartOffer'] = {
+        'id': 'offer-1',
+        'offeredTotalGhs': '85.00',
+        'expiresAt': expired ? '2000-01-03T00:00:00Z' : '2099-01-03T23:59:59Z',
+        'accepted': chosen,
+      };
+      if (chosen) {
+        result['totalGhs'] = stale ? '89.00' : '85.00';
+        result['discountGhs'] = '15.00';
+        result['offers'] = [];
+        result['quantityDeal'] = null;
+      }
+    }
+    return result;
+  }
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (path.endsWith('/my-thread')) {
+      return (200, {'success': true, 'messages': []});
+    }
+    return super.read(path, query);
+  }
+
+  @override
+  Answer act(String method, String path, Json body) {
+    if (path.startsWith('/direct-messages/')) {
+      shown = true;
+      return (
+        200,
+        {
+          'success': true,
+          'message': {
+            'id': path.endsWith('/cart-question') ? 'question-1' : 'reply-1',
+            'senderType': 'user',
+            'createdAt': '2026-12-20T10:00:00Z',
+            'text': path.endsWith('/cart-question')
+                ? 'About my cart (1 item, GH₵100.00)\n${body['text']}'
+                : body['text'],
+          },
+        },
+      );
+    }
+    return super.act(method, path, body);
+  }
+}
+
 Future<ProviderContainer> _open(
   WidgetTester tester,
   _Shop shop, {
@@ -158,6 +221,7 @@ Future<ProviderContainer> _open(
     size: size,
     more: [
       basketOwnerProvider.overrideWithValue(signedIn),
+      shopReplyEventsProvider.overrideWithValue(const Stream<void>.empty()),
       storefrontServiceProvider.overrideWithValue(
         StorefrontService(apiClient: shop.client),
       ),
@@ -187,6 +251,199 @@ Future<void> _order(WidgetTester tester) async {
 }
 
 void main() {
+  test('quantity hints respect fractional rates and valid item thresholds', () {
+    BasketPrice priced(int n, num percent) => BasketPrice.fromJson({
+      'quantityDeal': {'minQuantity': n, 'percent': percent},
+    });
+    expect(priced(3, 2.5).quantityDeal?.percent, 2.5);
+    expect(priced(3, double.nan).quantityDeal, isNull);
+    expect(priced(1, 10).quantityDeal, isNull);
+    expect(priced(3, 100).quantityDeal, isNull);
+  });
+
+  testWidgets(
+    'first question shares variants and quantity only when sent, returning gets the offer',
+    (tester) async {
+      final shop = _CartOfferShop()..shown = false;
+      await _open(tester, shop);
+      await tapKey(tester, 'cart-question');
+      expect(find.textContaining('1 × Shirt'), findsOneWidget);
+      expect(
+        shop.said.where((s) => s.path.endsWith('/cart-question')),
+        isEmpty,
+      );
+      await tester.enterText(
+        find.byType(TextField).last,
+        'Could you reduce the total?',
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send question'));
+      await settle(tester);
+      final message = shop.said
+          .singleWhere((s) => s.path == '/direct-messages/cart-question')
+          .body;
+      expect(
+        message.keys,
+        unorderedEquals([
+          'businessId',
+          'items',
+          'expectedTotalGhs',
+          'localId',
+          'text',
+        ]),
+      );
+      expect(message['items'], shop.asked.first['items']);
+      expect(message['businessId'], 'b1');
+      expect(message['expectedTotalGhs'], '100.00');
+      expect(message['localId'], isNotEmpty);
+      expect(message['text'], 'Could you reduce the total?');
+      expect(
+        find.textContaining('About my cart (1 item, GH₵100.00)'),
+        findsOneWidget,
+      );
+      await tester.enterText(find.byType(TextField).last, 'Thanks');
+      await tester.pump();
+      await tester.tap(find.byTooltip('Send reply'));
+      await settle(tester);
+      final reply = shop.said
+          .firstWhere((s) => s.path.endsWith('/my-thread'))
+          .body;
+      expect(reply, {'businessId': 'b1', 'text': 'Thanks'});
+      await tapKey(tester, 'question-return-cart');
+      expect(byKey('cart-offer-accept'), findsOneWidget);
+      expect(shop.orders, isEmpty);
+    },
+  );
+
+  testWidgets('an uncertain first send can retry the same cart question', (
+    tester,
+  ) async {
+    final shop = _CartOfferShop()..shown = false;
+    await _open(tester, shop);
+    await tapKey(tester, 'cart-question');
+    await tester.enterText(find.byType(TextField).last, 'Is there a discount?');
+    await tester.pump();
+    shop.refuse = (503, 'UNAVAILABLE', 'Check the conversation.');
+    await tester.tap(find.byTooltip('Send question'));
+    await settle(tester);
+    expect(find.textContaining('Delivery unknown'), findsOneWidget);
+    await tester.tap(find.byTooltip('Refresh messages'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Send question'));
+    await settle(tester);
+    final questions = shop.said
+        .where((s) => s.path.endsWith('/cart-question'))
+        .toList();
+    expect(questions, hasLength(2));
+    expect(questions.first.body['localId'], isNotEmpty);
+    expect(questions.first.body, questions.last.body);
+    expect(shop.orders, isEmpty);
+  });
+
+  testWidgets('a cart changed behind the conversation cannot be shared', (
+    tester,
+  ) async {
+    final shop = _CartOfferShop()..shown = false;
+    final root = await _open(tester, shop);
+    await tapKey(tester, 'cart-question');
+    final line = root.read(cartProvider).items.single.lineKey;
+    root.read(cartProvider.notifier).incrementLine(line);
+    await settle(tester);
+    await tester.enterText(find.byType(TextField).last, 'Would you take less?');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send question'));
+    await settle(tester);
+    expect(find.textContaining('Your cart changed'), findsOneWidget);
+    expect(shop.said.where((s) => s.path.endsWith('/cart-question')), isEmpty);
+    expect(shop.orders, isEmpty);
+  });
+
+  testWidgets('a promotion code and a private offer are separate choices', (
+    tester,
+  ) async {
+    final shop = _CartOfferShop();
+    await _open(tester, shop);
+    expect(byKey('cart-offer-accept'), findsOneWidget);
+    await tapKey(tester, 'basket-code-open');
+    await typeIn(tester, 'basket-code', 'FIVE');
+    await tapKey(tester, 'basket-code-use');
+    expect(byKey('cart-offer-accept'), findsNothing);
+    await _order(tester);
+    expect(shop.orders.single['expectedTotalGhs'], '95.00');
+    expect(shop.orders.single['promotionCode'], 'FIVE');
+    expect(shop.orders.single, isNot(contains('cartOfferId')));
+  });
+
+  testWidgets(
+    'a private offer needs a fresh count and direct checkout approval',
+    (tester) async {
+      final shop = _CartOfferShop();
+      await _open(tester, shop);
+      expect(find.textContaining('Buy 3 or more for 10% off'), findsOneWidget);
+      expect(find.textContaining('· GH₵\u00A0100.00'), findsOneWidget);
+      await tapKey(tester, 'cart-offer-accept');
+      expect(byKey('cart-private-discount'), findsOneWidget);
+      expect(find.text('− GH₵\u00A015.00'), findsOneWidget);
+      expect(shop.asked.last['cartOfferId'], 'offer-1');
+      expect(shop.orders, isEmpty);
+      await _order(tester);
+      expect(shop.orders.single, containsPair('cartOfferId', 'offer-1'));
+      expect(shop.orders.single['expectedTotalGhs'], '85.00');
+      expect(shop.orders.single['paymentMode'], 'DIRECT');
+      expect(shop.orders.single['currency'], 'GHS');
+      expect(shop.orders.single['idempotencyKey'], isNotEmpty);
+      expect(shop.orders.single, isNot(contains('promotionCode')));
+    },
+  );
+
+  for (final lost in [false, true]) {
+    testWidgets(
+      'a changed or missing offer cannot fall back to standard checkout (lost $lost)',
+      (tester) async {
+        final shop = _CartOfferShop();
+        await _open(tester, shop);
+        shop.lost = lost;
+        shop.stale = !lost;
+        await tapKey(tester, 'cart-offer-accept');
+        await tapKey(tester, 'cart-checkout');
+        expect(byKey('cart-direct-review'), findsNothing);
+        expect(find.textContaining('could not be confirmed'), findsOneWidget);
+        expect(shop.orders, isEmpty);
+        await tapKey(tester, 'cart-offer-clear');
+        await _order(tester);
+        expect(shop.orders.single, isNot(contains('cartOfferId')));
+        expect(shop.orders.single['expectedTotalGhs'], '100.00');
+      },
+    );
+  }
+
+  testWidgets(
+    'changing quantity dismisses the offer and any order confirmation',
+    (tester) async {
+      final shop = _CartOfferShop();
+      final root = await _open(tester, shop);
+      await tapKey(tester, 'cart-offer-accept');
+      await tapKey(tester, 'cart-checkout');
+      final line = root.read(cartProvider).items.single.lineKey;
+      root.read(cartProvider.notifier).incrementLine(line);
+      await settle(tester);
+      expect(byKey('cart-direct-review'), findsNothing);
+      expect(byKey('cart-offer-clear'), findsNothing);
+      expect(shop.asked.last, isNot(contains('cartOfferId')));
+      expect(shop.orders, isEmpty);
+    },
+  );
+
+  testWidgets('an expired offer does not appear or change checkout', (
+    tester,
+  ) async {
+    final shop = _CartOfferShop()..expired = true;
+    await _open(tester, shop, size: const Size(320, 700), text: 2);
+    expect(byKey('cart-offer-accept'), findsNothing);
+    expect(shop.asked.last, isNot(contains('cartOfferId')));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a pending shop request offers tracking instead of payment', (
     tester,
   ) async {

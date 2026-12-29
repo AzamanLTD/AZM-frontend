@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'basket_price.dart';
 import 'chat_fulfilment.dart';
 import 'shop_fulfilment.dart';
 
@@ -12,6 +13,9 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/safety/safety_service.dart'
     show kCannotContactCode, kCannotContactMessage;
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:uuid/uuid.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/chat/conversation_cues.dart';
@@ -26,12 +30,15 @@ final shopReplyEventsProvider = Provider<Stream<void>>(
   (ref) => ref.watch(socketServiceProvider).supportUpdates,
 );
 
+typedef CartQuestion = ({BasketAsk ask, String total, String summary});
+
 class ProductQuestionScreen extends ConsumerStatefulWidget {
   const ProductQuestionScreen({
     super.key,
     required this.business,
     required this.product,
-  }) : businessId = null,
+  }) : cart = null,
+       businessId = null,
        name = null,
        orderId = null,
        tripId = null,
@@ -43,7 +50,8 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required String this.name,
     required this.canReply,
     this.orderId,
-  }) : business = null,
+  }) : cart = null,
+       business = null,
        tripId = null,
        tripLabel = null,
        product = null;
@@ -56,10 +64,26 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required String this.name,
     required String this.tripId,
     required String this.tripLabel,
-  }) : business = null,
+  }) : cart = null,
+       business = null,
        product = null,
        orderId = null,
        canReply = true;
+
+  /// The first question shares a reviewed copy of the lines. Later replies
+  /// use the same store conversation without starting another negotiation.
+  const ProductQuestionScreen.cart({
+    super.key,
+    required String this.name,
+    required CartQuestion this.cart,
+  }) : businessId = null,
+       orderId = null,
+       tripId = null,
+       tripLabel = null,
+       canReply = true,
+       business = null,
+       product = null;
+  final CartQuestion? cart;
   final String? businessId, name;
   final String? orderId;
 
@@ -122,6 +146,18 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   /// The trip was named to the operator, so messages go to the conversation.
   bool _tripNamed = false;
   bool _orderNamed = false;
+  bool _cartNamed = false;
+  bool get _sharing => widget.cart != null && !_cartNamed;
+  String? _cartText;
+  String? _cartKey;
+
+  bool _current(CartQuestion question) {
+    final cart = ref.read(cartProvider);
+    return !cart.isCheckingOut &&
+        question.ask.owner == ref.read(authProvider).user?.id &&
+        question.ask.shop == cart.businessProfileId &&
+        question.ask.items == basketLines(cart);
+  }
 
   // A question is plain conversation. Its reference never authorizes an
   // order action. Only this customer's order read supplies context.
@@ -169,7 +205,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   bool get _isTrip => widget.tripId != null;
   bool get _namesTrip => _isTrip && !_tripNamed;
 
-  String get _businessId => widget.businessId ?? widget.business!.id;
+  String get _businessId =>
+      widget.cart?.ask.shop ?? widget.businessId ?? widget.business!.id;
 
   // Include in-flight acknowledgements to prevent duplicates during a fling.
   final _seen = <String>{};
@@ -319,6 +356,19 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     if (_busy || (send && (draft.isEmpty || _history == null || _check))) {
       return;
     }
+    final question = _sharing ? widget.cart : null;
+    if (send && question != null) {
+      if (!_current(question)) {
+        setState(
+          () => _stopped = 'Your cart changed. Open it to review the items.',
+        );
+        return;
+      }
+      if (_cartText != draft) {
+        _cartText = draft;
+        _cartKey = const Uuid().v4();
+      }
+    }
     var text = draft;
     if (send && widget.orderId != null) {
       final order = _matchingOrder(
@@ -337,13 +387,20 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       final id = _businessId;
       final response = send
           ? await api.post(
-              _namesTrip
+              question != null
+                  ? '/direct-messages/cart-question'
+                  : _namesTrip
                   ? '/direct-messages/trip-question'
                   : widget.product == null
                   ? '/direct-messages/my-thread'
                   : '/direct-messages/product-question',
               {
                 'businessId': id,
+                if (question != null) ...{
+                  'items': jsonDecode(question.ask.items),
+                  'expectedTotalGhs': question.total,
+                  'localId': _cartKey,
+                },
                 if (_namesTrip) 'tripId': widget.tripId,
                 if (widget.product != null) 'productId': widget.product!.id,
                 'text': text,
@@ -367,6 +424,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         final fresh = !_history!.any((m) => m.id == message.id);
         final confirmed =
             message.text == text ||
+            (question != null &&
+                message.text.startsWith('About my cart (') &&
+                message.text.endsWith('\n$text')) ||
             ((_namesTrip || widget.product != null) &&
                 message.text.endsWith(': $text'));
         if (fresh &&
@@ -378,6 +438,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         _uncertainDraft = null;
         _tripNamed = true;
         _orderNamed = true;
+        if (question != null) _cartNamed = true;
         if (fresh) _history = [..._history!, message];
         _draft.clear();
         if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -441,6 +502,15 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       return _stopped = _isTrip
           ? 'You cannot contact this operator.'
           : kCannotContactMessage;
+    }
+    if (_sharing && send) {
+      if (e.statusCode == 409 || e.code == 'TOTAL_CHANGED') {
+        return _stopped =
+            'Your cart needs a fresh price. Go back to review it.';
+      }
+      if (e.statusCode == 404) {
+        return _stopped = 'This store cannot take cart questions right now.';
+      }
     }
     if (!_isTrip) return null;
     switch (e.code) {
@@ -551,7 +621,35 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                   ),
                 ),
               ),
+            if (widget.cart case final question?)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 12, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _sharing
+                            ? 'Share with first message · ${AzMoney.ghsExact(question.total) ?? '—'}\n${question.summary}'
+                            : 'Cart shared. Review offers in your cart.',
+                        maxLines: compact ? 1 : 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: c.textPrimary),
+                      ),
+                    ),
+                    TextButton(
+                      key: const Key('question-return-cart'),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        foregroundColor: c.textPrimary,
+                      ),
+                      onPressed: () => Navigator.maybePop(context),
+                      child: const Text('Cart'),
+                    ),
+                  ],
+                ),
+              ),
             if (orderState == null &&
+                widget.cart == null &&
                 !_isTrip &&
                 widget.canReply &&
                 _stopped == null &&
@@ -651,7 +749,10 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                           ),
                           if (_draft.text.isEmpty)
                             for (final prompt in [
-                              if (orderState != null) ...[
+                              if (_sharing) ...[
+                                'Could you offer a discount on this cart?',
+                                'Are all these items available?',
+                              ] else if (orderState != null) ...[
                                 'Can you update me on my order?',
                                 'I need help with this order.',
                               ] else if (_isTrip) ...[
@@ -799,7 +900,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                               style: TextStyle(color: c.textPrimary),
                               decoration: InputDecoration(
                                 counterText: '',
-                                hintText: _namesTrip
+                                hintText: _sharing
+                                    ? 'Ask about this cart'
+                                    : _namesTrip
                                     ? 'Ask about this trip'
                                     : widget.product == null
                                     ? 'Reply to $shop'
@@ -815,7 +918,10 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                           ),
                           const SizedBox(width: 6),
                           IconButton.filled(
-                            tooltip: widget.product == null && !_namesTrip
+                            tooltip:
+                                widget.product == null &&
+                                    !_namesTrip &&
+                                    !_sharing
                                 ? 'Send reply'
                                 : 'Send question',
                             style: IconButton.styleFrom(
