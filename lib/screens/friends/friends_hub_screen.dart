@@ -1264,15 +1264,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   if (active.isEmpty && archived.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
-                      child: _listFailed
-                          ? LoadFailedState(
-                              title: 'Your chats could not be read',
-                              message:
-                                  'They are safe. Check your internet, then '
-                                  'try again.',
-                              onRetry: _readAgain,
-                            )
-                          : _emptyInbox(tone.lower),
+                      // The centred sliver also counts the rail before its
+                      // origin. Keep the action inside the visible space above
+                      // the navigation band, even before the first scroll.
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom:
+                              StoryRailMetrics.height +
+                              _bottomClearance(context),
+                        ),
+                        child: _listFailed
+                            ? LoadFailedState(
+                                title: 'Your chats could not be read',
+                                message:
+                                    'They are safe. Check your internet, then '
+                                    'try again.',
+                                onRetry: _readAgain,
+                              )
+                            : _emptyInbox(tone.lower),
+                      ),
                     )
                   else
                     // No dividers: even spacing carries the rhythm.
@@ -1475,9 +1485,11 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     const ContactsScreen(),
                   ),
                   child: Container(
+                    key: const ValueKey('inbox-find-friends'),
+                    constraints: const BoxConstraints(minHeight: 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 24,
-                      vertical: 12,
+                      vertical: 15,
                     ),
                     decoration: BoxDecoration(
                       color: colors.accent,

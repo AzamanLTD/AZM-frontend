@@ -195,6 +195,11 @@ void main() {
     // The placeholder shows the front + ONE quiet dimmed preview with
     // the same honest copy — the ticket shape reads before any signal.
     expect(find.text('Your reminders will appear here'), findsNWidgets(2));
+    final decorativeCopy = find.descendant(
+      of: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0),
+      matching: find.text('Your reminders will appear here'),
+    );
+    expect(decorativeCopy, findsOneWidget);
     expect(
       find.text('Join a susu or browse the marketplace to get started'),
       findsNWidgets(2),

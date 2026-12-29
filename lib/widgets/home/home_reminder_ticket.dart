@@ -284,8 +284,12 @@ class HomeReminderTicketFace extends StatelessWidget {
     required this.height,
     required this.toneIndex,
     required this.cardVariant,
+    this.backingOnly = false,
   });
 
+  // The ghost behind an empty deck keeps its shape and motif, but must
+  // neither show a second label through the front nor announce it twice.
+  final bool backingOnly;
   final HomeReminderCardData card;
   final AzamanColors colors;
 
@@ -327,6 +331,9 @@ class HomeReminderTicketFace extends StatelessWidget {
           card.title,
           style: (tall ? AzText.titleL : AzText.title).copyWith(
             color: ink.primary,
+            fontSize: !tall && card.id == 'placeholder'
+                ? AzText.sizeBodyL
+                : null,
           ),
           maxLines: tall ? 2 : 1,
           largeLines: tall ? 2 : 1,
@@ -394,7 +401,9 @@ class HomeReminderTicketFace extends StatelessWidget {
                   hPad,
                   tall ? AzSpace.lg : AzSpace.sm,
                 ),
-                child: content,
+                child: backingOnly
+                    ? Opacity(opacity: 0, child: content)
+                    : content,
               ),
             ],
           ),
