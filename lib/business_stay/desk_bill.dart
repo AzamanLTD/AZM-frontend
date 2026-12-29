@@ -141,9 +141,24 @@ class DeskBill {
     final total = deskCashPesewas(bill.total?.ghs);
     final tax = deskCashPesewas(readText(totals['taxTotalGhs']));
     final subtotal = deskCashPesewas(bill.subtotal?.ghs);
+    // A stringified numeric ID or a repeated line cannot identify exactly
+    // which charges the guest and the cashier reviewed.
+    final identifiable =
+        row['tabId'] is String &&
+        readText(row['tabId']) == row['tabId'] &&
+        (row['items'] as List).every(
+          (item) =>
+              item is Map &&
+              item['id'] is String &&
+              readText(item['id']) == item['id'] &&
+              item['quantity'] is int,
+        ) &&
+        bill.lines.map((line) => line.id).toSet().length == bill.lines.length;
     final canSettle =
         row['reviewedCash'] == true &&
-        stay.room != null &&
+        identifiable &&
+        stay.status == 'CHECKED_IN' &&
+        readText(stay.room?.id) != null &&
         bill.enabled &&
         bill.status == 'OPEN' &&
         bill.lines.isNotEmpty &&
@@ -178,8 +193,8 @@ class DeskBill {
         readText(stay.room?.id) != null &&
         bill.enabled &&
         bill.status == 'OPEN' &&
-        (bill.lines.isEmpty || canSettle) &&
-        bill.lines.map((line) => line.id).toSet().length == bill.lines.length;
+        identifiable &&
+        (bill.lines.isEmpty || canSettle);
     return DeskBill._(
       bill,
       readCedis(totals['tipGhs']),
@@ -261,25 +276,73 @@ extension DeskBilling on DeskApi {
     return checked;
   }
 
+  // A room move, a replacement bill, or a different service for the same
+  // amount needs a fresh review. Item order is not part of the review.
+  bool _sameCharges(DeskBill reviewed, DeskBill candidate) {
+    final a = reviewed.bill;
+    final b = candidate.bill;
+    if (a.tabId != b.tabId ||
+        a.subtotal?.ghs != b.subtotal?.ghs ||
+        a.tax?.ghs != b.tax?.ghs ||
+        a.total?.ghs != b.total?.ghs ||
+        a.lines.length != b.lines.length) {
+      return false;
+    }
+    final known = {for (final line in a.lines) line.id: line};
+    for (final item in b.lines) {
+      final line = known.remove(item.id);
+      if (line == null ||
+          line.name != item.name ||
+          line.quantity != item.quantity ||
+          line.lineTotal?.ghs != item.lineTotal?.ghs ||
+          line.postedByHotel != item.postedByHotel ||
+          line.orderedBy?.id != item.orderedBy?.id) {
+        return false;
+      }
+    }
+    return known.isEmpty;
+  }
+
   Future<DeskBill> recordCash(
     FrontDeskStay stay,
     DeskBill review,
     int cash,
-    String key,
-  ) async {
+    String key, {
+    required bool Function() stillAllowed,
+  }) async {
     final expected = review.bill.total?.ghs;
     if (!review.mayTakeCash ||
+        !stillAllowed() ||
         cash < pesewasOf(expected)! ||
         cash >= 100000000000) {
       throw const FormatException('Review the amount received.');
     }
+    final current = await roomBill(stay);
+    if (!stillAllowed() ||
+        !current.mayTakeCash ||
+        !_sameCharges(review, current)) {
+      throw const FormatException('The room bill or your access changed.');
+    }
     final body = await post('${_path(stay)}/settle-cash', {
+      'expectedRoomId': stay.room!.id,
+      'expectedTabId': review.bill.tabId,
+      'expectedItemIds': review.bill.lines.map((line) => line.id).toList()
+        ..sort(),
       'expectedTotalGhs': expected,
       'cashReceived': fromPesewas(cash),
       'idempotencyKey': key,
     }, key);
+    // Only the staff receipt is authoritative. Guest bill views and legacy
+    // replies omit the hotel reference or the reviewed ledger information.
+    final receipt = readMap(body['data']);
+    if (receipt['reviewedCash'] != true ||
+        receipt['businessProfileId'] != businessId) {
+      throw const FormatException('This is not a reviewed hotel receipt.');
+    }
     final saved = DeskBill.read(body, businessId!, stay);
-    if (saved.bill.tabId != review.bill.tabId ||
+    if (!stillAllowed() ||
+        !_sameCharges(review, saved) ||
+        saved.payment?.match != 'MATCHED' ||
         saved.payment?.amount != expected ||
         saved.payment?.received != fromPesewas(cash)) {
       throw const FormatException('The cash receipt did not match.');

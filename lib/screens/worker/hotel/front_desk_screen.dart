@@ -32,6 +32,7 @@ import 'package:azaman/business_stay/waiting_section.dart';
 import 'package:azaman/business_stay/walk_in_steps.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/models/stay_when.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/screens/worker/hotel/desk_bill_sheet.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
@@ -522,6 +523,9 @@ class _StayCardState extends ConsumerState<_StayCard> {
 
   Future<void> _move() async {
     final scope = ProviderScope.containerOf(context, listen: false);
+    final stay = widget.stay;
+    final job = RoomJob.of(context, may: (a) => a.canRunFrontDesk);
+    final account = ref.read(authProvider).user?.id;
     final moved = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -530,15 +534,19 @@ class _StayCardState extends ConsumerState<_StayCard> {
       ),
       builder: (_) => UncontrolledProviderScope(
         container: scope,
-        child: _MoveSheet(stay: widget.stay),
+        child: _MoveSheet(stay: stay, job: job, account: account),
       ),
     );
-    if (moved != null && mounted) {
+    if (moved != null &&
+        mounted &&
+        job.changed == null &&
+        ref.read(authProvider).user?.id == account &&
+        widget.stay.id == stay.id) {
       showStaffNote(
         context,
-        widget.kind == _Kind.arriving
-            ? '${widget.stay.guest} gets room $moved.'
-            : '${widget.stay.guest} is now in room $moved.',
+        stay.status != 'CHECKED_IN'
+            ? '${stay.guest} gets room $moved.'
+            : '${stay.guest} is now in room $moved.',
       );
       _reload();
     }
@@ -560,8 +568,8 @@ class _StayCardState extends ConsumerState<_StayCard> {
     // Another room for somebody who has not come needs their dates, and the
     // hotel whose rooms are free then.
     final mayMove =
-        inHouse ||
-        (confirmed && s.when != null && s.room != null && _deskOf(ref) != null);
+        s.room != null &&
+        (inHouse || (confirmed && s.when != null && _deskOf(ref) != null));
     final canConfirm =
         widget.kind == _Kind.arriving &&
         stayNeedsConfirming(s) &&
@@ -856,8 +864,14 @@ class _CheckInSheetState extends ConsumerState<_CheckInSheet> {
 
 /// Moving a guest: a free room and the reason. Pops the new room's number.
 class _MoveSheet extends ConsumerStatefulWidget {
-  const _MoveSheet({required this.stay});
+  const _MoveSheet({
+    required this.stay,
+    required this.job,
+    required this.account,
+  });
   final FrontDeskStay stay;
+  final RoomJob job;
+  final String? account;
 
   @override
   ConsumerState<_MoveSheet> createState() => _MoveSheetState();
@@ -873,14 +887,30 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
   final _reason = TextEditingController();
   StaffRoom? _to;
   bool _busy = false;
+  bool _locked = false;
   String? _error;
+
+  bool get _current =>
+      mounted &&
+      widget.job.changed == null &&
+      ref.read(authProvider).user?.id == widget.account;
+
+  // An availability read for a stay that already started can cover past
+  // nights too. Only rule out conflicts when the dates still apply.
+  bool _taken(StaffRoom room) {
+    final from = widget.stay.when?.first;
+    return _here &&
+        from != null &&
+        !from.isBefore(ghanaToday()) &&
+        _costs?[room.id]?.bookable == false;
+  }
 
   bool get _here => widget.stay.status == 'CHECKED_IN';
 
   @override
   void initState() {
     super.initState();
-    final service = ref.read(hotelStaffServiceProvider);
+    final service = widget.job.service;
     final desk = service.workplaceId ?? ref.read(scheduleBusinessIdProvider);
     final when = widget.stay.when;
     if (desk == null || when == null) {
@@ -895,6 +925,7 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
           if (mounted) {
             setState(() {
               _costs = {for (final r in all) r.room.id: r};
+              if (_to != null && _taken(_to!)) _to = null;
               _costing = false;
             });
           }
@@ -949,23 +980,54 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
 
   Future<void> _move() async {
     final to = _to;
-    if (to == null) return;
+    final stay = widget.stay;
+    final source = stay.room;
+    if (_busy ||
+        _locked ||
+        _costing ||
+        to == null ||
+        source == null ||
+        _taken(to) ||
+        _reason.text.trim().isEmpty ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (!_current) {
+      setState(() {
+        _locked = true;
+        _error = 'Your workplace or access changed. Open the front desk again.';
+      });
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await ref
-          .read(hotelStaffServiceProvider)
-          .moveRoom(widget.stay.id, newRoomId: to.id, reason: _reason.text);
-      if (mounted) Navigator.of(context).pop(to.number);
+      await widget.job.service.moveRoom(
+        stay.id,
+        newRoomId: to.id,
+        reason: _reason.text,
+        expectedRoomId: source.id,
+        expectedStatus: stay.status,
+      );
+      if (!mounted) return;
+      closeStaffSheet<String?>(context, _current ? to.number : null);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = staffSaid(e, 'The move did not go through.');
-        });
-      }
+      if (!mounted) return;
+      final active = _current;
+      // The move may already have committed. Discard this choice, reload the
+      // allocation and require a new review before any other attempt.
+      if (active) widget.job.reload();
+      setState(() {
+        _busy = false;
+        _locked = true;
+        _error = !active
+            ? 'Your workplace or access changed. Open the front desk again.'
+            : e is ApiException && e.statusCode == 409
+            ? 'The booking or room changed. Close this sheet and check the front desk again.'
+            : 'Move not confirmed. Close this sheet and check the guest’s current room before trying again.';
+      });
     }
   }
 
@@ -973,8 +1035,23 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final s = widget.stay;
+    final service = ref.watch(hotelStaffServiceProvider);
+    final account = ref.watch(authProvider.select((a) => a.user?.id));
+    if (!identical(service, widget.job.service) || account != widget.account) {
+      return const Padding(
+        padding: EdgeInsets.all(24),
+        child: Text(
+          'Your workplace or access changed. Open the front desk again.',
+        ),
+      );
+    }
     final ready =
-        _to != null && _reason.text.trim().isNotEmpty && !_busy && !_costing;
+        _to != null &&
+        !_taken(_to!) &&
+        !_locked &&
+        _reason.text.trim().isNotEmpty &&
+        !_busy &&
+        !_costing;
     final price = _costs == null && !_costing && s.amountGhs == null
         ? null
         : _price;
@@ -1018,16 +1095,8 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
                   style: AzText.body.copyWith(color: scheme.error),
                 );
               }
-              // A room somebody else has for some of these dates is no choice.
-              // Once a night of the stay has passed, the answer is also about
-              // guests who left since, so the server decides then.
-              final from = widget.stay.when?.first;
-              final asked =
-                  _here && from != null && !from.isBefore(ghanaToday());
-              bool taken(StaffRoom r) =>
-                  asked && _costs?[r.id]?.bookable == false;
               final rooms = snap.data!
-                  .where((r) => r.id != s.room?.id && !taken(r))
+                  .where((r) => r.id != s.room?.id && !_taken(r))
                   .toList();
               if (rooms.isEmpty) {
                 return Text(
@@ -1050,7 +1119,9 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
                       ),
                       label: Text(r.number),
                       selected: _to?.id == r.id,
-                      onSelected: _busy ? null : (_) => setState(() => _to = r),
+                      onSelected: _busy || _locked
+                          ? null
+                          : (_) => setState(() => _to = r),
                     ),
                 ],
               );
@@ -1072,6 +1143,7 @@ class _MoveSheetState extends ConsumerState<_MoveSheet> {
           TextField(
             key: const Key('move-reason'),
             controller: _reason,
+            enabled: !_busy && !_locked,
             maxLength: 200,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
