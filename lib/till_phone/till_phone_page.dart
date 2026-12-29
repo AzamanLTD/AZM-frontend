@@ -16,6 +16,7 @@
 // With no line to the server the page says that this is what it last saw.
 // =============================================================================
 
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -448,6 +449,16 @@ class _TillPhonePageState extends ConsumerState<TillPhonePage>
                 height: 300 + MediaQuery.paddingOf(context).top,
                 child: _Upper(tone: tone),
               ),
+              // The gradient starts blending at 58% of its own height.
+              // Keep its midpoint registered to the status bar inset.
+              Positioned.fill(
+                child: ToneTide(
+                  upper: tone.upperFill,
+                  lower: tone.lowerFill,
+                  anchor: true,
+                  fromTop: (300 + MediaQuery.paddingOf(context).top) * .79,
+                ),
+              ),
               SafeArea(
                 bottom: false,
                 child: Center(
@@ -455,7 +466,7 @@ class _TillPhonePageState extends ConsumerState<TillPhonePage>
                     constraints: const BoxConstraints(maxWidth: 520),
                     child: Column(
                       children: [
-                        _head(tone, tier),
+                        TideArrival(child: _head(tone, tier)),
                         Expanded(
                           child: LayoutBuilder(
                             builder: (context, box) => SingleChildScrollView(

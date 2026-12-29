@@ -8,6 +8,7 @@ import 'package:azaman/business_chats/customer_chat_screen.dart';
 import 'package:azaman/business_chats/customer_chats_data.dart';
 import 'package:azaman/business_chats/customer_chats_screen.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -160,6 +161,16 @@ void main() {
       const CustomerChatsScreen(businessId: 'b1', customerId: 'c1'),
     );
     expect(find.byType(CustomerChatScreen), findsOneWidget);
+    final seam = find.byWidgetPredicate((w) => w is ToneTide && w.anchor);
+    expect(seam, findsOneWidget);
+    expect(
+      tester.getTopLeft(seam).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(byKey('chat-back')).dy),
+    );
+    expect(
+      tester.getBottomLeft(seam).dy,
+      lessThan(tester.getTopLeft(byKey('chat-text')).dy),
+    );
     await tapKey(tester, 'chat-back');
     expect(find.byType(CustomerChatScreen), findsNothing);
     expect(byKey('chat-c1'), findsOneWidget);

@@ -20,6 +20,7 @@ import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.
 import 'package:azaman/marketplace/menu/menu_document.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/screens/marketplace/table_booking_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/table_booking_service.dart';
@@ -292,6 +293,22 @@ void main() {
     ) async {
       final server = _Server();
       await _pumpScreen(tester, server);
+      final controls = find.byWidgetPredicate((w) => w is ToneTide && w.anchor);
+      final options = find.byWidgetPredicate(
+        (w) => w is ToneTide && w.fromTop == 0,
+      );
+      final seam = tester.getBottomLeft(controls);
+      expect(seam, tester.getTopLeft(options));
+      expect(
+        seam.dy,
+        greaterThan(
+          tester.getBottomLeft(find.byKey(const Key('party-size'))).dy,
+        ),
+      );
+      expect(
+        seam.dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('slot-18:00'))).dy),
+      );
       expect(find.text('2 people'), findsOneWidget);
       expect(
         server.requests,

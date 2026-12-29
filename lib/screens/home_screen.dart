@@ -733,8 +733,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(colors.isDark, theme.cardVariant);
     final lowerColors = homeLowerColors(theme);
-    Widget lower(Widget child) =>
-        HomePanelScope(colors: lowerColors, child: child);
+    Widget lower(Widget child) => HomePanelScope(
+      colors: lowerColors,
+      child: TideArrival(lower: true, child: child),
+    );
     final reduceMotion = _reduceMotion;
 
     // HOME FIT — the air between the blocks follows the screen height:
@@ -1398,7 +1400,7 @@ class _HomeUpperPanel extends StatelessWidget {
                 fadeBottom: fadeInside,
               ),
             ),
-            RepaintBoundary(child: body),
+            TideArrival(child: RepaintBoundary(child: body)),
           ],
         ),
       ),

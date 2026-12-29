@@ -57,6 +57,28 @@ Future<int> pixel(WidgetTester tester, int y) async {
 
 void main() {
   test(
+    'travel builds smoothly and reaches the new level before its small return',
+    () {
+      final start = TideFrame.flat(400);
+      double travel(int ms) {
+        final frame = start.towards(
+          200,
+          ms / ToneTideHost.duration.inMilliseconds,
+          1,
+        );
+        final sum = frame.front.reduce((a, b) => a + b);
+        return 400 - sum / frame.front.length;
+      }
+
+      expect(travel(16).abs(), lessThan(6));
+      expect(travel(100), inInclusiveRange(42, 98));
+      expect(travel(180), inInclusiveRange(122, 173));
+      expect(travel(350), inInclusiveRange(190, 214));
+      expect(travel(660), 200);
+    },
+  );
+
+  test(
     'two offset waves cross and settle, including a mid-motion reversal',
     () {
       final start = TideFrame.flat(425);

@@ -39,7 +39,7 @@ class ChatConversationLayout extends StatelessWidget {
                 fromTop: ChatToneBlend.height / 2,
               ),
             ),
-            Column(children: children),
+            TideArrival(lower: true, child: Column(children: children)),
           ],
         ),
       ),
@@ -178,7 +178,7 @@ class ChatConversationHeader extends StatelessWidget {
               anchor: true,
             ),
           ),
-          controls,
+          TideArrival(child: controls),
         ],
       ),
     );

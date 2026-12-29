@@ -6,6 +6,7 @@
 // when an answer arrives and when the app is opened again.
 // =============================================================================
 
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -185,34 +186,55 @@ class _SupportConversationScreenState
             ),
           ],
         ),
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        body: Stack(
+          fit: StackFit.expand,
           children: [
-            if (thread != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
-                child: Text(
-                  '${thread.conversation.reference}, '
-                  '${thread.conversation.topic}\n'
-                  '${thread.conversation.solved ? 'Solved. Write again to open it.' : thread.hours.line}',
-                  maxLines: 4,
-                  overflow: TextOverflow.ellipsis,
-                  style: AzText.bodyS.copyWith(color: tone.upper.textSecondary),
-                ),
-              ),
-            Expanded(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: tone.lowerFill,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
+            ToneTide.backdrop(upper: tone.upperFill, lower: tone.lowerFill),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (thread != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
+                    child: Text(
+                      '${thread.conversation.reference}, '
+                      '${thread.conversation.topic}\n'
+                      '${thread.conversation.solved ? 'Solved. Write again to open it.' : thread.hours.line}',
+                      maxLines: 4,
+                      overflow: TextOverflow.ellipsis,
+                      style: AzText.bodyS.copyWith(
+                        color: tone.upper.textSecondary,
+                      ),
+                    ),
+                  ),
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: tone.lowerFill,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(28),
+                      ),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ToneTide(
+                          upper: tone.upperFill,
+                          lower: tone.lowerFill,
+                          anchor: true,
+                          fromTop: 0,
+                        ),
+                        SafeArea(
+                          top: false,
+                          child: thread == null
+                              ? _opening(tone)
+                              : _open(thread, tone),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-                child: SafeArea(
-                  top: false,
-                  child: thread == null ? _opening(tone) : _open(thread, tone),
-                ),
-              ),
+              ],
             ),
           ],
         ),

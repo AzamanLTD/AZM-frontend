@@ -188,7 +188,7 @@ class AzMoneyStage extends ConsumerWidget {
                 style: TextStyle(color: ink),
                 child: IconTheme.merge(
                   data: IconThemeData(color: ink),
-                  child: child,
+                  child: TideArrival(lower: true, child: child),
                 ),
               ),
             ],
@@ -261,7 +261,7 @@ class AzStageLower extends StatelessWidget {
                 style: TextStyle(color: ink),
                 child: IconTheme.merge(
                   data: IconThemeData(color: ink),
-                  child: child,
+                  child: TideArrival(lower: true, child: child),
                 ),
               ),
             ),

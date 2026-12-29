@@ -12,6 +12,7 @@
 // route answers SHARED_BILLS_DISABLED and the screen is the old one.
 // =============================================================================
 
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -787,16 +788,27 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async => _refresh(),
-              child: TableBillView(
-                bill: table,
-                colors: lower,
-                onRemoveGuest: _removeGuest,
-                onOpenReceipt: (id) => _openReceipt(id, table.viewerId),
-                onLineTap: (line) => _changeLine(table, line),
-                onChangeSplit: () => _split(table),
-                kitchenByLine: {
-                  for (final item in tab.items) item.id: item.kitchenState,
-                },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ToneTide(
+                    upper: homePanelFill(dark),
+                    lower: homeLowerFill(dark, theme.cardVariant),
+                    fromTop: 0,
+                    anchor: true,
+                  ),
+                  TableBillView(
+                    bill: table,
+                    colors: lower,
+                    onRemoveGuest: _removeGuest,
+                    onOpenReceipt: (id) => _openReceipt(id, table.viewerId),
+                    onLineTap: (line) => _changeLine(table, line),
+                    onChangeSplit: () => _split(table),
+                    kitchenByLine: {
+                      for (final item in tab.items) item.id: item.kitchenState,
+                    },
+                  ),
+                ],
               ),
             ),
           ),

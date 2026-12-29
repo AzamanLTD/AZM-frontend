@@ -1070,72 +1070,77 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               ),
                               child: HomePanelScope(
                                 colors: panelColors,
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    // Each row keeps its own layer: while the
-                                    // panel folds they slide as finished
-                                    // pictures instead of drawing again.
-                                    RepaintBoundary(
-                                      child: _header(panelColors),
-                                    ),
-                                    // The open story row: the row directly under
-                                    // the collapsed stories (the title's place).
-                                    // It opens here and pushes the search field
-                                    // and everything under it down. A fixed slot,
-                                    // so the search field keeps its element (and
-                                    // focus). Stories stay above the selectors
-                                    // and feed while Mix is active: Mix is an
-                                    // in-place mode of THIS page.
-                                    typing
-                                        ? const SizedBox.shrink()
-                                        : _storyRail(),
-                                    // An entrance reached through a porthole
-                                    // opens with that vertical's own hero in
-                                    // place of the blank upper tone.
-                                    // Fixed slots, so the search field keeps
-                                    // its element (and focus) when the hero
-                                    // folds away during a search.
-                                    !typing && _showEntranceHero()
-                                        ? ValueListenableBuilder<double>(
-                                            valueListenable: _scrollOffset,
-                                            builder: (_, _, hero) => ClipRect(
-                                              child: Align(
-                                                alignment:
-                                                    Alignment.bottomCenter,
-                                                heightFactor: 1 - _fold,
-                                                child: Opacity(
-                                                  opacity: 1 - _fold,
-                                                  child: hero,
+                                child: TideArrival(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      // Each row keeps its own layer: while the
+                                      // panel folds they slide as finished
+                                      // pictures instead of drawing again.
+                                      RepaintBoundary(
+                                        child: _header(panelColors),
+                                      ),
+                                      // The open story row: the row directly under
+                                      // the collapsed stories (the title's place).
+                                      // It opens here and pushes the search field
+                                      // and everything under it down. A fixed slot,
+                                      // so the search field keeps its element (and
+                                      // focus). Stories stay above the selectors
+                                      // and feed while Mix is active: Mix is an
+                                      // in-place mode of THIS page.
+                                      typing
+                                          ? const SizedBox.shrink()
+                                          : _storyRail(),
+                                      // An entrance reached through a porthole
+                                      // opens with that vertical's own hero in
+                                      // place of the blank upper tone.
+                                      // Fixed slots, so the search field keeps
+                                      // its element (and focus) when the hero
+                                      // folds away during a search.
+                                      !typing && _showEntranceHero()
+                                          ? ValueListenableBuilder<double>(
+                                              valueListenable: _scrollOffset,
+                                              builder: (_, _, hero) => ClipRect(
+                                                child: Align(
+                                                  alignment:
+                                                      Alignment.bottomCenter,
+                                                  heightFactor: 1 - _fold,
+                                                  child: Opacity(
+                                                    opacity: 1 - _fold,
+                                                    child: hero,
+                                                  ),
                                                 ),
                                               ),
-                                            ),
-                                            child: RepaintBoundary(
-                                              child: _entranceHero(panelColors),
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                    if (vertical != null && !typing)
-                                      RepaintBoundary(
-                                        child: _categoryActions(
-                                          vertical,
-                                          panelColors,
+                                              child: RepaintBoundary(
+                                                child: _entranceHero(
+                                                  panelColors,
+                                                ),
+                                              ),
+                                            )
+                                          : const SizedBox.shrink(),
+                                      if (vertical != null && !typing)
+                                        RepaintBoundary(
+                                          child: _categoryActions(
+                                            vertical,
+                                            panelColors,
+                                          ),
                                         ),
-                                      ),
-                                    if (vertical == null)
-                                      RepaintBoundary(
-                                        child: _topSearch(panelColors),
-                                      ),
-                                    if (!typing &&
-                                        !widget.categoriesInNavigation &&
-                                        widget.initialCategory == null &&
-                                        !searchActive &&
-                                        !_mixActive &&
-                                        _viewMode == _ViewMode.list)
-                                      RepaintBoundary(
-                                        child: _portholes(panelColors),
-                                      ),
-                                  ],
+                                      if (vertical == null)
+                                        RepaintBoundary(
+                                          child: _topSearch(panelColors),
+                                        ),
+                                      if (!typing &&
+                                          !widget.categoriesInNavigation &&
+                                          widget.initialCategory == null &&
+                                          !searchActive &&
+                                          !_mixActive &&
+                                          _viewMode == _ViewMode.list)
+                                        RepaintBoundary(
+                                          child: _portholes(panelColors),
+                                        ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -1491,7 +1496,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             fromTop: vertical == null ? 5 : 0,
           ),
         ),
-        child,
+        TideArrival(lower: true, child: child),
       ],
     );
     if (vertical == null) return surface;

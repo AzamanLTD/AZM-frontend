@@ -60,6 +60,7 @@ import 'package:azaman/widgets/az_state_illustration.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/models/currency_model.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart';
@@ -534,128 +535,134 @@ class _OrdersBookingsHubScreenState
                       fadeBottom: 40,
                     ),
                   ),
-                  SafeArea(
-                    bottom: false,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 6, 12, 2),
-                          child: Row(
-                            children: [
-                              AzFrameIconButton(
-                                key: const ValueKey('hub-back'),
-                                icon: HugeIconsStroke.arrowLeft01,
-                                label: 'Back',
-                                onTap: () {
-                                  if (context.canPop()) {
-                                    context.pop();
-                                  } else {
-                                    context.go(AzRoutes.shell);
-                                  }
-                                },
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Semantics(
-                                  header: true,
-                                  child: Text(
-                                    widget.tablesOnly
-                                        ? 'Tables'
-                                        : widget.travelOnly
-                                        ? 'Bookings'
-                                        : 'Orders',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AzText.display.copyWith(
-                                      color: tone.upper.textPrimary,
-                                      fontSize: 26,
+                  upperTide(tone),
+                  TideArrival(
+                    child: SafeArea(
+                      bottom: false,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 6, 12, 2),
+                            child: Row(
+                              children: [
+                                AzFrameIconButton(
+                                  key: const ValueKey('hub-back'),
+                                  icon: HugeIconsStroke.arrowLeft01,
+                                  label: 'Back',
+                                  onTap: () {
+                                    if (context.canPop()) {
+                                      context.pop();
+                                    } else {
+                                      context.go(AzRoutes.shell);
+                                    }
+                                  },
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Semantics(
+                                    header: true,
+                                    child: Text(
+                                      widget.tablesOnly
+                                          ? 'Tables'
+                                          : widget.travelOnly
+                                          ? 'Bookings'
+                                          : 'Orders',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AzText.display.copyWith(
+                                        color: tone.upper.textPrimary,
+                                        fontSize: 26,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
-                          child: Text(
-                            widget.tablesOnly
-                                ? 'Your table reservations'
-                                : widget.travelOnly
-                                ? 'Rides, stays, tables and parcels'
-                                : 'Orders, trips, reservations and bills',
-                            style: TextStyle(
-                              color: tone.upper.textSecondary,
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
+                              ],
                             ),
                           ),
-                        ),
-                        if (tasks.isNotEmpty)
-                          NeedsYouStrip(
-                            tasks: tasks,
-                            tone: tone,
-                            onOpen: _open,
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+                            child: Text(
+                              widget.tablesOnly
+                                  ? 'Your table reservations'
+                                  : widget.travelOnly
+                                  ? 'Rides, stays, tables and parcels'
+                                  : 'Orders, trips, reservations and bills',
+                              style: TextStyle(
+                                color: tone.upper.textSecondary,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
                           ),
-                        if (!widget.tablesOnly)
-                          ActivityChips(
-                            labels: labels,
-                            selected: _tabs.index,
-                            tone: tone,
-                            onSelect: (i) {
-                              if (widget.travelOnly && i >= _tabs.length) {
-                                context.push(
-                                  AzRoutes.ordersBookingsTab(
-                                    i == 2 ? 'tables' : 'parcels',
-                                  ),
-                                );
-                                return;
-                              }
-                              _tabs.animateTo(i);
-                            },
-                          ),
-                        const SizedBox(height: 6),
-                      ],
+                          if (tasks.isNotEmpty)
+                            NeedsYouStrip(
+                              tasks: tasks,
+                              tone: tone,
+                              onOpen: _open,
+                            ),
+                          if (!widget.tablesOnly)
+                            ActivityChips(
+                              labels: labels,
+                              selected: _tabs.index,
+                              tone: tone,
+                              onSelect: (i) {
+                                if (widget.travelOnly && i >= _tabs.length) {
+                                  context.push(
+                                    AzRoutes.ordersBookingsTab(
+                                      i == 2 ? 'tables' : 'parcels',
+                                    ),
+                                  );
+                                  return;
+                                }
+                                _tabs.animateTo(i);
+                              },
+                            ),
+                          const SizedBox(height: 6),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
+            // This hub keeps a solid inset between the tabs and list.
             SizedBox(
               height: AzTwoToneFrame.blendHeight,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [tone.upperFill, tone.lowerFill],
-                  ),
-                ),
+              child: ToneTide(
+                upper: tone.upperFill,
+                lower: tone.lowerFill,
+                fromTop: 0,
+                anchor: true,
               ),
             ),
             Expanded(
-              child: widget.tablesOnly
-                  ? MyReservationsView(now: widget.now, tablesOnly: true)
-                  : TabBarView(
-                      controller: _tabs,
-                      children: [
-                        if (!widget.travelOnly)
-                          StoreOrdersView(
-                            secondFactorPrompt: widget.secondFactorPrompt,
+              child: lowerTide(
+                tone,
+                widget.tablesOnly
+                    ? MyReservationsView(now: widget.now, tablesOnly: true)
+                    : TabBarView(
+                        controller: _tabs,
+                        children: [
+                          if (!widget.travelOnly)
+                            StoreOrdersView(
+                              secondFactorPrompt: widget.secondFactorPrompt,
+                            ),
+                          MyTransitTripsView(
+                            includeParcels: !widget.travelOnly,
                           ),
-                        MyTransitTripsView(includeParcels: !widget.travelOnly),
-                        MyReservationsView(
-                          now: widget.now,
-                          staysOnly: widget.travelOnly,
-                        ),
-                        if (!widget.travelOnly && _lastTab)
-                          MyBillsView(
+                          MyReservationsView(
                             now: widget.now,
-                            receiptsOnly: _billsWaits,
+                            staysOnly: widget.travelOnly,
                           ),
-                      ],
-                    ),
+                          if (!widget.travelOnly && _lastTab)
+                            MyBillsView(
+                              now: widget.now,
+                              receiptsOnly: _billsWaits,
+                            ),
+                        ],
+                      ),
+              ),
             ),
           ],
         ),

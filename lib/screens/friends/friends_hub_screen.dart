@@ -378,7 +378,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                             ),
                             SafeArea(
                               bottom: false,
-                              child: _buildHeader(tone, provider),
+                              child: TideArrival(
+                                child: _buildHeader(tone, provider),
+                              ),
                             ),
                           ],
                         ),
@@ -409,7 +411,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                                   offstage: showPeople,
                                   child: TickerMode(
                                     enabled: !showPeople,
-                                    child: _buildInbox(tone, provider),
+                                    child: TideArrival(
+                                      lower: true,
+                                      child: _buildInbox(tone, provider),
+                                    ),
                                   ),
                                 ),
                                 if (showPeople)

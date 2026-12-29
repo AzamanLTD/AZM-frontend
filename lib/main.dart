@@ -700,7 +700,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
 
   /// How far (fraction of the width) the arriving page glides in from the
   /// side of the tab it came from.
-  static const double _arrivalTravel = 0.04;
+  static const double _arrivalTravel = 0.009;
   static const _settled = AlwaysStoppedAnimation<double>(1);
   Animation<double> _riseFromBand = _settled;
 
@@ -849,7 +849,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     if (tier == AzTier.full) {
       _riseFromBand = _transitionCtrl.drive(
         Tween<double>(
-          begin: .94,
+          begin: .993,
           end: 1,
         ).chain(CurveTween(curve: MotionTokens.decelerate)),
       );
@@ -1123,6 +1123,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     bool enabled,
   ) {
     final work = ref.watch(workEntriesProvider);
+    final surface = AzTwoTone.of(ref.watch(theme_pkg.themeProvider));
     return NavBandInsetExempt(
       child: AzRevealDrawer(
         controller: _drawer,
@@ -1203,6 +1204,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                     Stack(
                       fit: StackFit.expand,
                       children: [
+                        // The small directional cue must never uncover the
+                        // scaffold colour along the top or sides.
+                        ToneTide.backdrop(
+                          upper: surface.upperFill,
+                          lower: surface.lowerFill,
+                        ),
                         for (var index = 0; index < _pages.length; index++)
                           if (_pages[index] != null) _buildPage(index),
                       ],

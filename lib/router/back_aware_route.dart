@@ -27,6 +27,7 @@
 // then asks the person.
 // =============================================================================
 
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -47,6 +48,7 @@ Widget azBackAwareTransitions<T>({
   required Animation<double> secondaryAnimation,
   required Widget child,
   required AzRouteMotion motion,
+  bool shareSurface = true,
 }) {
   final fingerIsGoingBack = route.popGestureInProgress;
   final gesture = fingerIsGoingBack ? animation : kAlwaysCompleteAnimation;
@@ -74,11 +76,28 @@ Widget azBackAwareTransitions<T>({
     _ => child,
   };
 
-  return motion(
+  // A whole-screen shared-axis fill would briefly paint a flat colour
+  // across both waterlines. Keep both pages registered to the viewport.
+  // The destination reveals its own foreground. Never crossfade two
+  // pages of text. On pop retire the covering page as soon as the
+  // previous surface is ready. Interactive back still belongs to the OS.
+  final shared =
+      shareSurface &&
+      !fingerIsGoingBack &&
+      ToneTideHost.sharesRoute(context, route);
+  final rest = fingerIsGoingBack || shared;
+  final result = motion(
     context,
-    fingerIsGoingBack ? kAlwaysCompleteAnimation : animation,
-    fingerIsGoingBack ? kAlwaysDismissedAnimation : secondaryAnimation,
+    rest ? kAlwaysCompleteAnimation : animation,
+    rest ? kAlwaysDismissedAnimation : secondaryAnimation,
     page,
+  );
+  if (!shareSurface) return result;
+  return FadeTransition(
+    opacity: shared && animation.status == AnimationStatus.reverse
+        ? kAlwaysDismissedAnimation
+        : kAlwaysCompleteAnimation,
+    child: result,
   );
 }
 
@@ -113,6 +132,7 @@ Widget azBackAwarePageTransitions({
 /// tap, and the edge belongs to their own sideways swipe.
 class AzPageRoute<T> extends PageRouteBuilder<T> {
   AzPageRoute({
+    this.shareSurface = false,
     super.settings,
     required super.pageBuilder,
     super.transitionsBuilder,
@@ -120,6 +140,8 @@ class AzPageRoute<T> extends PageRouteBuilder<T> {
     super.reverseTransitionDuration,
     super.fullscreenDialog,
   });
+
+  final bool shareSurface;
 
   @override
   Widget buildTransitions(
@@ -134,6 +156,7 @@ class AzPageRoute<T> extends PageRouteBuilder<T> {
     secondaryAnimation: secondaryAnimation,
     child: child,
     motion: super.buildTransitions,
+    shareSurface: shareSurface,
   );
 }
 

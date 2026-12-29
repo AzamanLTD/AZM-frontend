@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -371,6 +372,17 @@ void main() {
   ) async {
     final server = _Server(floorFixture());
     await _pump(tester, server);
+    double joinHeight() {
+      final controls = find.byWidgetPredicate((w) => w is ToneTide && w.anchor);
+      final rows = find.byWidgetPredicate(
+        (w) => w is ToneTide && w.fromTop == 0,
+      );
+      final edge = tester.getBottomLeft(controls);
+      expect(edge, tester.getTopLeft(rows));
+      return edge.dy;
+    }
+
+    final resting = joinHeight();
     SocketService.instance.dispatchTestEvent('waiter_pass_ready', {
       'tabId': 'mine-ready',
       'tableLabel': 'T4',
@@ -378,6 +390,7 @@ void main() {
     });
     await _settle(tester);
     expect(find.text('T4: Jollof x2 ready'), findsOneWidget);
+    expect(joinHeight(), greaterThan(resting));
     // The event also re-reads the floor.
     expect(
       server.requests.where((r) => r == 'GET /dine-in/floor').length,
@@ -387,6 +400,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('floor-buzz')));
     await _settle(tester);
     expect(find.byKey(const Key('waiter-table')), findsOneWidget);
+    expect(
+      joinHeight(),
+      lessThanOrEqualTo(
+        tester.getTopLeft(find.byKey(const ValueKey('serve-all'))).dy,
+      ),
+    );
     expect(find.byKey(const ValueKey('serve-all')), findsOneWidget);
   });
 

@@ -17,9 +17,13 @@ class TideFrame {
   TideFrame towards(double level, double t, int direction) {
     if (t <= 0) return this;
     if (t >= 1) return TideFrame.flat(level);
-    final q = 1 - t;
-    final carry = q * q * q * (1 - 2.8 * t);
-    final strength = math.sin(math.pi * t) * (1.27 - .87 * t);
+    // Start with zero vertical velocity. Take just over half the beat to
+    // reach the new height, then give back a little of the displacement.
+    // A longer clock alone would still throw most of the travel into frame one.
+    final q = 1 - (t / .53).clamp(0.0, 1.0);
+    final rebound = math.sin(math.pi * ((t - .39) / .46).clamp(0.0, 1.0));
+    final carry = q * q * q * (4 - 3 * q) - .034 * rebound * rebound;
+    final strength = math.sin(math.pi * t) * (1.22 - .74 * t);
     List<double> trace(List<double> from, bool near) {
       final phaseShift = direction * (near ? 0.58 : 0.73) * t;
       final echo = 6 * math.sin(math.pi * t * 3.2 + (near ? 0.9 : 0));
@@ -39,13 +43,25 @@ class TideFrame {
   }
 }
 
-/// Lives above the navigator. A single clock drives the incoming page's
+/// Lives above the navigator. A single clock drives the two pages'
 /// background paints. At rest the page uses its original decoration.
 class ToneTideHost extends StatefulWidget {
   const ToneTideHost({super.key, required this.child, required this.enabled});
   final Widget child;
   final bool enabled;
-  static const duration = Duration(milliseconds: 540);
+  static const duration = Duration(milliseconds: 660);
+
+  /// Regular pushes share a stationary backdrop as soon as the destination
+  /// has registered its boundary. Full-screen custom gestures opt out.
+  static bool sharesRoute(BuildContext context, Route<dynamic> route) {
+    final host = context.getInheritedWidgetOfExactType<_TideScope>()?.host;
+    return host != null &&
+        host.participates(route) &&
+        host.source != host.target &&
+        host.anchors.any(
+          (a) => a.route == host.target && a.visible && a.mounted,
+        );
+  }
 
   static void switchTab(BuildContext context, int direction) {
     final host = context.getInheritedWidgetOfExactType<_TideScope>()?.host;
@@ -73,27 +89,79 @@ class _Host extends State<ToneTideHost> with SingleTickerProviderStateMixin {
         value: 1,
       )..addStatusListener((status) {
         if (status == AnimationStatus.completed) {
-          origin = null;
-          target = null;
+          clearTrip();
         }
       });
   final anchors = <_Layer>{};
-  Route<dynamic>? target;
+  Route<dynamic>? source, target;
+  Color? startUpper, startLower;
+  void clearTrip() {
+    _sample = null;
+    origin = null;
+    source = target = null;
+    startUpper = startLower = null;
+  }
+
+  // Ask at paint time so a newly pushed destination has had its first
+  // layout. Both pages use the same measured edge during a route overlap.
+  _Layer? get destination {
+    for (final a in anchors) {
+      if (a.route == target && a.visible && a.mounted && a.box != null) {
+        return a;
+      }
+    }
+    return null;
+  }
+
+  bool participates(Route<dynamic>? route) =>
+      enabled && origin != null && (route == target || route == source);
+
+  double get tint =>
+      Curves.easeInOut.transform((clock.value / .56).clamp(0.0, 1.0));
+
+  // Each strip paints just its own rectangle. Compute the geometry once
+  // for all visible strips, including during a route crossfade.
+  TideFrame? _sample;
+  double? _progress, _height;
+  TideFrame frame(double height) {
+    if (_sample == null || _progress != clock.value || _height != height) {
+      _progress = clock.value;
+      _height = height;
+      _sample = origin!.towards(height, clock.value, direction);
+    }
+    return _sample!;
+  }
+
   TideFrame? origin;
   int direction = 1;
   Size? viewport;
+  Rect? surfaceBounds;
   bool enabled = false;
 
   void start(Route<dynamic>? from, Route<dynamic>? to, int sign) {
     if (!enabled || from == null || to == null) return;
+    // On desktop a phone-width navigator can be narrower than its window.
+    // Use the actual host rectangle for visibility and horizontal sampling.
+    final hostBox = context.findRenderObject();
+    surfaceBounds = hostBox is RenderBox && hostBox.attached && hostBox.hasSize
+        ? hostBox.localToGlobal(Offset.zero) & hostBox.size
+        : Offset.zero & (viewport ?? Size.zero);
+    final bounds = surfaceBounds!;
     TideFrame? saved;
     for (final layer in anchors) {
       if (layer.route != from || !layer.visible || !layer.mounted) continue;
       final box = layer.box;
-      if (box == null || box.size.width < (viewport?.width ?? 0) * .7) continue;
+      if (box == null || box.size.width < bounds.width * .7) continue;
       final h = layer.level(box);
-      if (!h.isFinite || h <= 0 || h >= (viewport?.height ?? 0)) continue;
-      saved = origin != null && target == from && clock.isAnimating
+      if (!h.isFinite || h <= bounds.top || h >= bounds.bottom) continue;
+      final continuing = origin != null && target == from && clock.isAnimating;
+      startUpper = continuing
+          ? Color.lerp(startUpper, layer.widget.upper, tint)
+          : layer.widget.upper;
+      startLower = continuing
+          ? Color.lerp(startLower, layer.widget.lower, tint)
+          : layer.widget.lower;
+      saved = continuing
           ? origin!.towards(h, clock.value, direction)
           : TideFrame.flat(h);
       break;
@@ -102,15 +170,16 @@ class _Host extends State<ToneTideHost> with SingleTickerProviderStateMixin {
       finish();
       return;
     }
+    source = from;
     target = to;
+    _sample = null;
     origin = saved;
     direction = sign;
     clock.forward(from: 0);
   }
 
   void finish() {
-    origin = null;
-    target = null;
+    clearTrip();
     if (clock.value != 1) clock.value = 1;
   }
 
@@ -141,6 +210,13 @@ class ToneTideObserver extends NavigatorObserver {
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
     if (route is PageRoute && previousRoute is PageRoute) {
       _host?.start(previousRoute, route, 1);
+    }
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    if (oldRoute is PageRoute && newRoute is PageRoute) {
+      _host?.start(oldRoute, newRoute, 1);
     }
   }
 
@@ -192,19 +268,7 @@ class _Layer extends State<ToneTide> {
   }
 
   double level(RenderBox b) {
-    if (widget.fromTop == null && widget.fromBottom == null) {
-      final owner = host;
-      if (owner != null) {
-        for (final anchor in owner.anchors) {
-          if (anchor.route != route || !anchor.visible || !anchor.mounted) {
-            continue;
-          }
-          final measured = anchor.box;
-          if (measured != null) return anchor.level(measured);
-        }
-      }
-      return double.nan;
-    }
+    assert(widget.anchor);
     return b
         .localToGlobal(
           Offset(0, widget.fromTop ?? b.size.height - widget.fromBottom!),
@@ -271,8 +335,7 @@ class _WavePaint extends CustomPainter {
   final Color upper, lower;
   @override
   void paint(Canvas canvas, Size size) {
-    if (!host.enabled ||
-        host.target != layer.route ||
+    if (!host.participates(layer.route) ||
         host.clock.value >= 1 ||
         !layer.mounted ||
         !layer.visible) {
@@ -281,30 +344,62 @@ class _WavePaint extends CustomPainter {
     final box = layer.box;
     final origin = host.origin;
     if (origin == null || box == null || size.isEmpty) return;
-    final top = box.localToGlobal(Offset.zero).dy;
-    final span = box.localToGlobal(Offset(0, size.height)).dy - top;
-    final h = layer.level(box);
+    final start = box.localToGlobal(Offset.zero);
+    final end = box.localToGlobal(size.bottomRight(Offset.zero));
+    final top = start.dy;
+    final span = end.dy - top;
+    final width = end.dx - start.dx;
+    if (!width.isFinite || width <= 0 || !start.dx.isFinite) return;
+    final anchor = host.destination;
+    if (anchor == null) return;
+    final h = anchor.level(anchor.box!);
+    final skyColor = Color.lerp(
+      host.startUpper,
+      anchor.widget.upper,
+      host.tint,
+    )!;
+    final waterColor = Color.lerp(
+      host.startLower,
+      anchor.widget.lower,
+      host.tint,
+    )!;
     if (!h.isFinite || !top.isFinite || !span.isFinite || span <= 0) return;
     final t = host.clock.value;
-    final frame = origin.towards(h, t, host.direction);
-    final fade =
-        1 - Curves.easeInOut.transform(((t - .60) / .40).clamp(0.0, 1.0));
-    final rect = Offset.zero & size;
+    final frame = host.frame(h);
+    final fade = host.target != layer.route
+        ? 1.0
+        : 1 - Curves.easeInOut.transform(((t - .68) / .32).clamp(0.0, 1.0));
+    // Adjacent slivers may meet halfway through a physical pixel.
+    // Overlap by one logical pixel, including the hard clip at the join.
+    final rect = (Offset.zero & size).inflate(1);
     final pen = Paint();
     canvas.save();
     canvas.clipRect(rect);
     // Paint three contiguous bands directly. Crossings hide the pale
     // edge behind the deeper colour. No full-screen offscreen buffer.
     final scale = size.height / span;
-    final dx = size.width / TideFrame.segments;
-    final sky = Path()..moveTo(0, 0);
+    // A page can still be sliding or scaling. Sample the wave in screen
+    // space along both axes so its crests stay registered behind the text.
+    final bounds = host.surfaceBounds!;
+    final step = bounds.width / TideFrame.segments;
+    final sx = size.width / width;
+    double xAt(int i) => (bounds.left + i * step - start.dx) * sx;
+    final left = math.min(0.0, xAt(0));
+    final right = math.max(size.width, xAt(TideFrame.segments));
+    final sky = Path()..moveTo(left, rect.top);
     final crest = Path();
-    final water = Path()..moveTo(0, size.height);
+    final water = Path()..moveTo(left, rect.bottom);
     for (var i = 0; i <= TideFrame.segments; i++) {
       final front = (frame.front[i] - top) * scale;
       final back = math.min(front, (frame.back[i] - top) * scale);
-      final x = i * dx;
-      sky.lineTo(x, back + .5);
+      final x = i == 0
+          ? left
+          : i == TideFrame.segments
+          ? right
+          : xAt(i);
+      // Underpaint the antialiased edge so the outgoing background
+      // cannot change the colour of a pixel on the incoming crest.
+      sky.lineTo(x, back + 2);
       if (i == 0) {
         crest.moveTo(x, back);
       } else {
@@ -313,16 +408,28 @@ class _WavePaint extends CustomPainter {
       water.lineTo(x, front);
     }
     for (var i = TideFrame.segments; i >= 0; i--) {
-      crest.lineTo(i * dx, (frame.front[i] - top) * scale + .5);
+      final x = i == 0
+          ? left
+          : i == TideFrame.segments
+          ? right
+          : xAt(i);
+      crest.lineTo(x, (frame.front[i] - top) * scale + 2);
     }
-    sky.lineTo(size.width, 0);
-    water.lineTo(size.width, size.height);
-    canvas.drawPath(sky..close(), pen..color = upper.withValues(alpha: fade));
+    sky.lineTo(right, rect.top);
+    water.lineTo(right, rect.bottom);
+    canvas.drawPath(
+      sky..close(),
+      pen..color = skyColor.withValues(alpha: fade),
+    );
     canvas.drawPath(
       crest..close(),
-      pen..color = Color.lerp(upper, lower, .5)!.withValues(alpha: fade),
+      pen
+        ..color = Color.lerp(skyColor, waterColor, .5)!.withValues(alpha: fade),
     );
-    canvas.drawPath(water..close(), pen..color = lower.withValues(alpha: fade));
+    canvas.drawPath(
+      water..close(),
+      pen..color = waterColor.withValues(alpha: fade),
+    );
     canvas.restore();
   }
 
@@ -348,12 +455,52 @@ class TideRestingEdge extends StatelessWidget {
       animation: host.clock,
       child: child,
       builder: (_, edge) {
-        final amount = host.target == route
+        final amount = host.participates(route)
             ? Curves.easeInOut.transform(
-                ((host.clock.value - .60) / .40).clamp(0.0, 1.0),
+                ((host.clock.value - .68) / .32).clamp(0.0, 1.0),
               )
             : 1.0;
         return Opacity(opacity: amount, child: edge);
+      },
+    );
+  }
+}
+
+/// Only foreground content moves. Ground, upper fill and the two crests
+/// stay in screen coordinates. Let labels arrive a beat before the list
+/// without crossfading through the previous page. Keep the same element tree
+/// when interrupting motion, hiding a tab or changing accessibility settings.
+class TideArrival extends StatelessWidget {
+  const TideArrival({super.key, required this.child, this.lower = false});
+  final Widget child;
+  final bool lower;
+
+  @override
+  Widget build(BuildContext context) {
+    final host = context.dependOnInheritedWidgetOfExactType<_TideScope>()?.host;
+    if (host == null) return child;
+    final active = TickerMode.valuesOf(context).enabled;
+    final route = ModalRoute.of(context);
+    return AnimatedBuilder(
+      animation: active ? host.clock : const AlwaysStoppedAnimation(1.0),
+      child: child,
+      builder: (_, content) {
+        final arriving =
+            active && host.target == route && host.participates(route);
+        final t = arriving ? host.clock.value : 1.0;
+        final progress = lower
+            ? const Interval(.035, .72, curve: Curves.easeOutCubic).transform(t)
+            : const Interval(0, .59, curve: Curves.easeOutCubic).transform(t);
+        final remaining = 1 - progress;
+        final tab = host.source == host.target;
+        final distance = tab ? 1.0 : .7;
+        final shift = lower
+            ? Offset(0, 14 * remaining * distance)
+            : Offset(host.direction * 9 * remaining * distance, 0);
+        return Transform.translate(
+          offset: shift,
+          child: Opacity(opacity: 1 - .82 * remaining, child: content),
+        );
       },
     );
   }

@@ -29,6 +29,8 @@ import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/work/eat/floor_handovers.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/marketplace/dining_tide.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
@@ -137,7 +139,7 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = ref.watch(themeProvider);
-    final dark = theme.colors.isDark;
+    final tone = AzTwoTone.of(theme);
     final panel = homePanelColors(theme);
     final lower = homeLowerColors(theme);
     final floor = ref.watch(floorControllerProvider);
@@ -145,9 +147,9 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
 
     return Scaffold(
       key: const Key('waiter-floor'),
-      backgroundColor: homeLowerFill(dark, theme.cardVariant),
+      backgroundColor: tone.lowerFill,
       appBar: AppBar(
-        backgroundColor: homePanelFill(dark),
+        backgroundColor: tone.upperFill,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -188,25 +190,30 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
         ),
         data: (snap) => Column(
           children: [
-            _Summary(
-              snap: snap,
-              colors: panel,
-              fill: homePanelFill(dark),
-              buzz: _buzz,
-              onBuzz: _buzz?.tabId == null
-                  ? null
-                  : () {
-                      final t = snap.byTab(_buzz!.tabId!);
-                      setState(() => _buzz = null);
-                      if (t != null) _open(t);
-                    },
-              onSeat: () => _seat(snap),
+            diningHeader(
+              tone,
+              _Summary(
+                snap: snap,
+                colors: panel,
+                buzz: _buzz,
+                onBuzz: _buzz?.tabId == null
+                    ? null
+                    : () {
+                        final t = snap.byTab(_buzz!.tabId!);
+                        setState(() => _buzz = null);
+                        if (t != null) _open(t);
+                      },
+                onSeat: () => _seat(snap),
+              ),
             ),
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: () =>
-                    ref.read(floorControllerProvider.notifier).refresh(),
-                child: _tables(snap, lower, now),
+              child: diningBody(
+                tone,
+                RefreshIndicator(
+                  onRefresh: () =>
+                      ref.read(floorControllerProvider.notifier).refresh(),
+                  child: _tables(snap, lower, now),
+                ),
               ),
             ),
           ],
@@ -300,7 +307,6 @@ class _Summary extends StatelessWidget {
   const _Summary({
     required this.snap,
     required this.colors,
-    required this.fill,
     required this.onSeat,
     this.buzz,
     this.onBuzz,
@@ -308,7 +314,6 @@ class _Summary extends StatelessWidget {
 
   final FloorSnapshot snap;
   final AzamanColors colors;
-  final Color fill;
   final VoidCallback onSeat;
   final FloorBuzz? buzz;
   final VoidCallback? onBuzz;
@@ -370,10 +375,6 @@ class _Summary extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
-      ),
       child: Column(
         children: [
           if (buzz != null)

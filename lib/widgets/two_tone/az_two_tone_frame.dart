@@ -218,7 +218,7 @@ class AzTwoToneScope extends InheritedWidget {
 
 // The blend occupies its own box between the two fills. All three paints
 // share its midpoint, even when the upper and lower slivers scroll together.
-Widget _upperTide(AzTwoTone tone, {bool anchor = false}) => Positioned.fill(
+Widget upperTide(AzTwoTone tone, {bool anchor = false}) => Positioned.fill(
   child: ToneTide(
     upper: tone.upperFill,
     lower: tone.lowerFill,
@@ -227,7 +227,27 @@ Widget _upperTide(AzTwoTone tone, {bool anchor = false}) => Positioned.fill(
   ),
 );
 
-Widget _toneBlend(AzTwoTone tone, {bool anchor = false}) => SizedBox(
+/// A clipped join for layouts whose gradient ends precisely at the list.
+Widget boundedToneBlend(AzTwoTone tone) => SizedBox(
+  height: AzTwoToneFrame.blendHeight,
+  child: DecoratedBox(
+    decoration: BoxDecoration(
+      gradient: LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [tone.upperFill, tone.lowerFill],
+      ),
+    ),
+    child: ToneTide(
+      upper: tone.upperFill,
+      lower: tone.lowerFill,
+      fromTop: AzTwoToneFrame.blendHeight / 2,
+      anchor: true,
+    ),
+  ),
+);
+
+Widget toneBlend(AzTwoTone tone, {bool anchor = false}) => SizedBox(
   key: const ValueKey('two_tone_blend'),
   height: AzTwoToneFrame.blendHeight,
   child: CustomPaint(
@@ -248,7 +268,7 @@ Widget _toneBlend(AzTwoTone tone, {bool anchor = false}) => SizedBox(
   ),
 );
 
-Widget _lowerTide(AzTwoTone tone, Widget child) => Stack(
+Widget lowerTide(AzTwoTone tone, Widget child) => Stack(
   fit: StackFit.passthrough,
   clipBehavior: Clip.none,
   children: [
@@ -259,7 +279,7 @@ Widget _lowerTide(AzTwoTone tone, Widget child) => Stack(
         fromTop: -AzTwoToneFrame.blendHeight / 2,
       ),
     ),
-    child,
+    TideArrival(lower: true, child: child),
   ],
 );
 
@@ -372,7 +392,7 @@ class AzTwoToneFrame extends ConsumerWidget {
                 fit: doodles == null ? StackFit.passthrough : StackFit.loose,
                 clipBehavior: Clip.none,
                 children: [
-                  _upperTide(tone),
+                  upperTide(tone),
                   if (doodles != null)
                     Positioned.fill(
                       child: _HeaderHeight.listen(
@@ -390,14 +410,14 @@ class AzTwoToneFrame extends ConsumerWidget {
             ),
           ),
         // The controls above may be empty. The blend always has an extent.
-        SliverToBoxAdapter(child: _toneBlend(tone, anchor: true)),
+        SliverToBoxAdapter(child: toneBlend(tone, anchor: true)),
         DecoratedSliver(
           key: const ValueKey('two_tone_lower'),
           decoration: BoxDecoration(color: tone.lowerFill),
           sliver: SliverMainAxisGroup(
             slivers: [
               SliverToBoxAdapter(
-                child: _lowerTide(
+                child: lowerTide(
                   tone,
                   _onLower(
                     tone,
@@ -502,7 +522,7 @@ class AzTwoToneFrame extends ConsumerWidget {
                           fit: StackFit.passthrough,
                           clipBehavior: Clip.none,
                           children: [
-                            _upperTide(tone),
+                            upperTide(tone),
                             _onUpper(
                               tone,
                               Builder(builder: (c) => upper(c, tone)),
@@ -549,8 +569,10 @@ class AzTwoToneFrame extends ConsumerWidget {
     );
   }
 
-  static Widget _onUpper(AzTwoTone tone, Widget child) =>
-      HomePanelScope(colors: tone.upper, child: child);
+  static Widget _onUpper(AzTwoTone tone, Widget child) => HomePanelScope(
+    colors: tone.upper,
+    child: TideArrival(child: child),
+  );
 
   static Widget _onLower(AzTwoTone tone, Widget child) =>
       HomePanelScope(colors: tone.lower, child: child);
@@ -651,7 +673,7 @@ class AzTwoTonePage extends ConsumerWidget {
                 color: tone.upperFill,
                 child: Stack(
                   children: [
-                    _upperTide(tone, anchor: true),
+                    upperTide(tone, anchor: true),
                     if (doodles != null)
                       Positioned.fill(
                         child: AzDoodleWallpaper(
@@ -675,7 +697,7 @@ class AzTwoTonePage extends ConsumerWidget {
                                 showBack: canBack,
                                 onBack: onBack,
                               ),
-                              if (upper != null) upper!,
+                              if (upper != null) TideArrival(child: upper!),
                             ],
                           ),
                         ),
@@ -684,13 +706,13 @@ class AzTwoTonePage extends ConsumerWidget {
                   ],
                 ),
               ),
-              _toneBlend(tone),
+              toneBlend(tone),
               Expanded(
                 key: const ValueKey('two_tone_lower'),
                 child: MediaQuery.removePadding(
                   context: context,
                   removeTop: true,
-                  child: _lowerTide(
+                  child: lowerTide(
                     tone,
                     PrintField(
                       child: Theme(
