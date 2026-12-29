@@ -11,6 +11,28 @@ import 'package:azaman/providers/auth_provider.dart';
 
 enum ChatDownloadPhase { idle, downloading, ready, failed }
 
+/// Picker copies and cached downloads can disappear or be truncated while the
+/// phone reclaims space. A stale local copy must not override a server copy.
+Future<bool> usableChatDocument(
+  String path, {
+  required int? expectedBytes,
+  int maxBytes = 25 * 1024 * 1024,
+}) async {
+  if (path.isEmpty) return false;
+  try {
+    if (await FileSystemEntity.type(path, followLinks: false) !=
+        FileSystemEntityType.file) {
+      return false;
+    }
+    final size = await File(path).length();
+    return size > 0 &&
+        size <= maxBytes &&
+        (expectedBytes == null || expectedBytes <= 0 || expectedBytes == size);
+  } on FileSystemException {
+    return false;
+  }
+}
+
 @immutable
 class ChatDownloadState {
   const ChatDownloadState(
@@ -223,15 +245,33 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
   }
 
   Future<String?> _download(Completer<void> stop) async {
+    try {
+      return await _attempt(stop, canRetry: true);
+    } on _Interrupted {
+      // Start from an empty file after the failed stream has closed. Never
+      // join bytes from separate responses without a trusted content validator.
+      if (_owner._closed || stop.isCompleted) return null;
+      return _attempt(stop, canRetry: false);
+    }
+  }
+
+  Future<String?> _attempt(
+    Completer<void> stop, {
+    required bool canRetry,
+  }) async {
     if (_owner._closed || stop.isCompleted) return null;
     bool cancelled() => _owner._closed || stop.isCompleted;
     File? partial;
+    var received = 0;
     http.Client? client;
     try {
       final cached = value.path;
       if (cached != null) {
-        final file = File(cached);
-        if (await file.exists() && await file.length() == value.received) {
+        if (await usableChatDocument(
+          cached,
+          expectedBytes: value.received,
+          maxBytes: _owner.maxBytes,
+        )) {
           return cancelled() ? null : cached;
         }
       }
@@ -288,7 +328,6 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       final unique = await folder.createTemp('file-');
       partial = File('${unique.path}/document.part');
       final writer = await partial.open(mode: FileMode.write);
-      var received = 0;
       try {
         if (cancelled()) return null;
         value = ChatDownloadState(ChatDownloadPhase.downloading, total: total);
@@ -327,7 +366,7 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       }
       if (cancelled()) return null;
       if (received == 0 || (total != null && total != received)) {
-        throw const _Problem('Incomplete download. Try again.');
+        throw const _Incomplete();
       }
       final ready = await partial.rename('${unique.path}/document$extension');
       if (cancelled()) return null;
@@ -341,6 +380,18 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       partial = null;
       return ready.path;
     } catch (e) {
+      // Recover a short interrupted body once. Do not spend another large
+      // download, retry a refusal or touch the network again after sign-out.
+      if (!cancelled() &&
+          canRetry &&
+          received > 0 &&
+          received <= 1024 * 1024 &&
+          (e is _Incomplete ||
+              e is TimeoutException ||
+              e is SocketException ||
+              e is http.ClientException)) {
+        throw const _Interrupted();
+      }
       if (!cancelled()) {
         value = ChatDownloadState(
           ChatDownloadPhase.failed,
@@ -371,6 +422,14 @@ class _Cancelled implements Exception {
 class _Problem implements Exception {
   const _Problem(this.message);
   final String message;
+}
+
+class _Interrupted implements Exception {
+  const _Interrupted();
+}
+
+class _Incomplete extends _Problem {
+  const _Incomplete() : super('Incomplete download. Try again.');
 }
 
 class _TooLarge extends _Problem {

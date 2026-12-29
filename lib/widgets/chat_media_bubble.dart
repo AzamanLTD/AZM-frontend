@@ -1088,7 +1088,8 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
         widget.payload.file == item.file;
     try {
       String? path = item.file;
-      if (path == null || !await File(path).exists()) {
+      if (path == null ||
+          !await usableChatDocument(path, expectedBytes: item.size)) {
         if (!current()) return;
         if (transfer == null) {
           _notice('This file is no longer on this device.');

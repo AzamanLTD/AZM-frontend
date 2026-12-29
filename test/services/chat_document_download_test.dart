@@ -149,6 +149,108 @@ void main() {
     },
   );
 
+  test(
+    'local copies must be regular, non-empty files of the right size',
+    () async {
+      final file = File('${root.path}/report.pdf');
+      expect(await usableChatDocument(root.path, expectedBytes: null), isFalse);
+      expect(await usableChatDocument(file.path, expectedBytes: 3), isFalse);
+      await file.create();
+      expect(await usableChatDocument(file.path, expectedBytes: null), isFalse);
+      await file.writeAsBytes([1, 2]);
+      expect(await usableChatDocument(file.path, expectedBytes: 3), isFalse);
+      expect(await usableChatDocument(file.path, expectedBytes: 2), isTrue);
+      expect(
+        await usableChatDocument(file.path, expectedBytes: null, maxBytes: 1),
+        isFalse,
+      );
+    },
+  );
+
+  test(
+    'a short interrupted read restarts once without joining partial bytes',
+    () async {
+      Stream<List<int>> broken() async* {
+        yield [9, 9];
+        throw const SocketException('connection interrupted');
+      }
+
+      respond = () async {
+        if (requests == 1) {
+          return http.StreamedResponse(broken(), 200, contentLength: 3);
+        }
+        expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+        return small();
+      };
+      final item = document();
+      final phases = <ChatDownloadPhase>[];
+      item.addListener(() => phases.add(item.value.phase));
+      final task = item.download();
+      expect(item.download(), same(task));
+      final path = (await task)!;
+      expect(requests, 2);
+      expect(phases, isNot(contains(ChatDownloadPhase.failed)));
+      expect(await File(path).readAsBytes(), [1, 2, 3]);
+      expect(root.listSync(recursive: true).whereType<File>(), hasLength(1));
+    },
+  );
+
+  test('a repeated short body stops and leaves a manual retry', () async {
+    respond = () async =>
+        http.StreamedResponse(Stream.value([1]), 200, contentLength: 3);
+    final item = document();
+    expect(await item.download(), isNull);
+    expect(requests, 2);
+    expect(item.value.phase, ChatDownloadPhase.failed);
+    expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+    respond = small;
+    expect(await item.download(), isNotNull);
+    expect(requests, 3);
+  });
+
+  test('a large interrupted body waits for a manual retry', () async {
+    await downloads.close();
+    const limit = 1024 * 1024;
+    downloads = ChatDocumentDownloads(
+      userId: '7',
+      temporaryDirectory: () async => root,
+      client: () => _DownloadClient(() async {
+        requests++;
+        return http.StreamedResponse(
+          Stream.value(List<int>.filled(limit + 1, 0)),
+          200,
+          contentLength: limit + 2,
+        );
+      }),
+    );
+    final item = document();
+    expect(await item.download(), isNull);
+    expect(requests, 1);
+    expect(item.value.phase, ChatDownloadPhase.failed);
+    expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+  });
+
+  test('a cancelled retry never publishes or keeps a file', () async {
+    final second = Completer<void>();
+    final delayed = Completer<http.StreamedResponse>();
+    respond = () async {
+      if (requests == 1) {
+        return http.StreamedResponse(Stream.value([1]), 200, contentLength: 3);
+      }
+      second.complete();
+      return delayed.future;
+    };
+    final item = document();
+    final task = item.download();
+    await second.future;
+    item.cancel();
+    expect(await task, isNull);
+    delayed.complete(await small());
+    expect(requests, 2);
+    expect(item.value.phase, ChatDownloadPhase.idle);
+    expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+  });
+
   test('a cancelled read removes partial bytes and allows retry', () async {
     final bytes = StreamController<List<int>>();
     respond = () async => http.StreamedResponse(bytes.stream, 200);

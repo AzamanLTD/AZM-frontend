@@ -25,6 +25,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/floor_service.dart';
+import 'package:azaman/work/eat/floor_handovers.dart';
 import 'package:azaman/work/eat/floor_sheets.dart';
 import 'package:azaman/work/eat/service_place.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -173,6 +174,7 @@ class _WorkFloorTabState extends ConsumerState<WorkFloorTab> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            const FloorHandovers(),
             if (next != null)
               Material(
                 color: colors.surface,

@@ -26,6 +26,7 @@ import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/screens/worker/floor/floor_widgets.dart';
 import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/floor_service.dart';
+import 'package:azaman/work/eat/floor_handovers.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/az_message.dart';
@@ -265,6 +266,7 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 32),
       children: [
+        const FloorHandovers(),
         heading('My tables', trailing: mine.isEmpty ? null : '${mine.length}'),
         if (mine.isEmpty)
           Padding(
