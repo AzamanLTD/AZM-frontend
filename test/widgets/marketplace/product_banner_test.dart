@@ -4,12 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/visual/az_tier.dart';
+import '../../support/fixed_tier_support.dart';
+
 const _long = 'Slow smoked chicken with pepper sauce, plantain and salad';
 
 /// The banner Shop, Eat and the marketplace items feed all draw.
 Future<void> _pump(
   WidgetTester tester, {
   required bool mosaic,
+  bool motion = false,
   required double scale,
   required List<String> opened,
 }) async {
@@ -28,13 +32,14 @@ Future<void> _pump(
       );
   await tester.pumpWidget(
     ProviderScope(
+      overrides: [fixedTier(AzTier.full)],
       child: MaterialApp(
         theme: ThemeData(fontFamily: 'Inter'),
         home: MediaQuery(
           data: MediaQueryData(
             size: const Size(320, 1600),
             textScaler: TextScaler.linear(scale),
-            disableAnimations: true,
+            disableAnimations: !motion,
           ),
           child: Scaffold(
             body: Align(
@@ -62,6 +67,45 @@ Future<void> _pump(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  for (final mosaic in [true, false]) {
+    testWidgets(
+      'photos track the finger without committing a cancelled swipe ($mosaic)',
+      (tester) async {
+        final opened = <String>[];
+        await _pump(
+          tester,
+          mosaic: mosaic,
+          scale: 1,
+          opened: opened,
+          motion: true,
+        );
+        final banner = find.byType(ProductBanner);
+        final target = find.byTooltip('Next product');
+        final before = tester.getRect(target);
+        double pull(int i) => tester
+            .widget<Transform>(find.byKey(ValueKey('product-pull-$i')))
+            .transform
+            .entry(0, 3);
+        final gesture = await tester.startGesture(tester.getCenter(banner));
+        await gesture.moveBy(const Offset(-23, 0));
+        await gesture.moveBy(const Offset(-60, 0));
+        await tester.pump();
+        expect(pull(0), lessThan(pull(1)));
+        expect(pull(1), lessThan(0));
+        expect(tester.getRect(target), before);
+        expect(find.text('Tee'), findsOneWidget);
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+        expect(pull(0), 0);
+        expect(find.text('Tee'), findsOneWidget);
+        expect(opened, isEmpty);
+        await tester.drag(banner, const Offset(-100, 0));
+        await tester.pumpAndSettle();
+        expect(find.text(_long), findsOneWidget);
+        expect(tester.getRect(target), before);
+      },
+    );
+  }
   testWidgets('Every word is in the font of the app', (tester) async {
     await _pump(tester, mosaic: true, scale: 1, opened: []);
     for (final words in ['Palm & Pepper', 'Tee', 'GHS 8']) {

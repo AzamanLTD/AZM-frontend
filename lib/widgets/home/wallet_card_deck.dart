@@ -39,6 +39,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/theme_provider.dart';
 
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/motion_tokens.dart';
@@ -234,6 +235,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
   /// settled pose the spring may not have reached yet — a grab mid-emergence
   /// returns from the grabbed position, not from a stale target.
   WalletDeckPose? _dragBasePose;
+  double _dragBaseHeader = 0;
 
   /// The tucked balance hit-target's opacity endpoints for the current
   /// transition: 1 settled-tucked, 0 settled-out. The target itself is
@@ -398,6 +400,9 @@ class WalletCardDeckState extends State<WalletCardDeck>
   }
 
   void _transitionTo(WalletDeckState target) {
+    // A host transition supersedes any fingers still on the previous card.
+    _dragBasePose = null;
+    _dragProgress = 0;
     _fromPose = currentPose;
     _fromHeader = _headerFade;
     _targetPose = _poseFor(target);
@@ -460,43 +465,59 @@ class WalletCardDeckState extends State<WalletCardDeck>
       });
     }
     _dragBasePose = live;
+    _dragBaseHeader = liveHeader;
   }
 
   void _onDragUpdate(DragUpdateDetails d) {
-    if (_state == WalletDeckState.tucked) {
-      return;
-    }
-    final dy = -d.delta.dy; // up (negative dy) returns the card
-    if (dy <= 0) return; // a downward drag while out: ignore (no flip risk)
-    _dragProgress = WalletDeckPhysics.progressFor(
-      _dragProgress * WalletDeckPhysics.travelPx + dy,
+    final base = _dragBasePose;
+    if (base == null || _state == WalletDeckState.tucked) return;
+    // Pulling back unwinds the same travel. Downward slack at the open
+    // position still cannot flip a card or create a new gesture.
+    final progress = WalletDeckPhysics.progressFor(
+      _dragProgress * WalletDeckPhysics.travelPx - d.delta.dy,
     );
-    // Interpolate from the GRABBED pose toward tucked with resistance —
-    // same pose system, no second clock.
-    final returnT = WalletDeckPhysics.returnFor(_dragProgress);
+    if (_dragProgress == progress) return;
+    _dragProgress = progress;
+    final returnT = WalletDeckPhysics.returnFor(progress);
     setState(() {
-      _ctrl.value = 0; // freeze the tween; pose derived below
+      _ctrl.value = 0;
       _targetPose = _poseFor(_state);
       _fromPose = WalletDeckPose.lerp(
-        _dragBasePose ?? _poseFor(_state),
+        base,
         _poseFor(WalletDeckState.tucked),
         returnT,
       );
-      // The tucked overlay fades back in proportionally to the return.
-      _fromHeader = returnT;
-      _toHeader = returnT;
+      _fromHeader = _dragBaseHeader + (1 - _dragBaseHeader) * returnT;
+      _toHeader = _fromHeader;
     });
   }
 
-  void _onDragEnd(DragEndDetails _) {
-    if (_state == WalletDeckState.tucked) {
-      _dragProgress = 0;
-      _dragBasePose = null;
-      return;
-    }
-    final commitsNow = WalletDeckPhysics.commits(_dragProgress);
+  // A drag recognizer that has already won can report pointer cancellation
+  // as drag-end. The raw event reaches the listener first.
+  Widget _dragWindow({required Widget child}) {
+    // When tucked, leave vertical gestures entirely to the Home scroll view.
+    final tucked = isTucked;
+    return Listener(
+      onPointerCancel: (_) => _finishDrag(cancelled: true),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onVerticalDragStart: tucked ? null : _onDragStart,
+        onVerticalDragUpdate: tucked ? null : _onDragUpdate,
+        onVerticalDragEnd: tucked ? null : (_) => _finishDrag(cancelled: false),
+        onVerticalDragCancel: tucked
+            ? null
+            : () => _finishDrag(cancelled: true),
+        child: child,
+      ),
+    );
+  }
+
+  void _finishDrag({required bool cancelled}) {
+    if (_dragBasePose == null || !mounted) return;
+    final commitsNow = !cancelled && WalletDeckPhysics.commits(_dragProgress);
     _dragProgress = 0;
     _dragBasePose = null;
+    if (_state == WalletDeckState.tucked) return;
     if (commitsNow) {
       tuck();
     } else {
@@ -549,6 +570,35 @@ class WalletCardDeckState extends State<WalletCardDeck>
     );
   }
 
+  // Only the single launch card lifts. Both resting poses, the touch
+  // surface and the Welcome flight destination stay exactly where they are.
+  Widget _liftFace(WalletDeckPose pose, Widget child) {
+    if (!_single) return child;
+    final t = ((_balanceSlot - pose.balanceTop) / _lift).clamp(0.0, 1.0);
+    return AzTierBuilder(
+      builder: (context, tier) {
+        final amount = tier == AzTier.full && AzMotion.of(context).travel
+            ? 4 * t * (1 - t)
+            : 0.0;
+        final matrix = Matrix4.identity();
+        // A spring can settle a fraction of a pixel shy of its endpoint.
+        // Remove the perspective transform entirely when the card rests.
+        if (amount > 0 && (_ctrl.isAnimating || _dragBasePose != null)) {
+          matrix
+            ..setEntry(3, 2, .0013)
+            ..rotateX(-.095 * amount);
+        }
+        return Transform(
+          key: const ValueKey('wallet-lift'),
+          alignment: Alignment.center,
+          transform: matrix,
+          transformHitTests: false,
+          child: child,
+        );
+      },
+    );
+  }
+
   /// The balance card slot. Paint order (front/back) is decided by the
   /// caller — see the card Stack's z-order note in [build].
   Widget _balanceCardSlot(WalletDeckPose pose, double h) {
@@ -562,18 +612,21 @@ class WalletCardDeckState extends State<WalletCardDeck>
         excluding: _state != WalletDeckState.balanceOut,
         child: Transform.scale(
           scale: pose.balanceScale,
-          child: Opacity(
-            key: _balanceSlotKey,
-            opacity: _arriving != null && !_landed ? 0 : 1,
-            child: _CardShell(
-              shadow: pose.balanceShadow,
-              radius: 24,
-              child: _arriving == null
-                  ? widget.balanceCard
-                  : BlankWalletCard(
-                      key: const ValueKey('wallet-arriving-card'),
-                      variant: _arriving!,
-                    ),
+          child: _liftFace(
+            pose,
+            Opacity(
+              key: _balanceSlotKey,
+              opacity: _arriving != null && !_landed ? 0 : 1,
+              child: _CardShell(
+                shadow: pose.balanceShadow,
+                radius: 24,
+                child: _arriving == null
+                    ? widget.balanceCard
+                    : BlankWalletCard(
+                        key: const ValueKey('wallet-arriving-card'),
+                        variant: _arriving!,
+                      ),
+              ),
             ),
           ),
         ),
@@ -602,17 +655,7 @@ class WalletCardDeckState extends State<WalletCardDeck>
           // — the scope must not raise the secondary controls during
           // their recognition. The deck-state callback remains the only
           // path that makes the deck an ACTIVE focus region.
-          child: GestureDetector(
-            // GESTURE ARBITRATION: the vertical drag exists ONLY to return an
-            // out card. While tucked the callbacks are NULL (not merely
-            // early-returning): with no recognizers registered the deck never
-            // enters the vertical-drag arena, so a drag over the tucked deck
-            // is won outright by Home's scrollable — the cards can never
-            // swallow a page scroll.
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: tucked ? null : _onDragStart,
-            onVerticalDragUpdate: tucked ? null : _onDragUpdate,
-            onVerticalDragEnd: tucked ? null : _onDragEnd,
+          child: _dragWindow(
             child: SizedBox(
               key: const ValueKey('wallet-deck-window'),
               height: windowH,

@@ -1,9 +1,14 @@
 part of 'external_payments_screen.dart';
 
 class _PaymentDetail extends StatefulWidget {
-  const _PaymentDetail({required this.api, required this.id});
+  const _PaymentDetail({
+    required this.api,
+    required this.id,
+    this.expectedFriendship,
+  });
   final ExternalPaymentsApi api;
   final String id;
+  final String? expectedFriendship;
 
   @override
   State<_PaymentDetail> createState() => _PaymentDetailState();
@@ -39,16 +44,24 @@ class _PaymentDetailState extends State<_PaymentDetail>
     }
   }
 
+  bool _matches(ExternalPayment record) =>
+      widget.expectedFriendship == null ||
+      (!record.archived &&
+          record.kind == 'REQUEST' &&
+          record.id == widget.id &&
+          record.friendshipId == widget.expectedFriendship);
+
   Future<void> _load() async {
     if (_loading || _deciding) return;
     setState(() {
       _loading = true;
       _quote = null;
-      if (widget.api.shop) _record = null;
+      if (widget.api.shop || widget.expectedFriendship != null) _record = null;
       _error = null;
     });
     try {
       final record = await widget.api.detail(widget.id);
+      if (!_matches(record)) throw StateError('Payment unavailable');
       if (mounted) {
         setState(() {
           if (_record != null && _record!.status != record.status) _submitted++;
@@ -124,7 +137,7 @@ class _PaymentDetailState extends State<_PaymentDetail>
       _PaymentForm(api: widget.api, mode: mode, record: _record!),
     );
     if (!mounted) return;
-    if (result != null) {
+    if (result != null && _matches(result)) {
       // Return to the status header after a successful submission.
       setState(() {
         _record = result;

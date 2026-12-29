@@ -14,7 +14,14 @@ class _PaymentComposer extends StatefulWidget {
     required this.kind,
     this.friendshipId,
     this.friendName,
-  });
+    this.chatSheet = false,
+    this.chatDraft,
+    this.chatIds,
+  }) : assert(!chatSheet || (kind == 'REQUEST' && friendshipId != null));
+
+  final bool chatSheet;
+  final ValueNotifier<({String raw, String note})>? chatDraft;
+  final Map<(String, String, String), String>? chatIds;
 
   final ExternalPaymentsApi api;
   final String kind;
@@ -30,6 +37,9 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   Future<List<SendRecipient>>? _friends;
   SendRecipient? _picked;
   String _raw = '';
+  final _figure = GlobalKey();
+  bool _addingDigit = false;
+  int _methodRevision = 0;
   String _note = '';
 
   ReceivingMethod? _method;
@@ -59,7 +69,18 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   @override
   void initState() {
     super.initState();
+    if (widget.chatSheet) {
+      final draft = widget.chatDraft?.value;
+      _raw = draft?.raw ?? '';
+      _note = draft?.note ?? '';
+    }
     if (!_fixedFriend) _friends = widget.api.friends();
+  }
+
+  void _rememberDraft() {
+    if (widget.chatSheet) {
+      widget.chatDraft?.value = (raw: _raw, note: _note);
+    }
   }
 
   void _pick(SendRecipient person) => setState(() {
@@ -99,11 +120,18 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   }
 
   void _backToAmount() => setState(() {
+    _methodRevision++;
+    _addingDigit = false;
     _step = _ComposerStep.amount;
     _error = null;
   });
 
   Future<void> _loadMethod() async {
+    // Back and a quick return can leave two reads in flight. Only the latest
+    // one may reveal a name and number or enable the request action.
+    final revision = ++_methodRevision;
+    bool current() => mounted && revision == _methodRevision;
+
     setState(() {
       _methodLoading = true;
       _methodFailed = false;
@@ -112,16 +140,16 @@ class _PaymentComposerState extends State<_PaymentComposer> {
     });
     try {
       final method = await widget.api.method();
-      if (mounted) setState(() => _method = method);
+      if (current()) setState(() => _method = method);
     } catch (error) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           _methodFailed = true;
           _error = _paymentError(error, 'load receiving details');
         });
       }
     } finally {
-      if (mounted) setState(() => _methodLoading = false);
+      if (current()) setState(() => _methodLoading = false);
     }
   }
 
@@ -130,13 +158,17 @@ class _PaymentComposerState extends State<_PaymentComposer> {
       context,
       _ReceivingDetails(api: widget.api),
     );
-    if (mounted) await _loadMethod();
+    if (mounted && _step == _ComposerStep.number) await _loadMethod();
   }
 
   Future<void> _create() async {
     final friend = _friendshipId;
     final amount = _amount;
     if (_busy || _record != null || friend == null || amount == null) return;
+    if (_step != _ComposerStep.number ||
+        (_isRequest && (_methodLoading || _methodFailed || _method == null))) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -149,7 +181,7 @@ class _PaymentComposerState extends State<_PaymentComposer> {
         description: _note,
         // A retry of the same details reuses the ID, so a lost answer cannot
         // create a second record.
-        clientRequestId: _requestIds.putIfAbsent((
+        clientRequestId: (widget.chatIds ?? _requestIds).putIfAbsent((
           friend,
           amount,
           _note,
@@ -157,6 +189,27 @@ class _PaymentComposerState extends State<_PaymentComposer> {
       );
       if (!mounted) return;
       if (_isRequest) {
+        if (widget.chatSheet &&
+            (record.archived ||
+                record.id.trim().isEmpty ||
+                record.kind != 'REQUEST' ||
+                record.role != 'RECIPIENT' ||
+                record.friendshipId != friend ||
+                record.amount != amount ||
+                record.description != _note ||
+                !const {
+                  'AWAITING_PROOF',
+                  'AWAITING_RECIPIENT',
+                  'RECIPIENT_CONFIRMED',
+                  'DISPUTED',
+                }.contains(record.status))) {
+          setState(() {
+            _busy = false;
+            _error =
+                'Could not verify this request. Check Records before trying again.';
+          });
+          return;
+        }
         Navigator.of(context).pop(record);
         return;
       }
@@ -194,30 +247,55 @@ class _PaymentComposerState extends State<_PaymentComposer> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && !_busy && returnsToAmount) _backToAmount();
       },
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        // The note sheet handles the keyboard; the amount keeps its place.
-        resizeToAvoidBottomInset: false,
-        body: AzMoneyStage(
-          mood: _isRequest ? AzMoneyMood.request : AzMoneyMood.send,
-          child: SafeArea(
-            bottom: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _header(returnsToAmount),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => onNumber
-                        ? _numberStep(context)
-                        : _amountStep(context, constraints.maxHeight),
+      child: widget.chatSheet
+          ? _ChatRequestSheet(
+              api: widget.api,
+              name: _friendName,
+              note: _note,
+              raw: _raw,
+              addingDigit: _addingDigit,
+              figureKey: _figure,
+              review: onNumber,
+              method: _method,
+              methodFailed: _methodFailed,
+              methodLoading: _methodLoading,
+              busy: _busy,
+              error: _error,
+              onNote: (text) {
+                setState(() => _note = text.trim());
+                _rememberDraft();
+              },
+              onKey: _typeAmount,
+              onReview: _ready && _note.isNotEmpty ? _continue : null,
+              onEdit: _backToAmount,
+              onChangeNumber: _editMethod,
+              onRetry: _loadMethod,
+              onCreate: _create,
+            )
+          : Scaffold(
+              backgroundColor: Colors.transparent,
+              // The note sheet handles the keyboard; the amount keeps its place.
+              resizeToAvoidBottomInset: false,
+              body: AzMoneyStage(
+                mood: _isRequest ? AzMoneyMood.request : AzMoneyMood.send,
+                child: SafeArea(
+                  bottom: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _header(returnsToAmount),
+                      Expanded(
+                        child: LayoutBuilder(
+                          builder: (context, constraints) => onNumber
+                              ? _numberStep(context)
+                              : _amountStep(context, constraints.maxHeight),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 
@@ -262,6 +340,30 @@ class _PaymentComposerState extends State<_PaymentComposer> {
 
   // ── Who and how much ─────────────────────────────────────────────────────
 
+  void _typeAmount(String key) {
+    if (_step != _ComposerStep.amount || _busy) return;
+    final next = AmountInput.applyKey(_raw, key);
+    if (next == _raw) return;
+    setState(() {
+      _raw = next;
+      _addingDigit = key != 'del' && key != '.';
+    });
+    _rememberDraft();
+    // A short screen or large text can leave the amount behind the keypad
+    // after picking a person or editing a note. Move only if it is clipped.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _figure.currentContext;
+      if (target == null || _step != _ComposerStep.amount) return;
+      final scroll = Scrollable.of(target);
+      final box = target.findRenderObject() as RenderBox;
+      final viewport = scroll.context.findRenderObject() as RenderBox;
+      final top = box.localToGlobal(Offset.zero, ancestor: viewport).dy;
+      if (top < 0 || top + box.size.height > viewport.size.height) {
+        scroll.position.ensureVisible(box, alignment: 0.5);
+      }
+    });
+  }
+
   Widget _amountStep(BuildContext context, double height) {
     final skin = AzStageSkin.maybeOf(context)!;
     final compact = height < 620;
@@ -302,30 +404,11 @@ class _PaymentComposerState extends State<_PaymentComposer> {
                   SizedBox(height: compact ? 8 : 18),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'GH₵',
-                            style: AzStageType.amount(
-                              skin.inkMuted,
-                              size: compact ? 28 : 34,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          OdometerNumber(
-                            value: AmountInput.display(_raw),
-                            style: AzStageType.amount(
-                              skin.ink,
-                              size: compact ? 54 : 68,
-                            ),
-                            semanticsLabel:
-                                '${AmountInput.display(_raw)} cedis',
-                          ),
-                        ],
-                      ),
+                    child: _TypedCedis(
+                      key: _figure,
+                      raw: _raw,
+                      compact: compact,
+                      addingDigit: _addingDigit,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -359,10 +442,8 @@ class _PaymentComposerState extends State<_PaymentComposer> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(28, 4, 28, 0),
                 child: AmountKeypad(
-                  rowHeight: compact ? 46 : 54,
-                  onKey: (key) => setState(() {
-                    _raw = AmountInput.applyKey(_raw, key);
-                  }),
+                  rowHeight: compact ? 48 : 54,
+                  onKey: _typeAmount,
                 ),
               ),
               _actions([
@@ -625,4 +706,89 @@ class _PaymentComposerState extends State<_PaymentComposer> {
       children: children,
     ),
   );
+}
+
+/// Typing changes the right edge. A balance-style roll replays earlier
+/// digits on every key, especially when a thousands separator appears.
+/// Here only the newest digit settles, with no obsolete digits in flight.
+class _TypedCedis extends StatelessWidget {
+  const _TypedCedis({
+    super.key,
+    required this.raw,
+    required this.compact,
+    required this.addingDigit,
+    this.onTicket = false,
+  });
+
+  final bool onTicket;
+
+  final String raw;
+  final bool compact;
+  final bool addingDigit;
+
+  @override
+  Widget build(BuildContext context) {
+    final skin = AzStageSkin.maybeOf(context);
+    final amount = AmountInput.display(raw);
+    final style = AzStageType.amount(
+      onTicket ? Colors.white : (raw.isEmpty ? skin!.inkMuted : skin!.ink),
+      size: onTicket ? (compact ? 32 : 46) : (compact ? 54 : 68),
+    );
+    return Semantics(
+      key: const ValueKey('composer-figure'),
+      liveRegion: true,
+      excludeSemantics: true,
+      label: '$amount cedis',
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          textDirection: TextDirection.ltr,
+          children: [
+            Text(
+              'GH₵',
+              style: AzStageType.amount(
+                onTicket ? Colors.white : skin!.inkMuted,
+                size: onTicket ? 20 : (compact ? 28 : 34),
+              ),
+            ),
+            const SizedBox(width: 8),
+            if (amount.length > 1)
+              Text(amount.substring(0, amount.length - 1), style: style),
+            AzTierBuilder(
+              builder: (context, tier) {
+                final last = Text(amount[amount.length - 1], style: style);
+                if (!addingDigit ||
+                    tier == AzTier.still ||
+                    MediaQuery.disableAnimationsOf(context)) {
+                  return last;
+                }
+                final full = tier == AzTier.full;
+                return TweenAnimationBuilder<double>(
+                  key: ValueKey(raw),
+                  tween: Tween(begin: 0.0, end: 1.0),
+                  duration: Duration(milliseconds: full ? 150 : 90),
+                  curve: Curves.easeOutCubic,
+                  child: last,
+                  builder: (context, t, child) {
+                    if (!full) {
+                      return Opacity(opacity: .75 + .25 * t, child: child);
+                    }
+                    return Transform.translate(
+                      key: const ValueKey('composer-digit-arrival'),
+                      offset: Offset(0, 5 * (1 - t)),
+                      child: Transform.scale(
+                        scale: .88 + .12 * t,
+                        child: child,
+                      ),
+                    );
+                  },
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

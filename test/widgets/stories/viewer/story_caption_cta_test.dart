@@ -24,6 +24,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/models/story_shop.dart';
+import 'package:azaman/screens/marketplace/business_profile_screen.dart';
+import 'package:azaman/services/story_actions.dart';
 
 import 'package:azaman/experience/gateways/az_gateway_result.dart';
 import 'package:azaman/experience/gateways/story_gateway.dart';
@@ -163,6 +167,74 @@ Rect _ctaRect(WidgetTester tester) =>
 double _screenHeight(WidgetTester tester) => tester.view.physicalSize.height;
 
 void main() {
+  testWidgets(
+    'poster stays readable and opens the exact venue above it, then returns',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      const caption =
+          'Jazz night\nCoast Lodge\n4 Jan 2027, 18:00 to 4 Jan 2027, 21:00 GMT';
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => Scaffold(
+              body: TextButton(
+                onPressed: () => StoryViewerScreen.open(
+                  context,
+                  groups: [
+                    _group([_item('poster', caption: caption)]),
+                  ],
+                  eventVenue: const StoryShopBrand(
+                    id: 'B1',
+                    bizId: 'BIZ-705',
+                    name: 'Coast Lodge',
+                  ),
+                ),
+                child: const Text('OPEN VIEWER'),
+              ),
+            ),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            storyGatewayProvider.overrideWithValue(_FakeGateway()),
+            storyShopProvider('poster').overrideWith((ref) async => null),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await _openViewer(tester);
+      await tester.pump(const Duration(seconds: 15));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(caption), findsOneWidget);
+      final action = find.byKey(const ValueKey('story-shop-main'));
+      expect(tester.getSize(action).height, greaterThanOrEqualTo(48));
+      expect(find.bySemanticsLabel('View venue, Coast Lodge'), findsOneWidget);
+      await tester.tap(action);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(
+        tester
+            .widget<BusinessProfileScreen>(find.byType(BusinessProfileScreen))
+            .bizId,
+        'BIZ-705',
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(caption), findsOneWidget);
+      await tester.tap(find.byTooltip('Close stories'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('OPEN VIEWER'), findsOneWidget);
+    },
+  );
+
   testWidgets('long caption truncates with a See more affordance; the CTA '
       'renders FULLY below it', (tester) async {
     tester.view.physicalSize = const Size(390, 844);

@@ -23,6 +23,9 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_shell_screen.dart';
+import 'package:azaman/visual/az_tier.dart';
+
+import '../support/fixed_tier_support.dart';
 
 class _Server extends ApiClient {
   _Server(this.answer);
@@ -112,6 +115,7 @@ Future<_Server> _pump(
   List<Workplace>? jobs,
   bool failAccessOnce = false,
   bool floorAccess = false,
+  AzTier? tier,
   Set<String>? eatRights,
   String? station,
   Set<String>? hotelRights,
@@ -124,6 +128,7 @@ Future<_Server> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (tier != null) fixedTier(tier),
         apiClientProvider.overrideWithValue(server),
         workSessionProvider.overrideWith(
           (ref) => WorkSessionNotifier(
@@ -719,6 +724,75 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+  for (final gm in [false, true]) {
+    testWidgets(
+      'a station shortcut returns to its dashboard, then the dock clears history (manager $gm)',
+      (tester) async {
+        await _pump(tester, gm: gm, floorAccess: true);
+        final target = gm
+            ? find.text('Floor').first
+            : find.byKey(const ValueKey('today-station'));
+        await tester.ensureVisible(target);
+        await tester.pump();
+        final before = tester.getCenter(target);
+        await tester.tap(target);
+        await _settle(tester);
+        expect(find.text('My tables'), findsOneWidget);
+        final label = gm ? 'Business' : 'Today';
+        expect(find.byTooltip('Back to $label'), findsOneWidget);
+        if (gm) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(find.byKey(const ValueKey('work-nav-back')));
+        }
+        await _settle(tester);
+        expect(tester.getCenter(target), before);
+        expect(find.byTooltip('Back to Azaman'), findsOneWidget);
+        await tester.tap(target);
+        await _settle(tester);
+        await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
+        await _settle(tester);
+        expect(find.byTooltip('Back to Azaman'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final tier in AzTier.values) {
+    testWidgets('Work changes direction on interruption at $tier', (
+      tester,
+    ) async {
+      await _pump(tester, gm: false, tier: tier);
+      double offset() => tester
+          .widget<FractionalTranslation>(
+            find.byKey(const ValueKey('work-panel-travel')),
+          )
+          .translation
+          .dx;
+      double opacity() => tester
+          .widget<Opacity>(find.byKey(const ValueKey('work-panel-focus')))
+          .opacity;
+      final today = find.byKey(const ValueKey('work-tab-Today'));
+      final point = tester.getCenter(today);
+      expect(offset(), 0);
+      await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 40));
+      expect(offset(), tier == AzTier.full ? greaterThan(0) : equals(0));
+      expect(opacity(), tier == AzTier.still ? equals(1) : lessThan(1));
+      expect(tester.getCenter(today), point);
+      await tester.tap(today);
+      await tester.pump();
+      expect(offset(), tier == AzTier.full ? lessThan(0) : equals(0));
+      await _settle(tester);
+      expect(offset(), 0);
+      expect(opacity(), 1);
+      expect(find.text('You are off shift'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
   testWidgets('Work uses Home navigation sizing and solid selection', (
     tester,
   ) async {

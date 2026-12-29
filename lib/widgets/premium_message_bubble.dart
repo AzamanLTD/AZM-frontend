@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/utils/biometric_gate.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -110,6 +111,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
   AnimationController? _pull;
   bool _replyTicked = false;
   bool _replyCancelled = false;
+  int? _replyPointer;
+  double _caughtAt = 0;
+  double _travel = 0;
+  static const double _limit = 64;
   static const double _answersAt = 38;
 
   /// Decided once: a bubble built the moment its message was sent or
@@ -148,12 +153,24 @@ class _State extends ConsumerState<PremiumMessageBubble>
     if (widget.onReply == null || widget.message.isDeleted) return child;
     // An accepted drag can complete with onEnd even on a pointer cancel.
     return Listener(
-      onPointerCancel: (_) => _replyCancelled = true,
+      onPointerDown: (event) {
+        _replyCancelled = _replyPointer != null;
+        _replyPointer = event.pointer;
+      },
+      onPointerUp: (_) => _replyPointer = null,
+      onPointerCancel: (_) {
+        _replyPointer = null;
+        _replyCancelled = true;
+      },
       child: GestureDetector(
         onHorizontalDragStart: (_) {
+          if (_replyCancelled) return;
           _replyTicked = false;
-          _replyCancelled = false;
+          _travel = 0;
+          // Catch a settling row where it is, without borrowing its old
+          // displacement towards a second reply.
           _pull?.stop();
+          _caughtAt = (_pull?.value ?? 0).clamp(0.0, _limit);
         },
         onHorizontalDragUpdate: _onPull,
         onHorizontalDragCancel: () => _onPullEnd(tier),
@@ -165,41 +182,50 @@ class _State extends ConsumerState<PremiumMessageBubble>
   }
 
   void _onPull(DragUpdateDetails d) {
-    if (widget.onReply == null || widget.message.isDeleted) return;
-    final pull = _pull;
-    if (pull == null) {
-      setState(() => _pull = AnimationController.unbounded(vsync: this));
-      return _onPull(d);
-    }
-    final before = pull.value;
+    if (_replyCancelled || widget.onReply == null || _isDeleted) return;
     final by = (d.primaryDelta ?? 0) * (_isMe ? -1 : 1);
-    // Past the point where it answers, the bubble gives way only a little.
-    final next = before + by * (by > 0 && before > _answersAt ? .4 : 1);
-    pull.value = next.clamp(0.0, 64.0);
-    if (!_replyTicked && before <= _answersAt && pull.value > _answersAt) {
+    // Measure finger travel independently of the paint offset. A fast
+    // sample and several short samples must give the same resistance.
+    _travel += by;
+    if (_travel < 0) {
+      // A finger moving back can guide a caught spring all the way home.
+      _caughtAt = (_caughtAt + _travel).clamp(0.0, _limit);
+      _travel = 0;
+    }
+    if (_pull == null) {
+      if (_travel == 0) return;
+      setState(() => _pull = AnimationController.unbounded(vsync: this));
+    }
+    const room = _limit - _answersAt;
+    final extra = _travel - _answersAt;
+    final x = extra <= 0 ? _travel : _answersAt + room * extra / (room + extra);
+    _pull!.value = x + _caughtAt * (1 - x / _limit);
+    if (!_replyTicked && _travel >= _answersAt) {
       _replyTicked = true;
-      HapticFeedback.mediumImpact();
+      AzamanHaptics.threshold();
     }
   }
 
   void _onPullEnd(AzTier tier, [DragEndDetails? d]) {
     final pull = _pull;
-    if (pull == null || pull.value == 0) return;
-    if (d != null && pull.value > _answersAt) {
-      widget.onReply?.call(widget.message);
-    }
+    if (pull == null || pull.value == 0 || pull.isAnimating) return;
+    final reply = d != null && _travel >= _answersAt && !_isDeleted;
+    _travel = 0;
     if (tier == AzTier.still || MediaQuery.disableAnimationsOf(context)) {
       pull.value = 0;
     } else {
-      // Retain momentum towards rest, but never fling farther into reply.
+      // Limit inward speed to a critically damped return without crossing
+      // the resting position, even after a very short reverse flick.
       final velocity = (d?.primaryVelocity ?? 0) * (_isMe ? -1 : 1);
+      final response = tier == AzTier.full ? .34 : .20;
       pull.release(
         0,
-        velocity: velocity.clamp(-900.0, 0.0),
-        response: tier == AzTier.full ? .34 : .20,
+        velocity: velocity.clamp(-pull.value * 6.28 / response, 0.0),
+        response: response,
         damping: 1,
       );
     }
+    if (reply) widget.onReply?.call(widget.message);
   }
 
   bool get _isMe => widget.message.isMe;
@@ -341,6 +367,13 @@ class _State extends ConsumerState<PremiumMessageBubble>
         widget.message.localId != oldWidget.message.localId ||
         widget.message.senderId != oldWidget.message.senderId ||
         widget.myUserId != oldWidget.myUserId;
+    if (replaced || widget.message.isDeleted || widget.onReply == null) {
+      _replyCancelled = true;
+      _replyPointer = null;
+      _caughtAt = 0;
+      _travel = 0;
+      if (_pull != null && _pull!.value != 0) _pull!.value = 0;
+    }
     if (replaced ||
         widget.message.isDeleted ||
         (oldWidget.onReact != null && widget.onReact == null) ||
@@ -910,6 +943,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
         pull: _pull,
         toLeft: _isMe,
         answersAt: _answersAt,
+        caughtAt: () => _caughtAt,
         color: tone.groundInk,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
@@ -1362,6 +1396,7 @@ class _PulledAside extends StatelessWidget {
     required this.pull,
     required this.toLeft,
     required this.answersAt,
+    required this.caughtAt,
     required this.color,
     required this.child,
   });
@@ -1369,6 +1404,7 @@ class _PulledAside extends StatelessWidget {
   final AnimationController? pull;
   final bool toLeft;
   final double answersAt;
+  final double Function() caughtAt;
   final Color color;
   final Widget child;
 
@@ -1378,7 +1414,9 @@ class _PulledAside extends StatelessWidget {
     child: child,
     builder: (context, child) {
       final x = pull?.value ?? 0;
-      final ready = (x / answersAt).clamp(0.0, 1.0);
+      final base = caughtAt();
+      final range = answersAt * (1 - base / _State._limit);
+      final ready = range > 0 ? ((x - base) / range).clamp(0.0, 1.0) : 0.0;
       return Stack(
         children: [
           if (x > 4)

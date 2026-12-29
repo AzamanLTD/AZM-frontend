@@ -15,6 +15,7 @@
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/material.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/work/eat/floor_attention.dart';
 import 'package:azaman/work/eat/service_scene.dart';
 import 'team_chat.dart';
@@ -168,6 +169,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
 
   int _tab = 0;
   String? _coverJob;
+  String? _shortcutJob;
   bool _choseTab = false;
 
   /// Null until decided: the first frame that knows the role and the shift.
@@ -186,6 +188,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       setState(() {
         _tab = 0;
         _coverJob = null;
+        _shortcutJob = null;
         _business = null;
         _choseTab = false;
       });
@@ -421,11 +424,34 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     if (!covering && (_tab != 1 || access?.business.id == w.id)) {
       assistantRoutes.setWorkStation(route, tabs[_tab].label);
     }
-    void closeCover() => setState(() => _coverJob = null);
+    // Opening a station from a dashboard is a drill-down. Back should
+    // restore the dashboard, including its search and scroll position.
+    // Direct navigation in the dock remains a top-level choice.
+    final fromOverview = _shortcutJob == w.id && _tab != 0;
+    final backLabel = covering
+        ? 'Back to team'
+        : fromOverview
+        ? 'Back to ${tabs.first.label}'
+        : 'Back to Azaman';
+    void shortcut(int index) => setState(() {
+      _shortcutJob = w.id;
+      _tab = index;
+      _choseTab = true;
+    });
+    void backWithinWork() => setState(() {
+      if (covering) {
+        _coverJob = null;
+      } else {
+        _shortcutJob = null;
+        _tab = 0;
+        _choseTab = true;
+      }
+    });
+    final inside = covering || fromOverview;
     return PopScope(
-      canPop: !covering,
+      canPop: !inside,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped && covering) closeCover();
+        if (!popped && inside) backWithinWork();
       },
       child: Scaffold(
         backgroundColor: headerTone.upper,
@@ -439,6 +465,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
               onSwitchMode: w.highestRole
                   ? (b) => setState(() {
                       _coverJob = null;
+                      _shortcutJob = null;
                       _business = b;
                       _choseTab = true;
                       _tab = 0;
@@ -515,15 +542,17 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
-                child: IndexedStack(
+                child: _WorkPanels(
+                  key: ValueKey((
+                    w.id,
+                    ref.watch(workSessionProvider.notifier),
+                  )),
+                  tier: azTierOf(context, ref),
                   index: _tab,
                   children: [
                     if (business)
                       WorkMyBusinessTab(
-                        openTeam: () => setState(() {
-                          _tab = 2;
-                          _choseTab = true;
-                        }),
+                        openTeam: () => shortcut(2),
                         openStation: (station) {
                           if (access == null) return;
                           if (hotel) {
@@ -545,10 +574,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                                 ? EatView.floor
                                 : EatView.kitchen;
                           }
-                          setState(() {
-                            _tab = 1;
-                            _choseTab = true;
-                          });
+                          shortcut(1);
                         },
                         workplace: w,
                         tone: tone,
@@ -571,10 +597,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                                     access != null))
                             ? tabs[1]
                             : null,
-                        openStation: () => setState(() {
-                          _tab = 1;
-                          _choseTab = true;
-                        }),
+                        openStation: () => shortcut(1),
                         workplace: w,
                         tone: tone,
                         bottomInset: 20,
@@ -624,15 +647,13 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                   child: Row(
                     children: [
                       Tooltip(
-                        message: covering ? 'Back to team' : 'Back to Azaman',
+                        message: backLabel,
                         excludeFromSemantics: true,
                         child: AzGlassIconButton(
                           key: const ValueKey('work-nav-back'),
                           tier: AzGlassTier.solid,
-                          semanticLabel: covering
-                              ? 'Back to team'
-                              : 'Back to Azaman',
-                          onTap: covering ? closeCover : _leaveWork,
+                          semanticLabel: backLabel,
+                          onTap: inside ? backWithinWork : _leaveWork,
                           size: NavBandMetrics.sideButton,
                           child: Icon(
                             HugeIconsStroke.arrowLeft01,
@@ -649,6 +670,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                           tone: tone,
                           onChanged: (i) => setState(() {
                             _coverJob = null;
+                            _shortcutJob = null;
                             _tab = i;
                             _choseTab = true;
                           }),
@@ -683,6 +705,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       return;
     }
     _coverJob = null;
+    _shortcutJob = null;
     if (session.isOnShift) return;
     final jobs = ref.read(myWorkplacesProvider).asData?.value;
     final selected = jobs
@@ -706,6 +729,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
   Future<void> _startShift(Workplace w) async {
     final n = ref.read(workSessionProvider.notifier);
     setState(() {
+      _shortcutJob = null;
       _business = false;
       _tab = 0;
       _choseTab = false;
@@ -745,6 +769,87 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       // Summary read and closed: leave Work mode.
       _leaveWork();
     }
+  }
+}
+
+/// Keep one stack so a switch preserves forms and list offsets. Only the
+/// destination paints during travel. Inactive stations cannot retain input
+/// focus or spend frames animating behind the active one.
+class _WorkPanels extends StatefulWidget {
+  const _WorkPanels({
+    super.key,
+    required this.index,
+    required this.tier,
+    required this.children,
+  });
+
+  final int index;
+  final AzTier tier;
+  final List<Widget> children;
+
+  @override
+  State<_WorkPanels> createState() => _WorkPanelsState();
+}
+
+class _WorkPanelsState extends State<_WorkPanels>
+    with SingleTickerProviderStateMixin {
+  late final _progress = AnimationController(vsync: this, value: 1);
+  double _direction = 0;
+
+  @override
+  void didUpdateWidget(_WorkPanels oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.tier == AzTier.still) {
+      if (_progress.value != 1) _progress.value = 1;
+    } else if (widget.index != oldWidget.index) {
+      _direction = widget.index > oldWidget.index ? 1 : -1;
+      _progress.duration = Duration(
+        milliseconds: widget.tier == AzTier.full ? 220 : 120,
+      );
+      _progress.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final axis = Directionality.of(context) == TextDirection.ltr ? 1 : -1;
+    return AnimatedBuilder(
+      animation: _progress,
+      child: IndexedStack(
+        index: widget.index,
+        children: [
+          for (var i = 0; i < widget.children.length; i++)
+            TickerMode(
+              enabled: i == widget.index,
+              child: ExcludeFocus(
+                excluding: i != widget.index,
+                child: widget.children[i],
+              ),
+            ),
+        ],
+      ),
+      builder: (context, child) {
+        final left = 1 - Curves.easeOutCubic.transform(_progress.value);
+        return FractionalTranslation(
+          key: const ValueKey('work-panel-travel'),
+          translation: Offset(
+            widget.tier == AzTier.full ? axis * _direction * .045 * left : 0,
+            0,
+          ),
+          child: Opacity(
+            key: const ValueKey('work-panel-focus'),
+            opacity: 1 - .16 * left,
+            child: child,
+          ),
+        );
+      },
+    );
   }
 }
 

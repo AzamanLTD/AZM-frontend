@@ -7,6 +7,9 @@
 // =============================================================================
 
 import 'package:azaman/external_payments/external_payments_screen.dart';
+import 'package:azaman/external_payments/chat_request_context.dart';
+import 'package:azaman/providers/notification_provider.dart'
+    show moneyNotificationsProvider;
 
 import 'dart:async';
 
@@ -247,6 +250,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       OpenConversations.friend(widget.friendshipId),
       _route,
     );
+    _requestDraft.dispose();
     _composerFocus.dispose();
     _finder.dispose();
     _scrollController.dispose();
@@ -274,6 +278,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    _refreshRequests();
     unawaited(
       ref
           .read(
@@ -450,6 +455,71 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   // TRANSFER ACTIONS
   // ===========================================================================
 
+  ChatRequestDraft _requestDraft = ChatRequestDraft();
+  String? _freshRequest;
+  bool _requestOpen = false;
+
+  void _refreshRequests() {
+    final account = ref.read(authProvider).user?.id;
+    if (LaunchEdition.externalRecords &&
+        account != null &&
+        account.isNotEmpty &&
+        widget.friendshipId.isNotEmpty) {
+      ref.invalidate(chatRequestsProvider((account, widget.friendshipId)));
+    }
+  }
+
+  void _resetRequest() {
+    _requestDraft.dispose();
+    _requestDraft = ChatRequestDraft();
+    _freshRequest = null;
+  }
+
+  @override
+  void didUpdateWidget(covariant FriendChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.friendshipId != widget.friendshipId ||
+        oldWidget.friendId != widget.friendId) {
+      _resetRequest();
+    }
+  }
+
+  Future<void> _requestInPlace() async {
+    final account = ref.read(authProvider).user?.id;
+    if (account == null ||
+        account.isEmpty ||
+        _requestOpen ||
+        ref.read(isBlockedProvider(widget.friendId))) {
+      return;
+    }
+    _requestOpen = true;
+    _composerFocus.unfocus();
+    final draft = _requestDraft;
+    try {
+      final record = await showChatRequest(
+        context,
+        accountId: account,
+        friendshipId: widget.friendshipId,
+        friendName: widget.friendUsername,
+        draft: draft,
+      );
+      if (!mounted ||
+          draft != _requestDraft ||
+          account != ref.read(authProvider).user?.id) {
+        return;
+      }
+      if (record != null) {
+        setState(() {
+          _resetRequest();
+          _freshRequest = record.id;
+        });
+      }
+      _refreshRequests();
+    } finally {
+      _requestOpen = false;
+    }
+  }
+
   void _openRecord(String kind) {
     pushWithVerticalTransition(
       context,
@@ -513,7 +583,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   /// biometric/2FA safeguards, fulfill/decline flows. The modal now opens
   /// directly on Request; Send lives in the shared composer.
   void _openRequestModal() {
-    if (LaunchEdition.externalRecords) return _openRecord('REQUEST');
+    if (LaunchEdition.externalRecords) {
+      unawaited(_requestInPlace());
+      return;
+    }
     if (_sendWaits()) return;
     showModalBottomSheet(
       context: context,
@@ -694,7 +767,25 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       return quote == null ? m : m.copyWith(replyToText: quote);
     }
 
+    final account = ref.watch(authProvider.select((a) => a.user?.id));
+    if (LaunchEdition.externalRecords &&
+        !blocked &&
+        !moneyLocked &&
+        account != null) {
+      ref.listen(
+        moneyNotificationsProvider.select(
+          (rows) => rows
+              .where((n) => n.actionPayload?['route'] == '/payment-requests')
+              .firstOrNull
+              ?.id,
+        ),
+        (_, next) {
+          if (next != null) _refreshRequests();
+        },
+      );
+    }
     ref.listen(authProvider.select((a) => a.user?.id), (_, _) {
+      _resetRequest();
       setState(() {
         _replyTo = null;
         _editingId = null;
@@ -1005,6 +1096,19 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 ),
               ),
 
+              if (LaunchEdition.externalRecords &&
+                  !blocked &&
+                  !moneyLocked &&
+                  account != null &&
+                  account.isNotEmpty &&
+                  widget.friendshipId.isNotEmpty)
+                ChatRequestContext(
+                  key: ValueKey((account, widget.friendshipId)),
+                  friendshipId: widget.friendshipId,
+                  accountId: account,
+                  friendName: widget.friendUsername,
+                  freshId: _freshRequest,
+                ),
               if (chatState.typingUserIds.isNotEmpty && !blocked)
                 TypingBubble(colors: c),
 

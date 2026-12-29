@@ -1,5 +1,7 @@
+import 'dart:math' as math;
 import 'package:azaman/widgets/security/owner_proof.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+import 'package:flutter_riverpod/flutter_riverpod.dart'
+    show ProviderScope, Consumer;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
@@ -15,7 +17,7 @@ import 'package:azaman/utils/amount_input.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart';
-import 'package:azaman/widgets/odometer_number.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/send/pay_note_sheet.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
 import 'package:azaman/widgets/send/send_party.dart';
@@ -33,8 +35,122 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 
 part 'external_payment_composer.dart';
+part 'chat_request_sheet.dart';
 part 'external_payment_detail.dart';
 part 'external_payment_forms.dart';
+
+/// An unfinished request lives only in this chat. Reopening the same draft
+/// after a lost response must reuse its original operation identifier.
+class ChatRequestDraft {
+  final input = ValueNotifier((raw: '', note: ''));
+  final ids = <(String, String, String), String>{};
+
+  void dispose() {
+    ids.clear();
+    input.dispose();
+  }
+}
+
+Future<ExternalPayment?> showChatRequest(
+  BuildContext context, {
+  required String accountId,
+  required String friendshipId,
+  required String friendName,
+  required ChatRequestDraft draft,
+  ExternalPaymentsApi? api,
+}) async {
+  if (friendshipId.trim().isEmpty || accountId.trim().isEmpty) return null;
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (container.read(authProvider).user?.id != accountId) return null;
+  final tier = azReducedMotion(context)
+      ? AzTier.still
+      : container.read(azBaseTierProvider);
+  return showModalBottomSheet<ExternalPayment>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    enableDrag: false,
+    isDismissible: false,
+    sheetAnimationStyle: tier == AzTier.still
+        ? AnimationStyle.noAnimation
+        : AnimationStyle(
+            duration: Duration(milliseconds: tier == AzTier.full ? 290 : 150),
+            reverseDuration: Duration(
+              milliseconds: tier == AzTier.full ? 210 : 120,
+            ),
+          ),
+    builder: (_) => _RequestOwner(
+      accountId: accountId,
+      child: _PaymentComposer(
+        api: api ?? ExternalPaymentsApi(),
+        kind: 'REQUEST',
+        friendshipId: friendshipId,
+        friendName: friendName,
+        chatSheet: true,
+        chatDraft: draft.input,
+        chatIds: draft.ids,
+      ),
+    ),
+  );
+}
+
+// A route above the thread must never unlock an old conversation for a
+// different account, even if the navigator survives a change of session.
+class _RequestOwner extends StatelessWidget {
+  const _RequestOwner({required this.accountId, required this.child});
+  final String accountId;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Consumer(
+    builder: (context, ref, _) {
+      if (ref.watch(authProvider.select((a) => a.user?.id)) != accountId) {
+        return Material(
+          child: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close request'),
+            ),
+          ),
+        );
+      }
+      return MoneyRouteGuard(child: child);
+    },
+  );
+}
+
+Future<void> openChatRequestDetail(
+  BuildContext context,
+  ExternalPayment record, {
+  ExternalPaymentsApi? api,
+}) async {
+  final account = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).read(authProvider).user?.id;
+  if (account == null ||
+      account.isEmpty ||
+      record.id.isEmpty ||
+      record.friendshipId.isEmpty ||
+      record.archived ||
+      record.kind != 'REQUEST') {
+    return;
+  }
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => _RequestOwner(
+        accountId: account,
+        child: _PaymentDetail(
+          api: api ?? ExternalPaymentsApi(),
+          id: record.id,
+          expectedFriendship: record.friendshipId,
+        ),
+      ),
+    ),
+  );
+}
 
 /// The price a shop offered for [orderId], to take or to leave.
 Future<void> openShopPrice(BuildContext context, String orderId) =>

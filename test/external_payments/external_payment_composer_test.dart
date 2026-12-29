@@ -1,5 +1,6 @@
 // Send and Request choose a person and an amount, then show the number the
 // money goes to. Records lists every transaction the server returns.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:azaman/external_payments/external_payments_api.dart';
@@ -7,6 +8,7 @@ import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/phone_lock.dart';
+import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,6 +108,96 @@ void main() {
   setUp(() {
     FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'});
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('rapid entry moves just the new digit and keeps pesewas exact', (
+    tester,
+  ) async {
+    await open(tester, (request) async => response(friends), kind: 'SEND');
+    final arrival = find.byKey(const ValueKey('composer-digit-arrival'));
+    final figure = find.byKey(const ValueKey('composer-figure'));
+    final pad = find.byType(AmountKeypad);
+    expect(arrival, findsNothing);
+    for (final digit in '1234.50'.split('')) {
+      await tester.tap(find.descendant(of: pad, matching: find.text(digit)));
+      await tester.pump(const Duration(milliseconds: 36));
+      expect(arrival, digit == '.' ? findsNothing : findsOneWidget);
+    }
+    expect(find.bySemanticsLabel('1,234.50 cedis'), findsOneWidget);
+    expect(
+      find.descendant(of: figure, matching: find.text('1,234.5')),
+      findsOneWidget,
+    );
+    final digit = find.descendant(of: arrival, matching: find.text('0'));
+    final start = tester.getCenter(digit);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(digit).dy, lessThan(start.dy));
+    await key(tester, '9');
+    expect(find.bySemanticsLabel('1,234.50 cedis'), findsOneWidget);
+    await tester.tap(find.bySemanticsLabel('Delete'));
+    await tester.pump();
+    expect(find.bySemanticsLabel('1,234.5 cedis'), findsOneWidget);
+    expect(arrival, findsNothing);
+  });
+
+  testWidgets(
+    'compact Request keeps the figure above a 48 dp keypad without motion',
+    (tester) async {
+      tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await open(tester, (request) async => response(friends), kind: 'REQUEST');
+      tester.view.physicalSize = const Size(320, 568);
+      await tester.pumpAndSettle();
+      await key(tester, '8');
+      final pad = find.byType(AmountKeypad);
+      final figure = find.byKey(const ValueKey('composer-figure'));
+      expect(
+        find.byKey(const ValueKey('composer-digit-arrival')),
+        findsNothing,
+      );
+      expect(find.bySemanticsLabel('8 cedis'), findsOneWidget);
+      expect(tester.getSize(pad).height, greaterThanOrEqualTo(4 * 48));
+      expect(
+        tester.getBottomLeft(figure).dy,
+        lessThanOrEqualTo(tester.getTopLeft(pad).dy),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('returning to Request cannot restore an older receiving number', (
+    tester,
+  ) async {
+    final old = Completer<http.Response>();
+    var reads = 0;
+    await open(tester, (request) async {
+      if (request.url.path == '/api/friends') return response(friends);
+      if (request.url.path == '/api/external-payments/method') {
+        if (++reads == 1) return old.future;
+        return response({'success': true, 'method': null});
+      }
+      return response(page('records', []));
+    }, kind: 'REQUEST');
+    await tester.tap(find.byKey(const ValueKey('send-recent-ama')));
+    await tester.pumpAndSettle();
+    await key(tester, '6');
+    await note(tester, 'Meal');
+    await tester.tap(find.text('Continue'));
+    await tester.pump();
+    expect(find.text('Loading your number…'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('composer-back')));
+    await tester.pumpAndSettle();
+    await tap(tester, 'Continue');
+    expect(reads, 2);
+    expect(find.text('Add receiving details'), findsOneWidget);
+    old.complete(response({'success': true, 'method': momo}));
+    await tester.pumpAndSettle();
+    expect(shownNumber(tester), '—');
+    expect(find.text('Create payment request'), findsNothing);
+    expect(find.text('Add receiving details'), findsOneWidget);
   });
 
   testWidgets('Send picks a friend and amount, then shows their number', (

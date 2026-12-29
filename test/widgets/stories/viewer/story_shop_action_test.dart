@@ -115,6 +115,7 @@ void main() {
     WidgetTester tester,
     Object answer, {
     double textScale = 1,
+    StoryShopBrand? eventVenue,
   }) async {
     final api = _Api(answer);
     await tester.pumpWidget(
@@ -131,6 +132,7 @@ void main() {
                 alignment: Alignment.bottomCenter,
                 child: StoryShopAction(
                   storyId: '10',
+                  eventVenue: eventVenue,
                   bizId: 'uuid-1',
                   onPause: () {},
                   onResume: () {},
@@ -146,6 +148,46 @@ void main() {
   }
 
   final main = find.byKey(const ValueKey('story-shop-main'));
+
+  testWidgets(
+    'a matching event keeps server actions but does not imply ticket sales',
+    (tester) async {
+      const venue = StoryShopBrand(
+        id: 'uuid-1',
+        bizId: 'BIZ-1',
+        name: 'Coast Lodge',
+      );
+      await show(
+        tester,
+        _answer('HOSPITALITY', message: 'THREAD'),
+        eventVenue: venue,
+      );
+      expect(find.text('View venue'), findsOneWidget);
+      expect(find.text('Follow'), findsOneWidget);
+      expect(find.text('Message'), findsOneWidget);
+      expect(find.text('Book a room'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'a conflicting response cannot expose actions from a different venue',
+    (tester) async {
+      const venue = StoryShopBrand(
+        id: 'uuid-1',
+        bizId: 'BIZ-2',
+        name: 'Coast Lodge',
+      );
+      await show(
+        tester,
+        _answer('HOSPITALITY', message: 'THREAD'),
+        eventVenue: venue,
+      );
+      expect(find.text('View venue'), findsOneWidget);
+      expect(find.text('Follow'), findsNothing);
+      expect(find.text('Message'), findsNothing);
+      expect(find.text('Auntie Muni'), findsNothing);
+    },
+  );
 
   group('one main button per vertical', () {
     for (final (name, vertical, item, label, detail) in [

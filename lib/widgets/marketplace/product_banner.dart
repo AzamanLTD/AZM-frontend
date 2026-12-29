@@ -65,7 +65,90 @@ class ProductBanner extends StatefulWidget {
   State<ProductBanner> createState() => _ProductBannerState();
 }
 
-class _ProductBannerState extends State<ProductBanner> {
+class _ProductBannerState extends State<ProductBanner>
+    with SingleTickerProviderStateMixin {
+  late final _pull = AnimationController(
+    vsync: this,
+    lowerBound: -1,
+    upperBound: 1,
+    value: 0,
+  );
+  bool _tracking = false;
+
+  @override
+  void dispose() {
+    _pull.dispose();
+    super.dispose();
+  }
+
+  // Only photo transforms listen to the finger. Never relayout prices or
+  // change the order target until the user releases the gesture.
+  Widget _photo(int offset, AzTier tier, Widget child) => AnimatedBuilder(
+    animation: _pull,
+    child: child,
+    builder: (context, photo) {
+      if (tier != AzTier.full) return photo!;
+      final d = _pull.value;
+      final lead = offset == 0;
+      return Transform.translate(
+        key: ValueKey('product-pull-$offset'),
+        offset: Offset(
+          d *
+              (lead
+                  ? 21
+                  : offset == 1
+                  ? 6
+                  : 2),
+          lead ? -4 * d.abs() : 0,
+        ),
+        child: Transform.rotate(
+          angle: d * (lead ? .074 : -.024),
+          alignment: Alignment.bottomCenter,
+          child: Transform.scale(
+            scale: 1 + d.abs() * (lead ? -.036 : .028),
+            child: photo,
+          ),
+        ),
+      );
+    },
+  );
+
+  void _finish({double? speed}) {
+    if (!_tracking) return;
+    _tracking = false;
+    if (speed != null &&
+        (drag.abs() > 26 || (speed.abs() > 350 && drag.abs() > 6))) {
+      move((speed.abs() > 350 ? speed : drag) < 0 ? 1 : -1);
+    }
+    if (_pull.value != 0) {
+      _pull.animateTo(
+        0,
+        duration: const Duration(milliseconds: 190),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  Widget _surface({required Widget child}) => Listener(
+    onPointerCancel: (_) => _finish(),
+    child: GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) {
+        _tracking = true;
+        _pull.stop();
+        drag = 0;
+      },
+      onHorizontalDragUpdate: (d) {
+        if (!_tracking) return;
+        drag += d.delta.dx;
+        _pull.value = drag / (drag.abs() + 48);
+      },
+      onHorizontalDragCancel: _finish,
+      onHorizontalDragEnd: (d) => _finish(speed: d.primaryVelocity ?? 0),
+      child: child,
+    ),
+  );
+
   String? selected;
   double drag = 0;
   int get current {
@@ -132,16 +215,7 @@ class _ProductBannerState extends State<ProductBanner> {
       color: widget.fill,
       borderRadius: BorderRadius.circular(28),
       clipBehavior: Clip.antiAlias,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onHorizontalDragStart: (_) => drag = 0,
-        onHorizontalDragUpdate: (d) => drag += d.delta.dx,
-        onHorizontalDragEnd: (d) {
-          final speed = d.primaryVelocity ?? 0;
-          if (drag.abs() > 26 || speed.abs() > 350) {
-            move((speed.abs() > 350 ? speed : drag) < 0 ? 1 : -1);
-          }
-        },
+      child: _surface(
         child: InkWell(
           onTap: active.open,
           child: Padding(
@@ -233,22 +307,26 @@ class _ProductBannerState extends State<ProductBanner> {
                                 child: AnimatedRotation(
                                   turns: split ? 0 : offset * .017,
                                   duration: duration,
-                                  child: ClipRRect(
-                                    borderRadius: BorderRadius.circular(
-                                      lead ? 21 : 14,
-                                    ),
-                                    child: lead
-                                        ? ExcludeSemantics(child: item.photo)
-                                        : Semantics(
-                                            button: true,
-                                            label: 'Show ${item.title}',
-                                            child: GestureDetector(
-                                              onTap: () => move(offset),
-                                              child: ExcludeSemantics(
-                                                child: item.photo,
+                                  child: _photo(
+                                    offset,
+                                    tier,
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(
+                                        lead ? 21 : 14,
+                                      ),
+                                      child: lead
+                                          ? ExcludeSemantics(child: item.photo)
+                                          : Semantics(
+                                              button: true,
+                                              label: 'Show ${item.title}',
+                                              child: GestureDetector(
+                                                onTap: () => move(offset),
+                                                child: ExcludeSemantics(
+                                                  child: item.photo,
+                                                ),
                                               ),
                                             ),
-                                          ),
+                                    ),
                                   ),
                                 ),
                               );
