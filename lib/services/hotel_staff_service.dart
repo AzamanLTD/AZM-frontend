@@ -12,7 +12,7 @@
 //                PATCH /reservations/:id/checkout
 //                GET  /business-os/hotel/rooms?status=AVAILABLE
 //                POST /business-os/hotel/front-desk/:id/move-room
-//                     { newRoomId, reason }
+//                     { newRoomId, reason, expectedRoomId, expectedStatus }
 //
 // The same routes and rights as the business portal; the server decides.
 // A photo is uploaded first (POST /chat/upload/image) and sent as its https
@@ -230,21 +230,76 @@ class HotelStaffService {
     );
     final d = _decode(res.body);
     final rooms = d is Map ? d['rooms'] : null;
-    return rooms is List
-        ? rooms.map(StaffRoom.fromJson).whereType<StaffRoom>().toList()
-        : const [];
+    if (res.statusCode != 200 ||
+        d is! Map ||
+        d['success'] != true ||
+        rooms is! List) {
+      throw const FormatException('Room availability was not confirmed.');
+    }
+    final seen = <String>{};
+    final ready = <StaffRoom>[];
+    for (final row in rooms) {
+      final room = StaffRoom.fromJson(row);
+      if (row is! Map ||
+          room == null ||
+          !seen.add(room.id) ||
+          (row.containsKey('businessProfileId') &&
+              row['businessProfileId'] != workplaceId)) {
+        throw const FormatException('Could not verify this hotel’s rooms.');
+      }
+      if (room.status == 'AVAILABLE') ready.add(room);
+    }
+    return ready;
   }
 
   Future<void> moveRoom(
     String reservationId, {
     required String newRoomId,
     required String reason,
+    required String expectedRoomId,
+    required String expectedStatus,
   }) async {
-    await _api.post(
+    if (workplaceId == null ||
+        workplaceId!.trim().isEmpty ||
+        reservationId.trim().isEmpty ||
+        expectedRoomId.trim().isEmpty ||
+        expectedRoomId == newRoomId ||
+        newRoomId.trim().isEmpty ||
+        !const {
+          'PENDING',
+          'CONFIRMED',
+          'CHECKED_IN',
+        }.contains(expectedStatus) ||
+        reason.trim().isEmpty) {
+      throw const FormatException(
+        'Check the reservation and room before moving.',
+      );
+    }
+    final response = await _api.post(
       '/business-os/hotel/front-desk/${Uri.encodeComponent(reservationId)}/move-room',
-      {'newRoomId': newRoomId, 'reason': reason.trim()},
+      {
+        'newRoomId': newRoomId,
+        'reason': reason.trim(),
+        'expectedRoomId': expectedRoomId,
+        'expectedStatus': expectedStatus,
+      },
       headers: _headers,
     );
+    final body = _decode(response.body);
+    final data = body is Map ? body['data'] : null;
+    final moved = data is Map ? data['reservation'] : null;
+    if (response.statusCode != 200 ||
+        body is! Map ||
+        body['success'] == false ||
+        data is! Map ||
+        data['ok'] != true ||
+        moved is! Map ||
+        moved['id'] != reservationId ||
+        moved['businessProfileId'] != workplaceId ||
+        moved['serviceItemId'] != newRoomId ||
+        moved['status'] != expectedStatus) {
+      throw const FormatException('Room move was not confirmed.');
+    }
   }
 }
 
