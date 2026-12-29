@@ -50,6 +50,7 @@ class _Hotel extends BusinessServer {
     'dayStayUntil': null,
   };
   List<Json> calendar = [];
+  Json? statusReply;
   final rooms = <String, Json>{
     'r1': _room('r1', '101'),
     'r2': _room('r2', '102', status: 'CLEANING'),
@@ -88,6 +89,11 @@ class _Hotel extends BusinessServer {
       );
     }
     final parts = path.split('/');
+    if (path.endsWith('/status') && rooms.containsKey(parts[3])) {
+      if (statusReply case final reply?) return (200, reply);
+      rooms[parts[3]] = {...rooms[parts[3]]!, ...body};
+      return (200, {'success': true, 'room': rooms[parts[3]]});
+    }
     if (parts.length == 4 && rooms.containsKey(parts[3])) {
       rooms[parts[3]] = {...rooms[parts[3]]!, ...body};
       return (200, {'data': rooms[parts[3]]});
@@ -294,9 +300,64 @@ void main() {
     expect(byKey('rooms-prices'), findsNothing);
     await tapKey(tester, 'room-r1');
     expect(byKey('room-close'), findsNothing);
+    expect(byKey('room-maintenance'), findsNothing);
     await tapKey(tester, 'room-details');
     expect(byKey('room-away'), findsNothing);
     expect(byKey('room-picture-add'), findsNothing);
+  });
+
+  testWidgets('maintenance changes only the confirmed room status', (
+    tester,
+  ) async {
+    final hotel = _Hotel();
+    hotel.rooms['r1']!['blocks'] = [
+      {'id': 'b', 'firstDay': '2030-01-03', 'lastDay': '2030-01-04'},
+    ];
+    await _show(tester, hotel);
+    await tapKey(tester, 'room-r1');
+    await tapKey(tester, 'room-maintenance');
+    expect(hotel.said, isEmpty);
+    await tester.tap(find.text('Start maintenance'));
+    await settle(tester);
+    expect(hotel.last.method, 'PATCH');
+    expect(hotel.last.path, '/hotel/rooms/r1/status');
+    expect(hotel.last.body, {'status': 'MAINTENANCE'});
+    expect(find.text('End maintenance'), findsOneWidget);
+    await tapKey(tester, 'room-maintenance');
+    expect(hotel.said, hasLength(1));
+    await tester.tap(find.text('Mark ready'));
+    await settle(tester);
+    expect(hotel.said, hasLength(2));
+    expect(hotel.last.body, {'status': 'AVAILABLE'});
+    expect(find.text('Close for maintenance'), findsOneWidget);
+    expect(byKey('closed-b'), findsOneWidget);
+  });
+
+  testWidgets('a different room cannot confirm maintenance', (tester) async {
+    final hotel = _Hotel()
+      ..statusReply = {
+        'success': true,
+        'room': _room('r2', '102', status: 'MAINTENANCE'),
+      };
+    await _show(tester, hotel);
+    await tapKey(tester, 'room-r1');
+    await tapKey(tester, 'room-maintenance');
+    await tester.tap(find.text('Start maintenance'));
+    await settle(tester);
+    expect(hotel.said, hasLength(1));
+    expect(find.text('Room 101 is out of service.'), findsNothing);
+    expect(find.text('Close for maintenance'), findsOneWidget);
+  });
+
+  test('maintenance leaves held, retired and unknown rooms alone', () {
+    for (final row in [
+      _room('r', '101', retired: true, status: 'MAINTENANCE'),
+      _room('r', '101')..['currentReservationId'] = 'guest',
+      for (final status in ['OCCUPIED', 'RESERVED', 'CLEANING', ''])
+        _room('r', '101', status: status),
+    ]) {
+      expect(Room.fromJson(row).canChangeMaintenance, isFalse);
+    }
   });
 
   testWidgets('a room is put away after a word, and comes back', (

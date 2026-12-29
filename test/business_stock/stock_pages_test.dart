@@ -85,6 +85,7 @@ class _Shop extends BusinessServer {
   /// The next write happens, and its answer is lost on the way back.
   bool loseAnswer = false;
   Json receiptReply = {};
+  Json supplierReply = {};
   Json expenseReply = {};
 
   Answer _duties(String? kind) {
@@ -203,7 +204,13 @@ class _Shop extends BusinessServer {
         return (200, {'success': true});
       }
       suppliers = [...suppliers]..[at] = {...suppliers[at], ...body};
-      return (200, {'success': true, 'supplier': suppliers[at]});
+      return (
+        200,
+        {
+          'success': true,
+          'supplier': {...suppliers[at], ...supplierReply},
+        },
+      );
     }
     if (method == 'POST' && path == '/retail/stock-counts') {
       final made = {
@@ -895,6 +902,77 @@ void main() {
   });
 
   group('suppliers', () {
+    const supplier = SupplierScreen(businessId: 'biz', supplierId: 's1');
+
+    testWidgets('a manager can add and clear a supplier email', (tester) async {
+      final server = _Shop();
+      await _show(tester, server, supplier);
+      await tapKey(tester, 'supplier-email');
+      await typeIn(tester, 'supplier-field', ' orders@example.com ');
+      await tapKey(tester, 'supplier-save');
+      expect(server.last.body, {'email': 'orders@example.com'});
+      expect(find.text('orders@example.com'), findsOneWidget);
+      await tapKey(tester, 'supplier-email');
+      await typeIn(tester, 'supplier-field', '');
+      await tapKey(tester, 'supplier-save');
+      expect(server.last.body, {'email': ''});
+      expect(find.text('orders@example.com'), findsNothing);
+    });
+
+    testWidgets('a viewer can read the email without editing it', (
+      tester,
+    ) async {
+      final server = _Shop(owner: false, rights: ['retail.view'])
+        ..suppliers = [
+          {..._makola, 'email': 'orders@example.com'},
+        ];
+      await _show(tester, server, supplier);
+      expect(find.text('orders@example.com'), findsOneWidget);
+      await tapKey(tester, 'supplier-email');
+      expect(byKey('supplier-field'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+
+    testWidgets('a different supplier or stale email cannot confirm an edit', (
+      tester,
+    ) async {
+      final server = _Shop();
+      await _show(tester, server, supplier);
+      await tapKey(tester, 'supplier-email');
+      await typeIn(tester, 'supplier-field', 'orders@example.com');
+      for (final reply in [
+        {'id': 's2'},
+        {'email': 'old@example.com'},
+      ]) {
+        server.supplierReply = reply;
+        await tapKey(tester, 'supplier-save');
+        expect(byKey('supplier-error'), findsOneWidget);
+        expect(byKey('supplier-field'), findsOneWidget);
+      }
+    });
+
+    testWidgets('older orders can be outside the latest 100 purchases', (
+      tester,
+    ) async {
+      final server = _Shop()
+        ..suppliers = [
+          _makola,
+          {'id': 's2', 'name': 'Kwame'},
+        ]
+        ..orders = List.generate(
+          100,
+          (i) => _order('$i', [_line('l$i', 'g-rice', 'Rice', 1)]),
+        );
+      await _show(
+        tester,
+        server,
+        const SupplierScreen(businessId: 'biz', supplierId: 's2'),
+      );
+      await tapKey(tester, 'supplier-hide');
+      expect(server.last.body, {'isActive': false});
+      expect(byKey('supplier-show'), findsOneWidget);
+    });
+
     testWidgets('somebody with orders is hidden, somebody without can go', (
       tester,
     ) async {

@@ -130,16 +130,54 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
     }
   }
 
+  Future<void> _maintenance(Room r) async {
+    final workplace = widget.businessId;
+    final start = !r.underRepair;
+    final yes = await AzamanConfirmSheet.show(
+      context,
+      title: start ? 'Take ${r.name} out of service?' : 'Is ${r.name} ready?',
+      message: start
+          ? 'Guests cannot book this room for any date until you mark it '
+                'ready. Existing bookings can prevent this change.'
+          : 'Confirm that repairs are finished and the room is clean. '
+                'Any dates you closed separately will stay closed.',
+      confirmLabel: start ? 'Start maintenance' : 'Mark ready',
+      cancelLabel: 'Cancel',
+    );
+    if (yes != true || !mounted || widget.businessId != workplace) return;
+    final hands = ref.read(handsProvider(workplace)).asData?.value;
+    final rooms = ref.read(roomsProvider(workplace)).asData?.value;
+    if (widget.roomId != r.id ||
+        hands?.can('hotel.rooms.manage') != true ||
+        rooms?.any(
+              (room) =>
+                  room.id == r.id &&
+                  room.status == r.status &&
+                  room.canChangeMaintenance,
+            ) !=
+            true) {
+      say(context, 'Check your access and the room status.', problem: true);
+      return;
+    }
+    await _act(
+      (api) => api.setMaintenance(r, active: start),
+      start
+          ? '${r.name} is out of service.'
+          : 'Maintenance ended for ${r.name}.',
+    );
+  }
+
   Future<void> _openAgain(Room r, Closed c) async {
     final yes = await AzamanConfirmSheet.show(
       context,
       title: 'Open ${r.name} again?',
-      message: 'Guests can book it for ${c.days}.',
+      message:
+          'Remove the closure for ${c.days}? Other restrictions still apply.',
       confirmLabel: 'Open it',
       cancelLabel: 'Keep it closed',
     );
     if (yes == true) {
-      await _act((api) => api.open(c.id), '${r.name} is open again.');
+      await _act((api) => api.open(c.id), 'Closure removed for ${c.days}.');
     }
   }
 
@@ -297,6 +335,19 @@ class _RoomScreenState extends ConsumerState<RoomScreen> {
                       context,
                       CloseRoomSteps(businessId: widget.businessId, room: r),
                     ),
+                  ),
+                if (may && r.canChangeMaintenance)
+                  SettingsRow(
+                    key: const ValueKey('room-maintenance'),
+                    look: look,
+                    icon: HugeIconsStroke.wrench01,
+                    title: r.underRepair
+                        ? 'End maintenance'
+                        : 'Close for maintenance',
+                    subtitle: r.underRepair
+                        ? 'Out of service until marked ready'
+                        : 'No end date needed',
+                    onTap: _busy ? null : () => _maintenance(r),
                   ),
               ],
             ),

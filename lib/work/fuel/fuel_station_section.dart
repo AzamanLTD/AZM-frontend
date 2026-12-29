@@ -170,6 +170,7 @@ class _FuelStationSectionState extends ConsumerState<FuelStationSection>
         if (widget.access.can(kFuelBoardRight)) ...[
           FuelBoardBody(
             key: const ValueKey('work-fuel-board'),
+            canAudit: widget.access.can('audit.view'),
             businessId: widget.access.business.id,
             tone: AzTwoTone.of(ref.watch(themeProvider)),
             clock: widget.clock,

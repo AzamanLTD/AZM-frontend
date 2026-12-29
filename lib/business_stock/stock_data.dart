@@ -480,19 +480,31 @@ class StockApi extends BusinessApi {
     ).nonNulls,
   ];
 
-  Future<Supplier> addSupplier(String name, {String? phone}) async => _sure(
-    Supplier.read(
-      readMap(
-        (await post(_suppliers, {'name': name, 'phone': ?phone}))['supplier'],
-      ),
-    ),
-  );
+  Future<Supplier> addSupplier(String name, {String? phone}) async {
+    final details = {'name': name, 'phone': ?phone};
+    return _confirmedSupplier(await post(_suppliers, details), details);
+  }
 
-  Future<Supplier> putRight(String id, Json what) async => _sure(
-    Supplier.read(
-      readMap((await patch('$_suppliers/${inPath(id)}', what))['supplier']),
-    ),
-  );
+  Future<Supplier> putRight(String id, Json what) async {
+    final reply = await patch('$_suppliers/${inPath(id)}', what);
+    return _confirmedSupplier(reply, what, id: id);
+  }
+
+  Supplier _confirmedSupplier(Json reply, Json sent, {String? id}) {
+    final row = readMap(reply['supplier']);
+    final supplier = _sure(Supplier.read(row));
+    if ((id != null && supplier.id != id) ||
+        !sent.entries.every((entry) {
+          final value = entry.value;
+          final expected = value is String ? readText(value) : value;
+          final actual = row[entry.key];
+          return row.containsKey(entry.key) &&
+              (actual is String ? readText(actual) : actual) == expected;
+        })) {
+      throw const FormatException('The server did not confirm this supplier.');
+    }
+    return supplier;
+  }
 
   Future<void> removeSupplier(String id) => remove('$_suppliers/${inPath(id)}');
 

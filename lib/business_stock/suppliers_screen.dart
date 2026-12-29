@@ -142,6 +142,7 @@ enum _Detail {
   name('Name', 'name', 200, HugeIconsStroke.store01),
   person('Who to ask for', 'contactName', 200, HugeIconsStroke.user),
   phone('Phone', 'phone', 50, HugeIconsStroke.call02),
+  email('Email', 'email', 200, HugeIconsStroke.mail01),
   place('Where they are', 'address', 500, HugeIconsStroke.location01),
   notes('Good to know', 'notes', 1000, HugeIconsStroke.note01);
 
@@ -156,6 +157,7 @@ enum _Detail {
     name => s.name,
     person => s.person,
     phone => s.phone,
+    email => s.email,
     place => s.place,
     notes => s.notes,
   };
@@ -303,7 +305,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                             'They can be chosen again.',
                           ),
                         )
-                      else if (theirs.isNotEmpty)
+                      else
                         SettingsRow(
                           key: const ValueKey('supplier-hide'),
                           look: look,
@@ -314,8 +316,10 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                             (api) => api.putRight(s.id, {'isActive': false}),
                             'Hidden. Their orders stay.',
                           ),
-                        )
-                      else
+                        ),
+                      // Older orders may fall outside the recent list. The
+                      // server checks all purchases before allowing removal.
+                      if (!s.hidden && theirs.isEmpty)
                         SettingsRow(
                           key: const ValueKey('supplier-remove'),
                           look: look,
@@ -402,10 +406,16 @@ class _PutRightState extends ConsumerState<_PutRight>
             label: _d.label,
             autofocus: true,
             lines: _d == _Detail.notes || _d == _Detail.place ? 4 : 1,
-            keyboard: _d == _Detail.phone ? TextInputType.phone : null,
-            capitals: _d == _Detail.name || _d == _Detail.person
-                ? TextCapitalization.words
-                : TextCapitalization.sentences,
+            keyboard: switch (_d) {
+              _Detail.phone => TextInputType.phone,
+              _Detail.email => TextInputType.emailAddress,
+              _ => null,
+            },
+            capitals: switch (_d) {
+              _Detail.name || _Detail.person => TextCapitalization.words,
+              _Detail.email => TextCapitalization.none,
+              _ => TextCapitalization.sentences,
+            },
             only: [LengthLimitingTextInputFormatter(_d.longest)],
             onChanged: () => setState(() {}),
             onDone: _save,

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'package:azaman/business_ride/parcel_data.dart';
+import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/notification_model.dart';
@@ -298,6 +300,33 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     // Dedup: don't add if we already have this id
     if (state.any((n) => n.id == notification.id)) return;
     state = [notification, ...state];
+    // A notice is only a hint. Read the collection code and status again
+    // through the authenticated endpoint, even if the waybill is open.
+    final payload = notification.actionPayload;
+    final parcel = payload?['parcelId'];
+    final request = payload?['requestId'];
+    if (payload?['type'] == 'PARCEL_UPDATE' &&
+        parcel is String &&
+        isParcelId(parcel)) {
+      if (_ref.exists(myParcelProvider(parcel))) {
+        _ref.invalidate(myParcelProvider(parcel));
+      }
+      if (_ref.exists(myParcelsProvider)) {
+        _ref.invalidate(myParcelsProvider);
+      }
+      if (_ref.exists(myParcelRequestsProvider)) {
+        _ref.invalidate(myParcelRequestsProvider);
+      }
+    } else if (payload?['type'] == 'PARCEL_REQUEST_DECLINED' &&
+        request is String &&
+        isParcelId(request)) {
+      if (_ref.exists(declinedParcelProvider(request))) {
+        _ref.invalidate(declinedParcelProvider(request));
+      }
+      if (_ref.exists(myParcelRequestsProvider)) {
+        _ref.invalidate(myParcelRequestsProvider);
+      }
+    }
   }
 
   /// Durable, owner-scoped dismissal — the honest delete.
