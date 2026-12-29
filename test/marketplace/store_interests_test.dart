@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:azaman/marketplace/browse/store_interests.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,6 +39,39 @@ Future<ProviderContainer> session(String? id) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test(
+    'category counts expire together without extending the window on each visit',
+    () async {
+      var now = DateTime.utc(2026, 12, 1);
+      StoreInterestController spawn() {
+        final c = StoreInterestController('42', clock: () => now);
+        addTearDown(c.dispose);
+        return c;
+      }
+
+      final original = spawn();
+      await original.setEnabled(true);
+      await original.visit(store('coat'));
+      now = now.add(const Duration(days: 29));
+      await original.visit(store('shirt'));
+      expect(original.state.counts, {'RETAIL_FASHION': 2});
+      now = now.add(const Duration(days: 1));
+      final reopened = spawn();
+      await reopened.settled;
+      expect(reopened.state.enabled, isTrue);
+      expect(reopened.state.counts, isEmpty);
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getString(prefs.getKeys().single),
+        isNot(contains('RETAIL_FASHION')),
+      );
+      await reopened.visit(store('phone', group: 'RETAIL_PHONES'));
+      now = now.add(const Duration(days: 31));
+      await reopened.visit(store('shirt'));
+      expect(reopened.state.counts, {'RETAIL_FASHION': 1});
+    },
+  );
+
   test('no account or consent means no stored categories', () async {
     final prefs = await SharedPreferences.getInstance();
     final guest = await session(null);
@@ -68,7 +103,14 @@ void main() {
       final key = prefs.getKeys().single;
       expect(
         prefs.getString(key),
-        '{"enabled":true,"counts":{"RETAIL_FASHION":8,"CAFE_COFFEE":1}}',
+        jsonEncode({
+          'enabled': true,
+          'counts': {'RETAIL_FASHION': 8, 'CAFE_COFFEE': 1},
+          'resetDay':
+              (DateTime.now().millisecondsSinceEpoch ~/
+                  Duration.millisecondsPerDay) +
+              30,
+        }),
       );
       final next = await session('43');
       expect(next.read(storeInterestsProvider).enabled, isFalse);

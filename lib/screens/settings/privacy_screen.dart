@@ -276,7 +276,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
                   icon: HugeIconsStroke.shoppingBag01,
                   title: 'Personalised suggestions',
                   subtitle:
-                      'Use counts of Shop and Eat categories you browse on this device. Turning this off clears them.',
+                      'Use Shop and Eat category counts on this device. Counts reset every 30 days or when you turn this off.',
                   value: interests.loading ? null : interests.enabled,
                   saving: interests.saving,
                   problem: interests.failed

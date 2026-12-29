@@ -111,12 +111,26 @@ final storeInterestsProvider =
 /// Changes are serialised. A clear or opt-out queued behind a visit must win.
 /// Only the presence of a valid enabled preference grants permission.
 class StoreInterestController extends StateNotifier<StoreInterests> {
-  StoreInterestController(this._account)
-    : super(StoreInterests(loading: _account != null)) {
+  StoreInterestController(this._account, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now,
+      super(StoreInterests(loading: _account != null)) {
     _tail = _load();
   }
 
   final String? _account;
+  final DateTime Function() _clock;
+  // A coarse reset day for the whole set, never a time for individual visits.
+  int get _today =>
+      _clock().millisecondsSinceEpoch ~/ Duration.millisecondsPerDay;
+  int? _resetDay;
+  bool get _expired {
+    final reset = _resetDay;
+    return reset == null || reset <= _today || reset > _today + 30;
+  }
+
+  String _payload(Map<String, int> counts, int reset) =>
+      jsonEncode({'enabled': true, 'counts': counts, 'resetDay': reset});
+
   late Future<void> _tail;
   Future<void> get settled => _tail;
   String get _key =>
@@ -133,6 +147,16 @@ class StoreInterestController extends StateNotifier<StoreInterests> {
         if (entry is Map &&
             entry['enabled'] == true &&
             entry['counts'] is Map) {
+          final reset = entry['resetDay'];
+          _resetDay = reset is int ? reset : null;
+          if (_expired) {
+            _resetDay = _today + 30;
+            if (!await prefs.setString(_key, _payload({}, _resetDay!))) {
+              throw StateError('Could not reset interests');
+            }
+            if (mounted) state = const StoreInterests(enabled: true);
+            return;
+          }
           final counts = <String, int>{};
           for (final key in _groups.values.expand((group) => group)) {
             final n = entry['counts'][key];
@@ -171,10 +195,12 @@ class StoreInterestController extends StateNotifier<StoreInterests> {
     return _tail = _tail.then((_) async {
       if (!mounted || ((topic != null || clearOnly) && !state.enabled)) return;
       final previous = state;
+      final fresh = topic == null || _expired;
+      final reset = fresh ? _today + 30 : _resetDay!;
       final counts = <String, int>{};
       if (topic != null) {
-        if (previous.failed || previous.counts[topic] == 8) return;
-        counts.addAll(previous.counts);
+        if (previous.failed || (!fresh && previous.counts[topic] == 8)) return;
+        if (!fresh) counts.addAll(previous.counts);
         counts[topic] = (counts[topic] ?? 0) + 1;
       } else {
         state = StoreInterests(
@@ -186,12 +212,10 @@ class StoreInterestController extends StateNotifier<StoreInterests> {
       try {
         final prefs = await SharedPreferences.getInstance();
         final saved = enabled
-            ? await prefs.setString(
-                _key,
-                jsonEncode({'enabled': true, 'counts': counts}),
-              )
+            ? await prefs.setString(_key, _payload(counts, reset))
             : await prefs.remove(_key);
         if (!saved) throw StateError('Preference not saved');
+        _resetDay = enabled ? reset : null;
         if (mounted) {
           state = StoreInterests(
             enabled: enabled,
