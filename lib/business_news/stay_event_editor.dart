@@ -25,6 +25,11 @@ bool mayPublishStayEvent(Hands? hands) =>
     hands.kind == 'HOSPITALITY' &&
     hands.can('marketing.publish');
 
+bool mayAdmitStayEvent(Hands? hands) =>
+    hands != null &&
+    hands.kind == 'HOSPITALITY' &&
+    hands.can('hotel.events.admit');
+
 /// A hotel can publish a public dated listing from News without navigating
 /// through the personal story camera or the 24-hour advertisement flow.
 class StayEventEditor extends ConsumerStatefulWidget {
@@ -33,7 +38,9 @@ class StayEventEditor extends ConsumerStatefulWidget {
     required this.id,
     required this.tone,
     required this.look,
+    this.entryOnly = false,
   });
+  final bool entryOnly;
   final String id;
   final AzTwoTone tone;
   final SettingsLook look;
@@ -60,6 +67,19 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   bool _busy = false;
   bool _uncertain = false;
   String? _notice;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.entryOnly) {
+      _attendance = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final account = ref.read(authProvider).user?.id;
+        if (account != null && account.isNotEmpty) _readAttendance(account);
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -144,8 +164,20 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       ref.read(authProvider).user?.id == account &&
       mayPublishStayEvent(ref.read(handsProvider(widget.id)).asData?.value);
 
+  bool _allowedAtDoor(String account) {
+    if (!mounted ||
+        account.isEmpty ||
+        ref.read(authProvider).user?.id != account) {
+      return false;
+    }
+    final access = ref.read(handsProvider(widget.id));
+    return !access.isLoading &&
+        !access.hasError &&
+        mayAdmitStayEvent(access.asData?.value);
+  }
+
   Future<void> _readAttendance(String account) async {
-    if (_busy || !_allowed(account)) return;
+    if (_busy || !_allowedAtDoor(account)) return;
     setState(() {
       _attendance = true;
       _busy = true;
@@ -158,9 +190,9 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         ref.read(apiClientProvider),
         widget.id,
       );
-      if (_allowed(account)) setState(() => _report = events);
+      if (_allowedAtDoor(account)) setState(() => _report = events);
     } catch (_) {
-      if (_allowed(account)) {
+      if (_allowedAtDoor(account)) {
         setState(
           () => _notice =
               'Could not read attendance. Check your access and try again.',
@@ -173,7 +205,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
 
   Future<void> _scan(String account, EventAttendance event) async {
     if (_busy ||
-        !_allowed(account) ||
+        !_allowedAtDoor(account) ||
         !event.open ||
         event.hotel != widget.id) {
       return;
@@ -188,25 +220,25 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         context,
         title: event.title,
       );
-      if (pass == null || !_allowed(account)) return;
+      if (pass == null || !_allowedAtDoor(account)) return;
       if (!isEventPass(pass)) {
         setState(() => _notice = 'This is not an event entry code.');
         return;
       }
       final api = ref.read(apiClientProvider);
       await event.admit(api, pass);
-      if (!_allowed(account)) return;
+      if (!_allowedAtDoor(account)) return;
       setState(() => _notice = 'Entry confirmed for one guest.');
       try {
         final events = await EventAttendance.load(api, widget.id);
-        if (_allowed(account)) {
+        if (_allowedAtDoor(account)) {
           setState(() {
             _report = events;
             if (!events.any((e) => e.id == event.id)) _scanned = null;
           });
         }
       } catch (_) {
-        if (_allowed(account)) {
+        if (_allowedAtDoor(account)) {
           setState(() {
             _report = null;
             _scanned = null;
@@ -216,12 +248,19 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         }
       }
     } catch (error) {
-      if (!_allowed(account)) return;
+      if (!_allowedAtDoor(account)) return;
+      if (error is ApiException && error.statusCode == 403) {
+        setState(() {
+          _scanned = null;
+          _report = null;
+          _notice = 'You cannot admit guests for this hotel.';
+        });
+        return;
+      }
       setState(
         () => _notice = switch (error is ApiException
             ? error.statusCode
             : null) {
-          403 => 'You cannot admit guests for this hotel.',
           409 =>
             'Entry refused. Check the event and ask the guest to refresh their code.',
           _ =>
@@ -273,18 +312,19 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         onTap: _busy ? null : () => _readAttendance(account),
       ),
       const SizedBox(height: 10),
-      SettingsButton(
-        look: look,
-        label: 'Back',
-        onTap: _busy
-            ? null
-            : () => setState(() {
-                _attendance = false;
-                _scanned = null;
-                _notice = null;
-                _report = null;
-              }),
-      ),
+      if (!widget.entryOnly)
+        SettingsButton(
+          look: look,
+          label: 'Back',
+          onTap: _busy
+              ? null
+              : () => setState(() {
+                  _attendance = false;
+                  _scanned = null;
+                  _notice = null;
+                  _report = null;
+                }),
+        ),
     ];
   }
 
@@ -543,12 +583,17 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     final capacityIssue = StayEventDraft.capacityIssue(_capacity.text);
     final hands = ref.watch(handsProvider(widget.id)).asData?.value;
     final user = ref.watch(authProvider.select((s) => s.user?.id));
-    if (!mayPublishStayEvent(hands)) return const SizedBox.shrink();
+    final canAdmit = mayAdmitStayEvent(hands);
+    if (widget.entryOnly
+        ? !canAdmit || user == null || user.isEmpty
+        : !mayPublishStayEvent(hands)) {
+      return const SizedBox.shrink();
+    }
     final format = DateFormat('d MMM yyyy, HH:mm', 'en_US');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_attendance && user != null)
+        if ((widget.entryOnly || _attendance) && canAdmit && user != null)
           ..._attendanceControls(user, format)
         else if (_manage && user != null)
           ..._schedule(user, format)
@@ -571,13 +616,15 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
               label: 'Manage upcoming events',
               onTap: _busy ? null : () => _loadSchedule(user),
             ),
-            const SizedBox(height: 10),
-            SettingsButton(
-              key: const ValueKey('event-attendance'),
-              look: look,
-              label: 'Scan entry codes and view attendance',
-              onTap: _busy ? null : () => _readAttendance(user),
-            ),
+            if (canAdmit) ...[
+              const SizedBox(height: 10),
+              SettingsButton(
+                key: const ValueKey('event-attendance'),
+                look: look,
+                label: 'Scan entry codes and view attendance',
+                onTap: _busy ? null : () => _readAttendance(user),
+              ),
+            ],
           ],
         ] else ...[
           SettingsNote(
