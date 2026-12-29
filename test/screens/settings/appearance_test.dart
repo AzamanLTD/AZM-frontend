@@ -58,7 +58,6 @@ void main() {
             disableAnimations: phoneStill,
           ),
           child: MaterialApp(
-            useInheritedMediaQuery: true,
             builder: (context, child) => AzTextSizeScope(
               child: MediaQuery(
                 data: MediaQuery.of(context).copyWith(

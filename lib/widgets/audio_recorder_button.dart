@@ -131,7 +131,10 @@ class VoiceRecorderController extends ChangeNotifier {
   double get cancelProgress => (_dx / cancelDx).clamp(0.0, 1.0);
 
   void _emit() {
-    ChatSounds.setBusy(this, !_disposed && active);
+    ChatSounds.setBusy(
+      this,
+      !_disposed && (_starting || _finishing || _recording),
+    );
     if (!_disposed) notifyListeners();
   }
 

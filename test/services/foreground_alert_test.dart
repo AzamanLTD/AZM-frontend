@@ -97,11 +97,17 @@ void main() {
       ('FRIEND_CHAT', 'friendshipId', 'friend'),
       ('GROUP_CHAT', 'groupId', 'group'),
       ('STORE_MESSAGE', 'businessId', 'business'),
+      ('BUSINESS_UPDATE', 'businessId', 'business'),
     ]) {
       final push = RemoteMessage(
         notification: alert,
         messageId: 'unrelated-firebase-id',
-        data: {'type': type, field: 34, 'messageId': 'chat-message'},
+        data: {
+          'type': type,
+          field: 34,
+          'messageId': 'chat-message',
+          if (type == 'BUSINESS_UPDATE') 'opens': 'CUSTOMER_CHAT',
+        },
       );
       expect(cue(push), (threadKey: '$prefix:34', messageId: 'chat-message'));
     }

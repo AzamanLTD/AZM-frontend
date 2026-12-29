@@ -531,6 +531,7 @@ class _State extends ConsumerState<PremiumChatInput> {
                         child: _hasText
                             ? AzamanSendButton(
                                 key: const ValueKey('chat_composer_send'),
+                                animate: tier == AzTier.full,
                                 accentColor: c.accent,
                                 outlineColor: c.onAccent,
                                 fillColor: c.onAccent,

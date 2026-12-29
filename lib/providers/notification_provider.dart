@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/services/chat_notice_store.dart';
+import 'package:azaman/services/delivered_chat_alerts.dart';
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/parcel_request.dart';
 import 'package:flutter/foundation.dart';
@@ -35,6 +38,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   // outranks our rejected request. Soft dismissal is permanent
   // server-side, so ids collected here never legitimately reappear.
   final Set<String> _authoritativelyDismissed = <String>{};
+  Future<void> _restoring = Future.value();
   int _session = 0;
   int _request = 0;
   // Captured at construction: dispose() must not read providers (the
@@ -53,21 +57,115 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     // The list is first asked for when the member's token appears, not only
     // when this notifier is built: a cold start builds it before sign-in has
     // finished, and an empty list that never refetches is a lie.
-    _ref.listen(authProvider.select((a) => (a.user?.id, a.user?.token)), (
-      previous,
-      next,
-    ) {
-      final signedIn = next.$2?.isNotEmpty == true;
-      if (!signedIn || previous?.$1 != next.$1) {
-        _session++;
-        _request++;
-        _authoritativelyDismissed.clear();
-        state = [];
-        _setLoad(NotificationLoadState.idle);
-      }
-      if (signedIn) fetchNotifications();
-    });
+    _ref.listen(
+      authProvider.select(
+        (a) => (a.user?.id, a.user?.token, a.sessionUnconfirmed),
+      ),
+      (previous, next) {
+        final signedIn = next.$2?.isNotEmpty == true;
+        if (!signedIn || previous?.$1 != next.$1 || previous?.$3 != next.$3) {
+          _session++;
+          _request++;
+          _authoritativelyDismissed.clear();
+          state = [];
+          _restoring = _restoreChatPreviews();
+          _setLoad(NotificationLoadState.idle);
+        }
+        if (signedIn) fetchNotifications();
+      },
+    );
+    _restoring = _restoreChatPreviews();
     fetchNotifications();
+  }
+
+  String? get _owner {
+    if (!mounted) return null;
+    final auth = _ref.read(authProvider);
+    final member = auth.user;
+    if (auth.sessionUnconfirmed ||
+        member == null ||
+        member.id.isEmpty ||
+        member.token.isEmpty) {
+      return null;
+    }
+    return member.id;
+  }
+
+  List<AppNotification> get _local =>
+      state.where((n) => ChatNoticeStore.local(n.id)).toList();
+
+  Future<void> _restoreChatPreviews() async {
+    final owner = _owner;
+    if (owner == null) return;
+    final session = _session;
+    final rows = await ChatNoticeStore.load(owner);
+    if (!mounted || _session != session || _owner != owner || rows.isEmpty) {
+      return;
+    }
+    state = [...rows, ...state];
+  }
+
+  Future<void> noteChatPreview({
+    required String ownerId,
+    required String threadKey,
+    required String messageId,
+    required String title,
+    required String body,
+  }) async {
+    if (_owner != ownerId || title.trim().isEmpty) return;
+    final session = _session;
+    final item = ChatNoticeStore.entry(
+      owner: ownerId,
+      thread: threadKey,
+      message: messageId,
+      created: DateTime.now(),
+      title: title,
+      body: body,
+    );
+    if (item == null) return;
+    await _restoring;
+    if (session != _session ||
+        _owner != ownerId ||
+        state.any((n) => n.id == item.id)) {
+      return;
+    }
+    var remaining = ChatNoticeStore.limit - 1;
+    state = [
+      item,
+      for (final row in state)
+        if (!ChatNoticeStore.local(row.id) ||
+            (ChatNoticeStore.threadOf(row) != threadKey && remaining-- > 0))
+          row,
+    ];
+    await ChatNoticeStore.save(ownerId, _local);
+  }
+
+  Future<void> clearChatPreview({
+    required String ownerId,
+    required String threadKey,
+    String? messageId,
+  }) => _clearSeen(ownerId, threadKey, messageId == null ? null : {messageId});
+
+  Future<void> _clearSeen(
+    String owner,
+    String thread,
+    Set<String>? messages,
+  ) async {
+    if (_owner != owner) return;
+    final session = _session;
+    await _restoring;
+    if (session != _session || _owner != owner) return;
+    final next = state
+        .where(
+          (n) =>
+              ChatNoticeStore.threadOf(n) != thread ||
+              (messages != null &&
+                  !messages.contains(n.actionPayload?['messageId'])),
+        )
+        .toList();
+    if (next.length == state.length) return;
+    state = next;
+    await ChatNoticeStore.save(owner, _local);
   }
 
   /// Records the load state after the current build, because a provider may
@@ -129,17 +227,17 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
       final type = raw['type']?.toString();
       if (type == 'MARKED_READ') {
         final id = raw['notificationId']?.toString();
-        if (id != null && id.isNotEmpty) {
+        if (id != null && id.isNotEmpty && !ChatNoticeStore.local(id)) {
           _applyMarkAsReadLocal(id);
         }
       } else if (type == 'MARKED_ALL_READ') {
-        _applyMarkAllAsReadLocal();
+        _applyMarkAllAsReadLocal(includeDevice: false);
       } else if (type == 'DISMISSED') {
         // Backend E (owner-scoped soft dismissal): another session of
         // this user dismissed an item — converge by hiding it here too.
         // Idempotent: an already-absent id is a no-op.
         final id = raw['notificationId']?.toString();
-        if (id != null && id.isNotEmpty) {
+        if (id != null && id.isNotEmpty && !ChatNoticeStore.local(id)) {
           _authoritativelyDismissed.add(id);
           _applyDismissedLocal(id);
         }
@@ -178,7 +276,11 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
         final List notificationsJson = body['notifications'] ?? [];
 
         // A socket alert can arrive after the server built the list.
-        final arrivals = state.where((n) => !existing.contains(n.id)).toList();
+        final arrivals = state
+            .where(
+              (n) => ChatNoticeStore.local(n.id) || !existing.contains(n.id),
+            )
+            .toList();
         final seen = arrivals.map((n) => n.id).toSet();
         final fetched = notificationsJson
             .map<AppNotification>(
@@ -190,7 +292,9 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
             )
             .where(
               (n) =>
-                  !_authoritativelyDismissed.contains(n.id) && seen.add(n.id),
+                  !ChatNoticeStore.local(n.id) &&
+                  !_authoritativelyDismissed.contains(n.id) &&
+                  seen.add(n.id),
             );
         state = [...arrivals, ...fetched];
         _setLoad(NotificationLoadState.loaded);
@@ -215,6 +319,13 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   /// event back to this user's socket room; the resulting echo is a
   /// no-op because `_applyMarkAsReadLocal` is idempotent.
   void markAsRead(String id) {
+    if (ChatNoticeStore.local(id)) {
+      final owner = _owner;
+      if (owner == null || !state.any((n) => n.id == id && !n.isRead)) return;
+      _applyMarkAsReadLocal(id);
+      unawaited(ChatNoticeStore.save(owner, _local));
+      return;
+    }
     _applyMarkAsReadLocal(id);
     _markAsReadOnServer(id);
   }
@@ -240,8 +351,15 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     final unreadCount = state.where((n) => !n.isRead).length;
     if (unreadCount == 0) return 0;
 
+    final count = _local.where((n) => !n.isRead).length;
+    final owner = _owner;
     _applyMarkAllAsReadLocal();
-    return _markAllAsReadOnServer();
+    if (count > 0 && owner != null) {
+      unawaited(ChatNoticeStore.save(owner, _local));
+    }
+    if (count == unreadCount) return count;
+    final server = await _markAllAsReadOnServer();
+    return server == null ? null : server + count;
   }
 
   Future<int?> _markAllAsReadOnServer() async {
@@ -262,7 +380,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
           // Fall through: a 200 with a non-numeric body is still a
           // success from our side; we already updated local state.
         }
-        return state.length;
+        return state.length - _local.length;
       }
       debugPrint(
         '[NotificationProvider] markAllAsRead failed: ${response.statusCode}',
@@ -290,13 +408,21 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   }
 
   /// Same as `_applyMarkAsReadLocal` but for the bulk path.
-  void _applyMarkAllAsReadLocal() {
+  void _applyMarkAllAsReadLocal({bool includeDevice = true}) {
     final hasAnyUnread = state.any((n) => !n.isRead);
     if (!hasAnyUnread) return;
-    state = state.map((n) => n.isRead ? n : n.copyWith(isRead: true)).toList();
+    state = state
+        .map(
+          (n) => n.isRead || (!includeDevice && ChatNoticeStore.local(n.id))
+              ? n
+              : n.copyWith(isRead: true),
+        )
+        .toList();
   }
 
   void addNotification(AppNotification notification) {
+    // A server row cannot impersonate a device-only notice.
+    if (ChatNoticeStore.local(notification.id)) return;
     // Dedup: don't add if we already have this id
     if (state.any((n) => n.id == notification.id)) return;
     state = [notification, ...state];
@@ -359,6 +485,22 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     if (index < 0) return true; // already gone (idempotent dismissal)
     final dismissedItem = state[index];
     state = state.where((n) => n.id != id).toList();
+    if (ChatNoticeStore.local(id)) {
+      final owner = _owner;
+      if (owner == null) return false;
+      final saved = await ChatNoticeStore.save(owner, _local);
+      if (!saved &&
+          mounted &&
+          _session == session &&
+          !_local.any(
+            (row) =>
+                ChatNoticeStore.threadOf(row) ==
+                ChatNoticeStore.threadOf(dismissedItem),
+          )) {
+        _restoreDismissed(dismissedItem, index);
+      }
+      return saved;
+    }
     try {
       final response = await _api.delete('/notifications/$id');
       if (!mounted || session != _session) return response.statusCode == 200;
@@ -483,3 +625,37 @@ final systemNotificationsProvider = Provider<List<AppNotification>>((ref) {
       )
       .toList();
 });
+
+/// Opening a chat from a deep link should not build the notification center
+/// or trigger a server fetch. Only remove a message actually seen on screen.
+Future<void> clearSeenChatPreviews(
+  WidgetRef ref, {
+  required String ownerId,
+  required String threadKey,
+  required Iterable<String> messageIds,
+}) async {
+  final auth = ref.read(authProvider);
+  if (auth.sessionUnconfirmed ||
+      auth.user?.id != ownerId ||
+      auth.user?.token.isNotEmpty != true) {
+    return;
+  }
+  final ids = messageIds.toSet();
+  if (ids.isEmpty) return;
+  for (final id in ids) {
+    unawaited(
+      DeliveredChatAlerts.clear(
+        ownerId: ownerId,
+        threadKey: threadKey,
+        messageId: id,
+      ),
+    );
+  }
+  if (ref.exists(notificationProvider)) {
+    await ref
+        .read(notificationProvider.notifier)
+        ._clearSeen(ownerId, threadKey, ids);
+  } else {
+    await ChatNoticeStore.clearStored(ownerId, threadKey, ids);
+  }
+}

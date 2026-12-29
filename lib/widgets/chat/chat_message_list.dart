@@ -32,6 +32,7 @@ class ChatMessageList extends StatefulWidget {
     this.physics,
     this.scrollKey,
     this.onNewestSeen,
+    this.onIncomingSeen,
     this.finder,
   });
 
@@ -57,6 +58,10 @@ class ChatMessageList extends StatefulWidget {
   /// at its newest end. It may be called again for the same message.
   final ValueChanged<String>? onNewestSeen;
 
+  /// Only the confirmed incoming bubbles visible in this frame. Return
+  /// false while the chat is still loading or its owner cannot be verified.
+  final bool Function(List<String> ids)? onIncomingSeen;
+
   /// Asks the list to stand at one of [messages].
   final ChatFinder? finder;
 
@@ -78,6 +83,8 @@ class _ChatMessageListState extends State<ChatMessageList>
 
   final GlobalKey _boxKey = GlobalKey();
   final GlobalKey _newestEndKey = GlobalKey();
+  final _incomingEnds = <String, GlobalKey>{};
+  final _reported = <String>{};
   bool _readCheckQueued = false;
   Animation<double>? _entrance;
   Animation<double>? _covering;
@@ -267,27 +274,47 @@ class _ChatMessageListState extends State<ChatMessageList>
 
   /// Check once the coming frame is laid out.
   void _queueReadCheck() {
-    if (_readCheckQueued || widget.onNewestSeen == null) return;
+    if (_readCheckQueued ||
+        (widget.onNewestSeen == null && widget.onIncomingSeen == null)) {
+      return;
+    }
     _readCheckQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _readCheckQueued = false;
       if (!mounted) return;
-      final newest = widget.messages.where((m) => m.id.isNotEmpty).firstOrNull;
-      if (newest != null && _newestIsSeen()) {
-        widget.onNewestSeen?.call(newest.id);
+      _incomingEnds.removeWhere((_, key) => key.currentContext == null);
+      if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+          ModalRoute.of(context)?.isCurrent == false ||
+          _entrance?.isCompleted == false ||
+          _covering?.isDismissed == false) {
+        return;
+      }
+      if (widget.onNewestSeen != null && _endIsSeen(_newestEndKey)) {
+        final newest = widget.messages
+            .where((m) => m.id.isNotEmpty)
+            .firstOrNull;
+        if (newest != null) widget.onNewestSeen!(newest.id);
+      }
+      // A sent reply can sit below an incoming message. The reply being
+      // visible says nothing about whether the member has seen the original.
+      final incoming = widget.onIncomingSeen;
+      if (incoming == null || _incomingEnds.isEmpty) return;
+      final seen = [
+        for (final row in _incomingEnds.entries)
+          if (_endIsSeen(row.value)) row.key,
+      ];
+      if (seen.isNotEmpty && incoming(seen)) {
+        _reported.addAll(seen);
+        for (final id in seen) {
+          _incomingEnds.remove(id);
+        }
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  bool _newestIsSeen() {
-    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
-        ModalRoute.of(context)?.isCurrent == false ||
-        _entrance?.isCompleted == false ||
-        _covering?.isDismissed == false) {
-      return false;
-    }
-    final end = _newestEndKey.currentContext?.findRenderObject();
+  bool _endIsSeen(GlobalKey marker) {
+    final end = marker.currentContext?.findRenderObject();
     final list = _boxKey.currentContext?.findRenderObject();
     if (end is! RenderBox ||
         list is! RenderBox ||
@@ -307,13 +334,31 @@ class _ChatMessageListState extends State<ChatMessageList>
 
   Widget _row(BuildContext context, int index, int newestStored) {
     final row = widget.itemBuilder(context, index);
-    if (widget.onNewestSeen == null) return row;
+    if (widget.onNewestSeen == null && widget.onIncomingSeen == null) {
+      return row;
+    }
+    final message = widget.messages[index];
+    final incoming =
+        widget.onIncomingSeen != null &&
+        !message.isMe &&
+        message.id.isNotEmpty &&
+        !message.isDeleted &&
+        !message.isExpired &&
+        message.status != MessageStatus.waiting &&
+        message.status != MessageStatus.sending &&
+        message.status != MessageStatus.failed &&
+        !_reported.contains(message.id);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
         // Marks where the message ends; no size.
-        SizedBox.shrink(key: index == newestStored ? _newestEndKey : null),
+        if (widget.onNewestSeen != null && index == newestStored)
+          SizedBox.shrink(key: _newestEndKey),
+        if (incoming)
+          SizedBox.shrink(
+            key: _incomingEnds.putIfAbsent(message.id, () => GlobalKey()),
+          ),
       ],
     );
   }

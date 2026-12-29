@@ -1,6 +1,8 @@
 package com.azaman.app
 
+import android.app.NotificationManager
 import android.content.pm.ActivityInfo
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
@@ -32,6 +34,14 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "useNewAlertsChannel" -> result.success(incoming.useNewChannel())
+                    "clearDeliveredChatAlerts" -> {
+                        try {
+                            clearDeliveredChats(call.arguments)
+                            result.success(null)
+                        } catch (_: RuntimeException) {
+                            result.error("notification_tray", "Cannot check delivered alerts.", null)
+                        }
+                    }
                     "playIncoming" -> {
                         incoming.play()
                         result.success(null)
@@ -56,6 +66,21 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         readText = ReadTextChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    private fun clearDeliveredChats(arguments: Any?) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
+        val rows = arguments as? List<*> ?: return
+        val tags = rows.mapNotNull { (it as? Map<*, *>)?.get("tag") as? String }
+            .filter { CHAT_TAG.matches(it) }.toSet()
+        if (tags.isEmpty()) return
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        // FCM assigns the numeric id. Only dismiss the exact (tag, id) pair
+        // found on this app's own tray. A new message has a different tag.
+        for (entry in manager.activeNotifications) {
+            val tag = entry.tag ?: continue
+            if (tag in tags) manager.cancel(tag, entry.id)
+        }
     }
 
     private fun answer(result: MethodChannel.Result, ask: () -> Any?) {
@@ -83,5 +108,6 @@ class MainActivity : FlutterFragmentActivity() {
     private companion object {
         const val TABLET_WIDTH_DP = 600
         const val PHONE_CHANNEL = "azaman/phone"
+        val CHAT_TAG = Regex("azm-chat-v1-[a-f0-9]{64}")
     }
 }

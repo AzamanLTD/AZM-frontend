@@ -951,6 +951,74 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _maybeFetchLinkPreview(localId, text.trim());
   }
 
+  /// Queue a separate, unquoted reply without changing the screen's draft.
+  /// The outbox must accept the reply before even the first socket attempt.
+  Future<bool> queuePreviewReply(String ownerId, String text) async {
+    final value = text.trim();
+    if (!mounted ||
+        value.isEmpty ||
+        ownerId != _myUserId ||
+        (_params.context != ChatContext.friend &&
+            _params.context != ChatContext.group)) {
+      return false;
+    }
+    final timer = state.disappearAfterSeconds;
+    bool allowed() {
+      if (!mounted ||
+          AppConfig.demoMode ||
+          !_sameSession ||
+          _syncedTo == null ||
+          _denied ||
+          _gap ||
+          !_timerKnown ||
+          state.disappearAfterSeconds != timer ||
+          state.isLoading ||
+          state.noLongerMember ||
+          state.errorMessage != null) {
+        return false;
+      }
+      final auth = _ref.read(authProvider);
+      if (!auth.isAuthenticated ||
+          auth.sessionUnconfirmed ||
+          auth.user?.id != ownerId) {
+        return false;
+      }
+      if (_direct && _ref.exists(friendProvider)) {
+        for (final row in _ref.read(friendProvider).friends) {
+          if ((row['friendshipId'] ?? row['id'])?.toString() ==
+                  _params.contextId &&
+              row['blockedByMe'] == true) {
+            return false;
+          }
+        }
+      }
+      return true;
+    }
+
+    if (!allowed()) return false;
+    final localId = _uuid.v4();
+    final message = _afterUnsent(
+      ChatMessage.optimistic(
+        localId: localId,
+        senderId: ownerId,
+        senderUsername: _ref.read(authProvider).user?.username,
+        text: value,
+        disappearAfterSeconds: timer,
+      ),
+    );
+    final accepted = await _outbox.enqueueDurably(
+      ownerId,
+      UnsentMessage(chat: _chatKey, message: message, since: _newestStored),
+      stillValid: allowed,
+    );
+    if (accepted && mounted && _sameSession) {
+      // A chat that was already open has finished its normal restore.
+      _mergeUnsent();
+      unawaited(_maybeFetchLinkPreview(localId, value));
+    }
+    return accepted;
+  }
+
   /// Detects URLs in the text and fetches a link preview asynchronously.
   /// Updates the optimistic message in-place when the preview arrives.
   Future<void> _maybeFetchLinkPreview(String localId, String text) async {
@@ -2042,6 +2110,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         state = state.copyWith(messages: [incoming, ...state.messages]);
         if (!incoming.isMe &&
             incoming.senderId.isNotEmpty &&
+            incoming.kind != MessageKind.system &&
             !incoming.isDeleted &&
             !incoming.isExpired &&
             _canCue) {
@@ -2258,9 +2327,17 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
   }
 
+  bool _timerKnown = false;
+
   /// What the server says the chat's timer is. An older server says nothing,
   /// and what this phone holds stays.
   void _readTimer(Map<String, dynamic> body) {
+    final seconds = body['disappearAfterSeconds'];
+    _timerKnown =
+        body['success'] != false &&
+        (body['messages'] ?? body['data']) is List &&
+        body.containsKey('disappearAfterSeconds') &&
+        (seconds == null || (seconds is int && seconds > 0));
     if (body.containsKey('disappearAfterSeconds')) {
       setDisappearTimer((body['disappearAfterSeconds'] as num?)?.toInt());
     }

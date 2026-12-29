@@ -96,7 +96,7 @@ class PushNotificationService {
       // APNs plays the bundled sound in the background. In the foreground
       // one deduplicated handler owns the cue for both pushes and sockets.
       await _messaging.setForegroundNotificationPresentationOptions(
-        alert: true,
+        alert: false,
         badge: true,
         sound: false,
       );
@@ -234,6 +234,10 @@ class PushNotificationService {
       'FRIEND_CHAT' => ('friend', id('friendshipId')),
       'GROUP_CHAT' => ('group', id('groupId')),
       'STORE_MESSAGE' => ('business', id('businessId')),
+      'BUSINESS_UPDATE' when id('opens') == 'CUSTOMER_CHAT' => (
+        'business',
+        id('businessId'),
+      ),
       _ => null,
     };
     return (
@@ -250,7 +254,12 @@ class PushNotificationService {
     final cue = foregroundCue(message);
     if (cue != null) {
       if (AzSensory.hapticsEnabled) unawaited(HapticFeedback.lightImpact());
-      ChatSounds.incoming(messageId: cue.messageId, threadKey: cue.threadKey);
+      // The session-scoped preview handles personal and group alerts after
+      // checking the recipient and the conversation already on screen.
+      if (!(cue.threadKey?.startsWith('friend:') ?? false) &&
+          !(cue.threadKey?.startsWith('group:') ?? false)) {
+        ChatSounds.incoming(messageId: cue.messageId, threadKey: cue.threadKey);
+      }
     }
     onForegroundMessage?.call(message);
   }

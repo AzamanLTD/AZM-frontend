@@ -1,5 +1,3 @@
-import 'dart:ui' show FrameTiming;
-
 import 'package:azaman/visual/az_frame_watch.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter/scheduler.dart';

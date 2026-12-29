@@ -9,6 +9,7 @@ import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/screens/group_chat/group_profile_screen.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
@@ -208,6 +209,40 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   void didChangeMetrics() => _queueReadCheck();
 
   void _onRouteMotion(AnimationStatus _) => _queueReadCheck();
+
+  bool _onIncomingSeen(List<String> ids) {
+    final ownerId = _myUserId;
+    final auth = ref.read(authProvider);
+    final threadKey = OpenConversations.group(widget.groupId);
+    if (ownerId == null ||
+        ownerId.isEmpty ||
+        !auth.isAuthenticated ||
+        auth.sessionUnconfirmed ||
+        auth.user?.id != ownerId ||
+        !OpenConversations.isInFront(threadKey)) {
+      return false;
+    }
+    final chat = ref.read(
+      premiumChatProvider(
+        ChatContextParams(
+          context: ChatContext.group,
+          contextId: widget.groupId,
+        ),
+      ),
+    );
+    if (chat.isLoading || chat.noLongerMember || chat.errorMessage != null) {
+      return false;
+    }
+    unawaited(
+      clearSeenChatPreviews(
+        ref,
+        ownerId: ownerId,
+        threadKey: threadKey,
+        messageIds: ids,
+      ),
+    );
+    return true;
+  }
 
   /// Check the read mark once the coming frame is laid out.
   void _queueReadCheck() {
@@ -552,6 +587,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
 
                           return ChatMessageList(
                             scrollKey: _listKey,
+                            onIncomingSeen: _onIncomingSeen,
                             controller: _scrollController,
                             messages: chatState.messages,
                             hasMore: chatState.hasMore,
