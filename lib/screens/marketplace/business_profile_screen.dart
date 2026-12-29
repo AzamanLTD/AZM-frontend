@@ -59,6 +59,9 @@ import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/marketplace/browse/store_interests.dart';
+import 'package:azaman/safety/blocked_people.dart';
+import 'package:azaman/widgets/marketplace/discovery/store_suggestions.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_serve_yourself.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
@@ -159,6 +162,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// How the customer is ordering here; null until they choose (an open
   /// table bill here makes it "at a table", else pickup).
   RestaurantOrderMode? _eatMode;
+  bool _countedVisit = false;
+  String? _browseAccount;
   bool _loading = true;
   String? _error;
   BusinessProfile? _business;
@@ -1109,7 +1114,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// Retail stores open onto the shelf: the store's products on a parallax
   /// shelf, each opening a dossier with its swatches and "Add to bag" (the
   /// bag floats above the nav band), then the whole catalogue and bills.
-  Widget _retailBody(BuildContext context, AzamanColors colors) {
+  Widget _retailBody(
+    BuildContext context,
+    AzamanColors colors, {
+    bool suggest = false,
+  }) {
     final business = _experienceBusiness;
     // The stage reads `business.products`; hand it the catalogue this page
     // loaded (with the server's cedi prices carried on).
@@ -1136,6 +1145,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ),
         const SizedBox(height: 20),
         _catalogContent(business, colors, firstHeader: 'Everything here'),
+        if (suggest) StoreSuggestions(store: business),
       ],
     );
   }
@@ -2272,6 +2282,41 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       ..._uncategorisedProducts,
     ].where((p) => p.isActive && p.businessProfileId == business.id).toList();
     final custom = design?.components != null && items.isNotEmpty;
+    final browsing =
+        !widget.asPreview &&
+        (experience == StorefrontExperience.retail ||
+            (isEat &&
+                eatConfig(colors).mode == RestaurantOrderMode.takeaway)) &&
+        items.isNotEmpty &&
+        !_menuFailed &&
+        !_menuLoading;
+    final account = browsing ? ref.watch(storeInterestAccountProvider) : null;
+    if (account != null && route != null && route.isCurrent) {
+      _browseAccount ??= account;
+      if (!_countedVisit && _browseAccount == account) {
+        final interests = ref.watch(storeInterestsProvider);
+        if (!interests.loading) {
+          _countedVisit = true;
+          if (interests.enabled) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted ||
+                  !route.isCurrent ||
+                  ref.read(storeInterestAccountProvider) != _browseAccount ||
+                  ref.read(blockedPeopleProvider).known[business.userId] ==
+                      true) {
+                return;
+              }
+              ref.read(storeInterestsProvider.notifier).visit(business);
+            });
+          }
+        }
+      }
+    }
+    final suggest =
+        account != null &&
+        account == _browseAccount &&
+        ref.watch(storeInterestsProvider.select((s) => s.enabled)) &&
+        ref.watch(cartProvider.select((cart) => cart.isEmpty));
     // A published header must respect the same business boundary as the
     // floating bag. A different store's basket stays available on Marketplace.
     final showStoreCart =
@@ -2453,6 +2498,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                   controller: _eatMenu,
                   colors: colors,
                 ),
+              if (suggest)
+                SliverToBoxAdapter(child: StoreSuggestions(store: business)),
             ]
           : null,
       pinnedBuilder: isEat && design == null
@@ -2511,6 +2558,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               ),
               _fullCatalogCard(business, lowerColors),
               _unpaidInvoicesSection(business, lowerColors),
+              if (suggest) StoreSuggestions(store: business),
             ],
           ),
         StorefrontExperience.retail =>
@@ -2521,7 +2569,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                     if (_hasCatalog) _retailBody(context, lowerColors),
                   ],
                 )
-              : _retailBody(context, lowerColors),
+              : _retailBody(context, lowerColors, suggest: suggest),
         StorefrontExperience.hotel => _hotelBody(context, lowerColors),
         StorefrontExperience.ride => _rideBody(context, lowerColors, design),
         StorefrontExperience.generic

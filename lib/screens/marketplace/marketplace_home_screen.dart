@@ -1023,6 +1023,9 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                   } else if (_mixActive) {
                     await ref.read(marketplaceMixProvider.notifier).retry();
                   } else if (_viewMode == _ViewMode.list) {
+                    if (_entranceVertical == PortholeVertical.stay) {
+                      ref.invalidate(staySpotlightProvider);
+                    }
                     if (_showUpcomingEvents) {
                       ref.invalidate(stayEventStories);
                     }
@@ -2630,7 +2633,12 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       );
     }
 
-    final showEvents = _showUpcomingEvents && results.any(isEventHotel);
+    final spotlight =
+        _entranceVertical == PortholeVertical.stay &&
+        !_searchActive &&
+        _query.isEmpty;
+    final showEvents =
+        spotlight || (_showUpcomingEvents && results.any(isEventHotel));
     final tier = azTierOf(context, ref);
     return ListView.builder(
       key: const ValueKey('marketplace_results_list'),
@@ -2652,6 +2660,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           ((state.hasMore || state.loadMoreError != null) ? 1 : 0),
       itemBuilder: (ctx, index) {
         if (showEvents && index == 0) {
+          if (spotlight) return const StaySpotlight();
           return StayEvents.rail(hotels: results);
         }
         final i = index - (showEvents ? 1 : 0);
