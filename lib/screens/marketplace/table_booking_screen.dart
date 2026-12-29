@@ -18,6 +18,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/table_booking_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/marketplace/dining_tide.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 const _days = 14;
@@ -237,14 +239,14 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = ref.watch(themeProvider);
-    final dark = theme.colors.isDark;
+    final tone = AzTwoTone.of(theme);
     final panel = homePanelColors(theme);
     final lower = homeLowerColors(theme);
     return Scaffold(
       key: const Key('table-booking'),
-      backgroundColor: homeLowerFill(dark, theme.cardVariant),
+      backgroundColor: tone.lowerFill,
       appBar: AppBar(
-        backgroundColor: homePanelFill(dark),
+        backgroundColor: tone.upperFill,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -289,30 +291,33 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
       body: ListView(
         padding: EdgeInsets.zero,
         children: [
-          _top(panel, homePanelFill(dark)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 16, 14, 32),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (_justBooked != null) ...[
-                  _booked(lower, _justBooked!),
+          diningHeader(tone, _top(panel)),
+          diningBody(
+            tone,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 16, 14, 32),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_justBooked != null) ...[
+                    _booked(lower, _justBooked!),
+                    const SizedBox(height: 14),
+                  ],
+                  EatDiningRoom(
+                    partySize: _party,
+                    mutedColor: lower.textTertiary,
+                    textColor: lower.textPrimary,
+                  ),
                   const SizedBox(height: 14),
-                ],
-                EatDiningRoom(
-                  partySize: _party,
-                  mutedColor: lower.textTertiary,
-                  textColor: lower.textPrimary,
-                ),
-                const SizedBox(height: 14),
-                _times(lower),
-                const SizedBox(height: 14),
-                _waitlist(lower),
-                if (_mine.isNotEmpty) ...[
+                  _times(lower),
                   const SizedBox(height: 14),
-                  _myBookings(lower),
+                  _waitlist(lower),
+                  if (_mine.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    _myBookings(lower),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ],
@@ -320,14 +325,10 @@ class _TableBookingScreenState extends ConsumerState<TableBookingScreen> {
     );
   }
 
-  Widget _top(AzamanColors c, Color fill) {
+  Widget _top(AzamanColors c) {
     final first = DateTime.utc(_now.year, _now.month, _now.day);
-    return Container(
+    return Padding(
       padding: const EdgeInsets.fromLTRB(14, 4, 14, 16),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

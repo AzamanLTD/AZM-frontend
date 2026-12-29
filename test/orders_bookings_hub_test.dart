@@ -33,6 +33,7 @@ import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/services/money_unlock_flow.dart';
 import 'package:azaman/services/phone_lock.dart';
@@ -417,6 +418,18 @@ void main() {
       );
       expect(find.byKey(const ValueKey('reservation-r1')), findsOneWidget);
       expect(find.byKey(const ValueKey('reservation-table')), findsNothing);
+      final seam = find.byWidgetPredicate((w) => w is ToneTide && w.anchor);
+      expect(tester.getSize(seam).height, AzTwoToneFrame.blendHeight);
+      expect(
+        tester.getTopLeft(seam).dy,
+        greaterThan(tester.getBottomLeft(find.text('Trips')).dy),
+      );
+      expect(
+        tester.getBottomLeft(seam).dy,
+        lessThanOrEqualTo(
+          tester.getTopLeft(find.byKey(const ValueKey('reservation-r1'))).dy,
+        ),
+      );
       expect(find.byKey(const ValueKey('reservation-late')), findsNothing);
       expect(find.text('Orders'), findsNothing);
       expect(find.text('Bills'), findsNothing);

@@ -36,6 +36,7 @@ import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
@@ -355,6 +356,14 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                         color: tone.upperFill,
                         child: Stack(
                           children: [
+                            Positioned.fill(
+                              child: ToneTide(
+                                upper: tone.upperFill,
+                                lower: tone.lowerFill,
+                                fromBottom: -11,
+                                anchor: true,
+                              ),
+                            ),
                             // Owner (8 Dec 2026): the chat doodle pack on the
                             // upper tone (white or black), never on the coloured
                             // tone under the conversations.
@@ -369,7 +378,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                             ),
                             SafeArea(
                               bottom: false,
-                              child: _buildHeader(tone, provider),
+                              child: TideArrival(
+                                child: _buildHeader(tone, provider),
+                              ),
                             ),
                           ],
                         ),
@@ -379,6 +390,20 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                       child: Stack(
                         children: [
                           Positioned.fill(
+                            child: ColoredBox(
+                              key: const ValueKey('inbox_lower_ground'),
+                              color: tone.lowerFill,
+                            ),
+                          ),
+                          if (!showPeople) _inboxBlend(tone),
+                          Positioned.fill(
+                            child: ToneTide(
+                              upper: tone.upperFill,
+                              lower: tone.lowerFill,
+                              fromTop: 11,
+                            ),
+                          ),
+                          Positioned.fill(
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
@@ -386,7 +411,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                                   offstage: showPeople,
                                   child: TickerMode(
                                     enabled: !showPeople,
-                                    child: _buildInbox(tone, provider),
+                                    child: TideArrival(
+                                      lower: true,
+                                      child: _buildInbox(tone, provider),
+                                    ),
                                   ),
                                 ),
                                 if (showPeople)
@@ -402,15 +430,17 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                             right: 0,
                             height: 14,
                             child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      tone.upperFill,
-                                      tone.upperFill.withValues(alpha: 0),
-                                    ],
+                              child: TideRestingEdge(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        tone.upperFill,
+                                        tone.upperFill.withValues(alpha: 0),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1022,23 +1052,19 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   Widget _buildSearchResults(InboxTone tone, FriendProvider provider) {
     return TapRegion(
       groupId: _searchRegion,
-      child: ColoredBox(
-        color: tone.lowerFill,
-        child: InboxSearchResults(
-          words: _searchController.text,
-          chats: _entries(
-            provider,
-            ref.watch(groupListProvider).valueOrNull ?? const [],
-          ),
-          people: provider,
-          tone: tone,
-          bottom: _bottomClearance(context),
-          onChat: (chat, {messageId}) => _openEntry(chat, messageId: messageId),
-          onPerson: _openPersonFromSearch,
-          onAdd: _addFriend,
-          onSearchPeopleAgain: () =>
-              provider.searchUsers(_searchController.text),
+      child: InboxSearchResults(
+        words: _searchController.text,
+        chats: _entries(
+          provider,
+          ref.watch(groupListProvider).valueOrNull ?? const [],
         ),
+        people: provider,
+        tone: tone,
+        bottom: _bottomClearance(context),
+        onChat: (chat, {messageId}) => _openEntry(chat, messageId: messageId),
+        onPerson: _openPersonFromSearch,
+        onAdd: _addFriend,
+        onSearchPeopleAgain: () => provider.searchUsers(_searchController.text),
       ),
     );
   }
@@ -1062,55 +1088,69 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         (groupsAsync.isLoading || groups.isEmpty);
     final entries = _entries(provider, groups);
 
-    // The list's ground sits behind the scroll view, so the doodles stay
-    // put while the rows move over them (the morph layer that flies the
-    // story avatars is mounted over the whole screen, in build).
-    return Stack(
-      children: [
-        Positioned.fill(
-          child: ColoredBox(
-            key: const ValueKey('inbox_lower_ground'),
-            color: tone.lowerFill,
-          ),
-        ),
-        // Pulled past the open rail, the gap above it stays the upper
-        // tone, as before.
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          child: AnimatedBuilder(
-            animation: _inboxScroll,
-            builder: (context, _) {
-              var gap = 0.0;
-              if (_inboxScroll.hasClients) {
-                final pos = _inboxScroll.position;
-                if (pos.hasContentDimensions && pos.hasPixels) {
-                  gap = (pos.minScrollExtent - pos.pixels).clamp(0.0, 400.0);
-                }
-              }
-              return SizedBox(
-                height: gap,
-                child: ColoredBox(color: tone.upperFill),
-              );
-            },
-          ),
-        ),
-        Positioned.fill(
-          child: RefreshIndicator(
-            // Personal is kept fresh by its providers.
-            notificationPredicate: (n) =>
-                _channel != 0 && defaultScrollNotificationPredicate(n),
-            onRefresh: () async {
-              await _contextInboxes[_channel]?.currentState?.refresh();
-            },
-            child: InboxRailViewport(
-              controller: _inboxScroll,
-              child: _buildInboxScroll(tone, entries, travel, loading),
+    return RefreshIndicator(
+      // Personal is kept fresh by its providers.
+      notificationPredicate: (n) =>
+          _channel != 0 && defaultScrollNotificationPredicate(n),
+      onRefresh: () async {
+        await _contextInboxes[_channel]?.currentState?.refresh();
+      },
+      child: InboxRailViewport(
+        controller: _inboxScroll,
+        child: _buildInboxScroll(tone, entries, travel, loading),
+      ),
+    );
+  }
+
+  // Paint the first sliver's gradient behind the waves. The viewport already
+  // offsets the story rail, so only overscroll and positive list travel move it.
+  Widget _inboxBlend(InboxTone tone) {
+    return Positioned(
+      key: const ValueKey('inbox-blend-background'),
+      top: 0,
+      left: 0,
+      right: 0,
+      child: AnimatedBuilder(
+        animation: _inboxScroll,
+        child: SizedBox(
+          height: 22,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [tone.upperFill, tone.lowerFill],
+              ),
             ),
           ),
         ),
-      ],
+        builder: (context, blend) {
+          var gap = 0.0;
+          var travel = 0.0;
+          if (_inboxScroll.hasClients) {
+            final pos = _inboxScroll.position;
+            if (pos.hasContentDimensions && pos.hasPixels) {
+              gap = (pos.minScrollExtent - pos.pixels).clamp(0.0, 400.0);
+              travel = pos.pixels.clamp(0.0, 22.0);
+            }
+          }
+          return ClipRect(
+            child: Transform.translate(
+              offset: Offset(0, -travel),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(
+                    height: gap,
+                    child: ColoredBox(color: tone.upperFill),
+                  ),
+                  blend!,
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1186,21 +1226,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
           slivers: [
             // The collapsed stories live in the title's place (header),
             // so nothing of the rail sits between it and the list.
-            // The two tones meet softly, as they do on Home.
-            SliverToBoxAdapter(
-              child: SizedBox(
-                key: const ValueKey('inbox_tone_blend'),
-                height: 22,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [tone.upperFill, tone.lowerFill],
-                    ),
-                  ),
-                ),
-              ),
+            // The moving gradient is painted behind the rows by _inboxBlend.
+            const SliverToBoxAdapter(
+              child: SizedBox(key: ValueKey('inbox_tone_blend'), height: 22),
             ),
             // The lower tone itself is painted behind the scroll view (with
             // the doodles); the rows sit straight on it.
@@ -1241,15 +1269,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   if (active.isEmpty && archived.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
-                      child: _listFailed
-                          ? LoadFailedState(
-                              title: 'Your chats could not be read',
-                              message:
-                                  'They are safe. Check your internet, then '
-                                  'try again.',
-                              onRetry: _readAgain,
-                            )
-                          : _emptyInbox(tone.lower),
+                      // The centred sliver also counts the rail before its
+                      // origin. Keep the action inside the visible space above
+                      // the navigation band, even before the first scroll.
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          bottom:
+                              StoryRailMetrics.height +
+                              _bottomClearance(context),
+                        ),
+                        child: _listFailed
+                            ? LoadFailedState(
+                                title: 'Your chats could not be read',
+                                message:
+                                    'They are safe. Check your internet, then '
+                                    'try again.',
+                                onRetry: _readAgain,
+                              )
+                            : _emptyInbox(tone.lower),
+                      ),
                     )
                   else
                     // No dividers: even spacing carries the rhythm.
@@ -1452,9 +1490,11 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     const ContactsScreen(),
                   ),
                   child: Container(
+                    key: const ValueKey('inbox-find-friends'),
+                    constraints: const BoxConstraints(minHeight: 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 24,
-                      vertical: 12,
+                      vertical: 15,
                     ),
                     decoration: BoxDecoration(
                       color: colors.accent,

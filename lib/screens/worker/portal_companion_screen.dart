@@ -13,6 +13,7 @@
 // Two-tone: the pairing card on the upper panel, the actions below.
 // =============================================================================
 
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -181,11 +182,12 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
     final panel = homePanelColors(theme);
     final lower = homeLowerColors(theme);
     final fill = homePanelFill(dark);
+    final ground = homeLowerFill(dark, theme.cardVariant);
     final ink = dark ? Colors.black : Colors.white;
     final p = _pairing;
     return Scaffold(
       key: const Key('portal-companion'),
-      backgroundColor: homeLowerFill(dark, theme.cardVariant),
+      backgroundColor: ground,
       appBar: AppBar(
         backgroundColor: fill,
         surfaceTintColor: Colors.transparent,
@@ -196,209 +198,235 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
       ),
       body: _loading
           ? AzLoadingRows(ink: lower.textPrimary)
-          : ListView(
-              padding: EdgeInsets.zero,
+          : Stack(
+              fit: StackFit.expand,
               children: [
-                Container(
-                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 22),
-                  decoration: BoxDecoration(
-                    color: fill,
-                    borderRadius: const BorderRadius.vertical(
-                      bottom: Radius.circular(26),
+                ToneTide.backdrop(upper: fill, lower: ground),
+                ListView(
+                  padding: EdgeInsets.zero,
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        color: fill,
+                        borderRadius: const BorderRadius.vertical(
+                          bottom: Radius.circular(26),
+                        ),
+                      ),
+                      child: Stack(
+                        fit: StackFit.passthrough,
+                        children: [
+                          Positioned.fill(
+                            child: ToneTide(
+                              upper: fill,
+                              lower: ground,
+                              anchor: true,
+                              fromBottom: 0,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 8, 18, 22),
+                            child: p == null
+                                ? Column(
+                                    key: const Key('companion-unpaired'),
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Icon(
+                                        HugeIconsStroke.laptopPhoneSync,
+                                        size: 34,
+                                        color: panel.textPrimary,
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Text(
+                                        'Use this phone as the portal\'s scanner',
+                                        style: TextStyle(
+                                          color: panel.textPrimary,
+                                          fontSize: 20,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        'On the portal, open Settings, Paired phones, and show a code. Scan it here. '
+                                        'Until your shift ends, what this phone scans goes straight into the page open there, like the till.',
+                                        style: TextStyle(
+                                          color: panel.textSecondary,
+                                          fontSize: 13.5,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    key: const Key('companion-paired'),
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            HugeIconsStroke.checkmarkCircle02,
+                                            color: panel.success,
+                                            size: 22,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            'Paired',
+                                            style: TextStyle(
+                                              color: panel.success,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        p.label,
+                                        style: TextStyle(
+                                          color: panel.textPrimary,
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w900,
+                                        ),
+                                      ),
+                                      Text(
+                                        [
+                                          if (p.businessName != null)
+                                            p.businessName!,
+                                          if (p.endsAt != null)
+                                            'until ${_hhmm(p.endsAt!)}',
+                                        ].join(' · '),
+                                        style: TextStyle(
+                                          color: panel.textSecondary,
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  child: p == null
-                      ? Column(
-                          key: const Key('companion-unpaired'),
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              HugeIconsStroke.laptopPhoneSync,
-                              size: 34,
-                              color: panel.textPrimary,
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Use this phone as the portal\'s scanner',
-                              style: TextStyle(
-                                color: panel.textPrimary,
-                                fontSize: 20,
-                                fontWeight: FontWeight.w900,
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (p == null)
+                            FilledButton.icon(
+                              key: const Key('companion-pair'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: lower.textPrimary,
+                                foregroundColor: ink,
+                                minimumSize: const Size.fromHeight(54),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              onPressed: _busy ? null : _pair,
+                              icon: const Icon(HugeIconsStroke.qrCode),
+                              label: const Text(
+                                'Scan the portal\'s code',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            )
+                          else ...[
+                            FilledButton.icon(
+                              key: const Key('companion-scan'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: lower.textPrimary,
+                                foregroundColor: ink,
+                                minimumSize: const Size.fromHeight(54),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                              ),
+                              onPressed: _scanInto,
+                              icon: const Icon(HugeIconsStroke.barCode01),
+                              label: const Text(
+                                'Scan into the portal',
+                                style: TextStyle(fontWeight: FontWeight.w800),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'On the portal, open Settings, Paired phones, and show a code. Scan it here. '
-                              'Until your shift ends, what this phone scans goes straight into the page open there, like the till.',
-                              style: TextStyle(
-                                color: panel.textSecondary,
-                                fontSize: 13.5,
-                                height: 1.4,
-                              ),
-                            ),
-                          ],
-                        )
-                      : Column(
-                          key: const Key('companion-paired'),
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+                            const SizedBox(height: 12),
                             Row(
                               children: [
-                                Icon(
-                                  HugeIconsStroke.checkmarkCircle02,
-                                  color: panel.success,
-                                  size: 22,
+                                Expanded(
+                                  child: TextField(
+                                    key: const Key('companion-type'),
+                                    controller: _typed,
+                                    textInputAction: TextInputAction.send,
+                                    style: TextStyle(color: lower.textPrimary),
+                                    decoration: InputDecoration(
+                                      hintText: 'Or type a code',
+                                      hintStyle: TextStyle(
+                                        color: lower.textSecondary,
+                                      ),
+                                      filled: true,
+                                      fillColor: lower.surface,
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(16),
+                                        borderSide: BorderSide.none,
+                                      ),
+                                    ),
+                                    onSubmitted: (v) async {
+                                      if (await _send(v)) _typed.clear();
+                                    },
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  'Paired',
-                                  style: TextStyle(
-                                    color: panel.success,
-                                    fontWeight: FontWeight.w800,
+                                IconButton.filled(
+                                  key: const Key('companion-send'),
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: lower.textPrimary,
+                                    foregroundColor: ink,
                                   ),
+                                  onPressed: () async {
+                                    if (await _send(_typed.text)) {
+                                      _typed.clear();
+                                    }
+                                  },
+                                  icon: const Icon(HugeIconsStroke.sent),
+                                  tooltip: 'Send to the portal',
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              p.label,
-                              style: TextStyle(
-                                color: panel.textPrimary,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w900,
-                              ),
-                            ),
-                            Text(
-                              [
-                                if (p.businessName != null) p.businessName!,
-                                if (p.endsAt != null)
-                                  'until ${_hhmm(p.endsAt!)}',
-                              ].join(' · '),
-                              style: TextStyle(
-                                color: panel.textSecondary,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 18, 16, 32),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (p == null)
-                        FilledButton.icon(
-                          key: const Key('companion-pair'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: lower.textPrimary,
-                            foregroundColor: ink,
-                            minimumSize: const Size.fromHeight(54),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          onPressed: _busy ? null : _pair,
-                          icon: const Icon(HugeIconsStroke.qrCode),
-                          label: const Text(
-                            'Scan the portal\'s code',
-                            style: TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                        )
-                      else ...[
-                        FilledButton.icon(
-                          key: const Key('companion-scan'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: lower.textPrimary,
-                            foregroundColor: ink,
-                            minimumSize: const Size.fromHeight(54),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          onPressed: _scanInto,
-                          icon: const Icon(HugeIconsStroke.barCode01),
-                          label: const Text(
-                            'Scan into the portal',
-                            style: TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                key: const Key('companion-type'),
-                                controller: _typed,
-                                textInputAction: TextInputAction.send,
-                                style: TextStyle(color: lower.textPrimary),
-                                decoration: InputDecoration(
-                                  hintText: 'Or type a code',
-                                  hintStyle: TextStyle(
-                                    color: lower.textSecondary,
-                                  ),
-                                  filled: true,
-                                  fillColor: lower.surface,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(16),
-                                    borderSide: BorderSide.none,
-                                  ),
-                                ),
-                                onSubmitted: (v) async {
-                                  if (await _send(v)) _typed.clear();
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            IconButton.filled(
-                              key: const Key('companion-send'),
-                              style: IconButton.styleFrom(
-                                backgroundColor: lower.textPrimary,
-                                foregroundColor: ink,
-                              ),
-                              onPressed: () async {
-                                if (await _send(_typed.text)) _typed.clear();
-                              },
-                              icon: const Icon(HugeIconsStroke.sent),
-                              tooltip: 'Send to the portal',
-                            ),
-                          ],
-                        ),
-                        if (_sent.isNotEmpty) ...[
-                          const SizedBox(height: 16),
-                          Text(
-                            'Sent',
-                            style: TextStyle(
-                              color: lower.textPrimary,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          for (final v in _sent.take(8))
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text(
-                                v,
-                                key: Key('companion-sent-$v'),
+                            if (_sent.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              Text(
+                                'Sent',
                                 style: TextStyle(
-                                  color: lower.textSecondary,
-                                  fontFamily: 'monospace',
+                                  color: lower.textPrimary,
+                                  fontWeight: FontWeight.w800,
                                 ),
                               ),
+                              const SizedBox(height: 6),
+                              for (final v in _sent.take(8))
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Text(
+                                    v,
+                                    key: Key('companion-sent-$v'),
+                                    style: TextStyle(
+                                      color: lower.textSecondary,
+                                      fontFamily: 'monospace',
+                                    ),
+                                  ),
+                                ),
+                            ],
+                            const SizedBox(height: 18),
+                            TextButton(
+                              key: const Key('companion-end'),
+                              onPressed: _busy ? null : _end,
+                              style: TextButton.styleFrom(
+                                foregroundColor: lower.danger,
+                              ),
+                              child: const Text('End pairing'),
                             ),
+                          ],
                         ],
-                        const SizedBox(height: 18),
-                        TextButton(
-                          key: const Key('companion-end'),
-                          onPressed: _busy ? null : _end,
-                          style: TextButton.styleFrom(
-                            foregroundColor: lower.danger,
-                          ),
-                          child: const Text('End pairing'),
-                        ),
-                      ],
-                    ],
-                  ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -419,7 +447,8 @@ class _CameraPage extends StatefulWidget {
   State<_CameraPage> createState() => _CameraPageState();
 }
 
-class _CameraPageState extends State<_CameraPage> with HideAssistant<_CameraPage> {
+class _CameraPageState extends State<_CameraPage>
+    with HideAssistant<_CameraPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,

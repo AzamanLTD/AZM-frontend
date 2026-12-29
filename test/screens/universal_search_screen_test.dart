@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
 import 'package:azaman/screens/universal_search_screen.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 import '../support/money_access_test_support.dart';
 
@@ -61,6 +62,17 @@ void main() {
     expect(
       find.byKey(const ValueKey('search-page-Send Money')),
       findsOneWidget,
+    );
+    final header = find.byWidgetPredicate((w) => w is ToneTide && w.anchor);
+    final results = find.byWidgetPredicate(
+      (w) => w is ToneTide && w.fromTop == 0,
+    );
+    expect(tester.getBottomLeft(header), tester.getTopLeft(results));
+    expect(
+      tester.getTopLeft(results).dy,
+      greaterThan(
+        tester.getBottomLeft(find.byKey(const ValueKey('search-field'))).dy,
+      ),
     );
     expect(find.byKey(const ValueKey('search-clear')), findsNothing);
     expect(

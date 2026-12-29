@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/fuel/pump_note_page.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
@@ -110,7 +111,8 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
       child: Scaffold(
         key: const ValueKey('fuel-entrance'),
         backgroundColor: surface,
-        body: PrintField(
+        body: _FuelGround(
+          surface: surface,
           child: SafeArea(
             top: false,
             child: CustomScrollView(
@@ -253,6 +255,22 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
   }
 }
 
+class _FuelGround extends StatelessWidget {
+  const _FuelGround({required this.surface, required this.child});
+  final Color surface;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => PrintField(
+    child: Stack(
+      fit: StackFit.expand,
+      children: [
+        ToneTide.backdrop(upper: _gold, lower: surface),
+        child,
+      ],
+    ),
+  );
+}
+
 /// The golden upper tone. Scrolling folds the title beside Back and clears the
 /// artwork; Back and the two station pills never leave the screen.
 class _FuelHeader extends SliverPersistentHeaderDelegate {
@@ -308,6 +326,28 @@ class _FuelHeader extends SliverPersistentHeaderDelegate {
           child: Stack(
             clipBehavior: Clip.hardEdge,
             children: [
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: _lip,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: surface,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(_lip),
+                    ),
+                  ),
+                ),
+              ),
+              Positioned.fill(
+                child: ToneTide(
+                  upper: _gold,
+                  lower: surface,
+                  fromBottom: _lip,
+                  anchor: true,
+                ),
+              ),
               if (fade > 0) ...[
                 Positioned(
                   right: 8,
@@ -436,20 +476,6 @@ class _FuelHeader extends SliverPersistentHeaderDelegate {
                       ),
                     ),
                   ],
-                ),
-              ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: _lip,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(_lip),
-                    ),
-                  ),
                 ),
               ),
             ],

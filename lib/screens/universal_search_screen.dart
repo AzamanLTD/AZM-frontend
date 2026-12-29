@@ -41,6 +41,7 @@ import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/inbox/inbox_search_results.dart' show chatsNamed;
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 
 // ── Search result model ──────────────────────────────────────────────────────
@@ -349,50 +350,74 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
                       fadeBottom: 30,
                     ),
                   ),
-                  SafeArea(
-                    bottom: false,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(8, 6, 12, 2),
-                          child: Row(
-                            children: [
-                              AzFrameIconButton(
-                                key: const ValueKey('search-back'),
-                                icon: HugeIconsStroke.arrowLeft01,
-                                label: 'Back',
-                                onTap: _leave,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Semantics(
-                                  header: true,
-                                  child: Text(
-                                    'Search',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AzText.display.copyWith(
-                                      color: tone.upper.textPrimary,
-                                      fontSize: 26,
+                  // Search has no blend band. The header and results meet
+                  // at the exact bottom of the search controls.
+                  Positioned.fill(
+                    child: ToneTide(
+                      upper: tone.upperFill,
+                      lower: tone.lowerFill,
+                      fromBottom: 0,
+                      anchor: true,
+                    ),
+                  ),
+                  TideArrival(
+                    child: SafeArea(
+                      bottom: false,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 6, 12, 2),
+                            child: Row(
+                              children: [
+                                AzFrameIconButton(
+                                  key: const ValueKey('search-back'),
+                                  icon: HugeIconsStroke.arrowLeft01,
+                                  label: 'Back',
+                                  onTap: _leave,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Semantics(
+                                    header: true,
+                                    child: Text(
+                                      'Search',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AzText.display.copyWith(
+                                        color: tone.upper.textPrimary,
+                                        fontSize: 26,
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                          child: _field(tone),
-                        ),
-                      ],
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                            child: _field(tone),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
               ),
             ),
-            Expanded(child: body),
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ToneTide(
+                    upper: tone.upperFill,
+                    lower: tone.lowerFill,
+                    fromTop: 0,
+                  ),
+                  TideArrival(lower: true, child: body),
+                ],
+              ),
+            ),
           ],
         ),
       ),

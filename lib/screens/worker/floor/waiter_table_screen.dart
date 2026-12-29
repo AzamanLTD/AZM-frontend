@@ -27,6 +27,8 @@ import 'package:azaman/screens/worker/floor/floor_widgets.dart';
 import 'package:azaman/services/floor_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/marketplace/dining_tide.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
@@ -161,7 +163,7 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
     });
     final snap = ref.watch(floorControllerProvider).valueOrNull;
     final theme = ref.watch(themeProvider);
-    final dark = theme.colors.isDark;
+    final tone = AzTwoTone.of(theme);
     final panel = homePanelColors(theme);
     final lower = homeLowerColors(theme);
     final t = _expired ? null : _table;
@@ -169,9 +171,9 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
 
     return Scaffold(
       key: const Key('waiter-table'),
-      backgroundColor: homeLowerFill(dark, theme.cardVariant),
+      backgroundColor: tone.lowerFill,
       appBar: AppBar(
-        backgroundColor: homePanelFill(dark),
+        backgroundColor: tone.upperFill,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -206,20 +208,20 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
             )
           : Column(
               children: [
-                _header(t, panel, homePanelFill(dark), now),
+                diningHeader(tone, _header(t, panel, now)),
                 Expanded(
-                  child: RefreshIndicator(
-                    onRefresh: _load,
-                    child: _body(t, lower),
+                  child: diningBody(
+                    tone,
+                    RefreshIndicator(onRefresh: _load, child: _body(t, lower)),
                   ),
                 ),
-                _bar(t, snap, panel, homePanelFill(dark)),
+                _bar(t, snap, panel, tone.upperFill),
               ],
             ),
     );
   }
 
-  Widget _header(FloorTable t, AzamanColors c, Color fill, DateTime now) {
+  Widget _header(FloorTable t, AzamanColors c, DateTime now) {
     final who = t.walkIn
         ? 'Walk-in${t.guestLabel == null ? '' : ' · ${t.guestLabel}'}'
         : t.guestCount <= 1
@@ -291,10 +293,6 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 2, 16, 18),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(26)),
-      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           // Keep a readable column for the guest when the total or bill

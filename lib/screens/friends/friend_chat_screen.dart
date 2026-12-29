@@ -728,57 +728,57 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
         backgroundColor: tone.groundFill,
         body: ChatToneScope(
           tone: tone,
-          child: Column(
-            children: [
-              ChatConversationHeader(
-                tone: tone,
-                onBack: editing == null
-                    ? () => Navigator.pop(context)
-                    : _cancelEdit,
-                onTitleTap: _openChatProfile,
-                avatar: ChatAvatar(
-                  imageUrl: peer?.pictureUrl,
-                  name: widget.friendUsername,
-                  size: 40,
-                  showOnlineDot: online && !blocked,
-                  isOnline: online && !blocked,
-                  heroTag: 'avatar-${widget.friendId}',
-                ),
-                title: _ChatHeaderTitle(
-                  friendshipId: widget.friendshipId,
-                  username: widget.friendUsername,
-                  badge: peer?.badge,
-                  isFriendTyping:
-                      !blocked &&
-                      (_friendTyping || chatState.typingUserIds.isNotEmpty),
-                  status: blocked
-                      ? null
-                      : presenceWords(presence, DateTime.now()),
-                ),
-                // The profile opens from the name and avatar.
-                actions: [
-                  ChatHeaderAction(
-                    icon: HugeIconsStroke.search01,
-                    tooltip: 'Search messages',
-                    onTap: _openSearch,
-                  ),
-                  ChatHeaderAction(
-                    icon: HugeIconsStroke.timer02,
-                    tooltip: chatState.disappearAfterSeconds != null
-                        ? 'Disappearing: ${chatState.disappearLabel}'
-                        : 'Disappearing messages',
-                    color: chatState.disappearAfterSeconds != null
-                        ? c.accent
-                        : null,
-                    onTap: () => showDisappearTimerSheet(context, params),
-                  ),
-                  ChatHeaderAction(
-                    icon: HugeIconsStroke.moreVertical,
-                    tooltip: 'Report or block',
-                    onTap: _openSafetyMenu,
-                  ),
-                ],
+          child: ChatConversationLayout(
+            header: ChatConversationHeader(
+              tone: tone,
+              onBack: editing == null
+                  ? () => Navigator.pop(context)
+                  : _cancelEdit,
+              onTitleTap: _openChatProfile,
+              avatar: ChatAvatar(
+                imageUrl: peer?.pictureUrl,
+                name: widget.friendUsername,
+                size: 40,
+                showOnlineDot: online && !blocked,
+                isOnline: online && !blocked,
+                heroTag: 'avatar-${widget.friendId}',
               ),
+              title: _ChatHeaderTitle(
+                friendshipId: widget.friendshipId,
+                username: widget.friendUsername,
+                badge: peer?.badge,
+                isFriendTyping:
+                    !blocked &&
+                    (_friendTyping || chatState.typingUserIds.isNotEmpty),
+                status: blocked
+                    ? null
+                    : presenceWords(presence, DateTime.now()),
+              ),
+              // The profile opens from the name and avatar.
+              actions: [
+                ChatHeaderAction(
+                  icon: HugeIconsStroke.search01,
+                  tooltip: 'Search messages',
+                  onTap: _openSearch,
+                ),
+                ChatHeaderAction(
+                  icon: HugeIconsStroke.timer02,
+                  tooltip: chatState.disappearAfterSeconds != null
+                      ? 'Disappearing: ${chatState.disappearLabel}'
+                      : 'Disappearing messages',
+                  color: chatState.disappearAfterSeconds != null
+                      ? c.accent
+                      : null,
+                  onTap: () => showDisappearTimerSheet(context, params),
+                ),
+                ChatHeaderAction(
+                  icon: HugeIconsStroke.moreVertical,
+                  tooltip: 'Report or block',
+                  onTap: _openSafetyMenu,
+                ),
+              ],
+            ),
+            children: [
               // Banner for ticket presence
               if (_ticketPresenceTicketId != null)
                 Container(

@@ -1107,6 +1107,7 @@ class _PlaceholderDeck extends StatelessWidget {
                     ..rotateZ(_DeckGeometry.fan(depth, fan).rotate),
                   child: HomeReminderTicketFace(
                     card: _placeholder,
+                    backingOnly: true,
                     colors: colors,
                     height: cardH,
                     toneIndex: 0,

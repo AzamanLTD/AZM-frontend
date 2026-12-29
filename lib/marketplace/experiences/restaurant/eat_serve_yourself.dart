@@ -22,6 +22,7 @@
 // buttons work on every tier, so no gesture is needed.
 // =============================================================================
 
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -591,6 +592,7 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
           key: _bodyKey,
           fit: StackFit.expand,
           children: [
+            ToneTide.backdrop(upper: upper.background, lower: lowerFill),
             Column(
               children: [
                 _header(upper, tab),
@@ -610,17 +612,30 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
                               bottom: Radius.circular(AzRadius.xxl),
                             ),
                           ),
-                          child: _ServingTable(
-                            key: _tableKeys.putIfAbsent(
-                              section.id,
-                              GlobalKey<_ServingTableState>.new,
-                            ),
-                            section: section,
-                            initial: _plate,
-                            tier: tier,
-                            colors: upper,
-                            height: stageHeight,
-                            onFocus: _focusPlate,
+                          child: Stack(
+                            fit: StackFit.passthrough,
+                            children: [
+                              Positioned.fill(
+                                child: ToneTide(
+                                  upper: upper.background,
+                                  lower: lowerFill,
+                                  fromBottom: 0,
+                                  anchor: true,
+                                ),
+                              ),
+                              _ServingTable(
+                                key: _tableKeys.putIfAbsent(
+                                  section.id,
+                                  GlobalKey<_ServingTableState>.new,
+                                ),
+                                section: section,
+                                initial: _plate,
+                                tier: tier,
+                                colors: upper,
+                                height: stageHeight,
+                                onFocus: _focusPlate,
+                              ),
+                            ],
                           ),
                         ),
                         _narrow(_details(section, item, ordering, lower)),

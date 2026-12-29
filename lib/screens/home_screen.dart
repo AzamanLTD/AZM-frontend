@@ -64,6 +64,7 @@ import 'package:azaman/widgets/home/home_reminder_deck.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/home/home_fit.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 final homeExternalRecordsProvider = Provider<bool>(
   (ref) =>
@@ -732,8 +733,10 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
     final panelFill = panelColors.background;
     final lowerFill = homeLowerFill(colors.isDark, theme.cardVariant);
     final lowerColors = homeLowerColors(theme);
-    Widget lower(Widget child) =>
-        HomePanelScope(colors: lowerColors, child: child);
+    Widget lower(Widget child) => HomePanelScope(
+      colors: lowerColors,
+      child: TideArrival(lower: true, child: child),
+    );
     final reduceMotion = _reduceMotion;
 
     // HOME FIT — the air between the blocks follows the screen height:
@@ -873,7 +876,7 @@ class _AzamanHomePageState extends ConsumerState<AzamanHomePage>
                                           RepaintBoundary(
                                             child: _HomeUpperPanel(
                                               fill: panelFill,
-
+                                              lowerFill: lowerFill,
                                               colors: panelColors,
                                               themeData: panelTheme,
                                               scrollOffset: _scrollOffset,
@@ -1285,6 +1288,7 @@ class _RenderRaiseInto extends RenderShiftedBox {
 class _HomeUpperPanel extends StatelessWidget {
   const _HomeUpperPanel({
     required this.fill,
+    required this.lowerFill,
     required this.colors,
     required this.themeData,
     required this.scrollOffset,
@@ -1305,6 +1309,7 @@ class _HomeUpperPanel extends StatelessWidget {
   static const double _parallaxCap = 20;
 
   final Color fill;
+  final Color lowerFill;
   final AzamanColors colors;
   final ThemeData themeData;
   final ValueNotifier<double> scrollOffset;
@@ -1365,6 +1370,22 @@ class _HomeUpperPanel extends StatelessWidget {
                 ),
               ),
             ),
+            // Match the full gradient, including its overhang, so the
+            // waves stay centred on the selector at every Home fit.
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: -fadeBelow,
+              child: IgnorePointer(
+                child: ToneTide(
+                  upper: fill,
+                  lower: lowerFill,
+                  fromBottom: _blendHalf,
+                  anchor: true,
+                ),
+              ),
+            ),
             // Owner (8 Dec 2026): the Home doodle pack sits on this upper
             // tone (white or black), never on the coloured lower tone where
             // the information is. It fades out with the panel's blend.
@@ -1379,7 +1400,7 @@ class _HomeUpperPanel extends StatelessWidget {
                 fadeBottom: fadeInside,
               ),
             ),
-            RepaintBoundary(child: body),
+            TideArrival(child: RepaintBoundary(child: body)),
           ],
         ),
       ),

@@ -17,6 +17,7 @@
 
 import 'dart:io';
 import 'package:azaman/config.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'dart:typed_data' show ByteData, Uint8List;
 
 import 'package:flutter/material.dart';
@@ -103,7 +104,7 @@ Future<void> _pumpShell(
               size: const Size(390, 844),
               disableAnimations: reduced,
             ),
-            child: child!,
+            child: ToneTideHost(enabled: !reduced, child: child!),
           ),
           child: const MainWrapper(),
         ),
@@ -158,6 +159,25 @@ Future<({List<double> home, double targetFirst})> _switchFrameByFrame(
 }
 
 void main() {
+  testWidgets(
+    'opening empty Chat keeps Find Friends above the navigation band',
+    (tester) async {
+      await _pumpShell(tester);
+      _select(tester, 1);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1100));
+      final button = find.byKey(const ValueKey('inbox-find-friends'));
+      expect(button, findsOneWidget);
+      final rect = tester.getRect(button);
+      expect(rect.height, greaterThanOrEqualTo(48));
+      expect(
+        rect.bottom,
+        lessThanOrEqualTo(tester.getTopLeft(find.byType(PremiumBottomNav)).dy),
+      );
+      expect(find.text('Find Friends').hitTestable(), findsOneWidget);
+    },
+  );
+
   testWidgets('Marketplace menu opens Shop from the shell', (tester) async {
     AppConfig.enableDemoMode();
     addTearDown(AppConfig.clearDemoModeOverrideForTest);

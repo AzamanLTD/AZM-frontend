@@ -76,6 +76,7 @@ class _SharedAxisRoute<T> extends AzPageRoute<T> {
     required this.axis,
     super.fullscreenDialog,
   }) : super(
+         shareSurface: true,
          transitionDuration: MotionTokens.standard,
          reverseTransitionDuration: MotionTokens.fast,
          pageBuilder: (context, animation, secondaryAnimation) => child,

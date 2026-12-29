@@ -31,6 +31,7 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 /// Written here and not yet confirmed by the server.
 class _Draft {
@@ -235,19 +236,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _Top(tone: tone, name: chat?.name, picture: chat?.picture),
-            SizedBox(
-              height: AzTwoToneFrame.blendHeight,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [tone.upperFill, tone.lowerFill],
-                  ),
-                ),
-              ),
-            ),
-            Expanded(child: _body(tone, look)),
+            boundedToneBlend(tone),
+            Expanded(child: lowerTide(tone, _body(tone, look))),
             if (_lines != null)
               _Writer(tone: tone, look: look, text: _text, onSend: _write),
           ],
@@ -348,42 +338,49 @@ class _Top extends StatelessWidget {
     final ink = tone.upper.textPrimary;
     return ColoredBox(
       color: tone.upperFill,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
-          child: Row(
-            children: [
-              IconButton(
-                key: const ValueKey('chat-back'),
-                tooltip: 'Back',
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: Icon(HugeIconsStroke.arrowLeft01, color: ink),
-              ),
-              PersonPicture(
-                name: name ?? 'Customer',
-                picture: picture,
-                size: 40,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    name ?? 'Customer',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: ink,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
+      child: Stack(
+        children: [
+          upperTide(tone),
+          TideArrival(
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
+                child: Row(
+                  children: [
+                    IconButton(
+                      key: const ValueKey('chat-back'),
+                      tooltip: 'Back',
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: Icon(HugeIconsStroke.arrowLeft01, color: ink),
                     ),
-                  ),
+                    PersonPicture(
+                      name: name ?? 'Customer',
+                      picture: picture,
+                      size: 40,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Semantics(
+                        header: true,
+                        child: Text(
+                          name ?? 'Customer',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: ink,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

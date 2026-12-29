@@ -48,6 +48,7 @@ import 'package:azaman/widgets/chat/people_sheet.dart';
 import 'package:azaman/widgets/marketplace/cart_sheet.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/widgets/shell_swipe_detector.dart';
@@ -413,7 +414,15 @@ class AzamanApp extends ConsumerWidget {
                       ],
                       // Pushed pages see the band's footprint in their
                       // MediaQuery, so nothing ends up underneath it.
-                      child: child ?? const SizedBox.shrink(),
+                      child: Consumer(
+                        builder: (context, ref, content) => ToneTideHost(
+                          enabled:
+                              AzMotion.of(context).travel &&
+                              azTierOf(context, ref) == AzTier.full,
+                          child: content!,
+                        ),
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),
@@ -691,7 +700,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
 
   /// How far (fraction of the width) the arriving page glides in from the
   /// side of the tab it came from.
-  static const double _arrivalTravel = 0.04;
+  static const double _arrivalTravel = 0.009;
   static const _settled = AlwaysStoppedAnimation<double>(1);
   Animation<double> _riseFromBand = _settled;
 
@@ -821,6 +830,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     final tier = AzMotion.of(context).travel
         ? ref.read(azBaseTierProvider)
         : AzTier.still;
+    ToneTideHost.switchTab(context, direction);
     setState(() {
       _pages[i] = page;
       _selectedIndex = i;
@@ -839,7 +849,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     if (tier == AzTier.full) {
       _riseFromBand = _transitionCtrl.drive(
         Tween<double>(
-          begin: .94,
+          begin: .993,
           end: 1,
         ).chain(CurveTween(curve: MotionTokens.decelerate)),
       );
@@ -1113,6 +1123,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     bool enabled,
   ) {
     final work = ref.watch(workEntriesProvider);
+    final surface = AzTwoTone.of(ref.watch(theme_pkg.themeProvider));
     return NavBandInsetExempt(
       child: AzRevealDrawer(
         controller: _drawer,
@@ -1193,6 +1204,12 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                     Stack(
                       fit: StackFit.expand,
                       children: [
+                        // The small directional cue must never uncover the
+                        // scaffold colour along the top or sides.
+                        ToneTide.backdrop(
+                          upper: surface.upperFill,
+                          lower: surface.lowerFill,
+                        ),
                         for (var index = 0; index < _pages.length; index++)
                           if (_pages[index] != null) _buildPage(index),
                       ],
