@@ -22,12 +22,49 @@ class _Vault implements DeviceVault {
 Packet _copy(Packet input) => jsonDecode(jsonEncode(input)) as Packet;
 
 class _Network implements FriendTransport {
-  _Network(this.me, this.users, this.messages);
+  _Network(this.me, this.users, this.messages, this.approved);
+  final Set<int> approved;
   final int me;
   final Map<int, Packet> users;
   final List<Packet> messages;
   bool loseAck = false;
   bool connected = true;
+  @override
+  Future<Packet> review(String friendship) async {
+    final other = 3 - me;
+    final yes = approved.contains(me);
+    final theirs = approved.contains(other);
+    return _copy({
+      'accountId': me,
+      'friendshipId': friendship,
+      'peerId': other,
+      'device': users[me],
+      'peerDevice': users[other],
+      'enabled': true,
+      'required': yes && theirs,
+      'ready': yes && theirs,
+      'consented': yes,
+      'peerConsented': theirs,
+    });
+  }
+
+  @override
+  Future<Packet> approve(String friendship, Packet snapshot) async {
+    expect(
+      snapshot.keys,
+      unorderedEquals([
+        'deviceId',
+        'identityPublicKey',
+        'signingPublicKey',
+        'peerDeviceId',
+        'peerIdentityPublicKey',
+        'peerSigningPublicKey',
+      ]),
+    );
+    approved.add(me);
+    return review(friendship);
+  }
+
   final attempts = <String>[];
   @override
   Future<String> register(Packet publicDevice) async {
@@ -207,12 +244,20 @@ void main() {
     setUp(() async {
       final users = <int, Packet>{};
       messages = [];
-      alice = _Network(1, users, messages);
-      bob = _Network(2, users, messages);
+      final approvals = <int>{};
+      alice = _Network(1, users, messages, approvals);
+      bob = _Network(2, users, messages, approvals);
       av = _Vault();
       bv = _Vault();
       await device(alice).enroll();
       await device(bob).enroll();
+      for (final n in [alice, bob]) {
+        final review = await device(
+          n,
+        ).inspect(friendship: 'f1', peer: 3 - n.me);
+        final receipt = await device(n).approve(review);
+        expect(receipt.ready, n == bob);
+      }
     });
     test(
       'restores sessions across restarts and receives a reply without exposing message bodies',
@@ -291,6 +336,32 @@ void main() {
         expect(messages, isEmpty);
       },
     );
+    test(
+      'one-sided consent and a new device block delivery before claiming a key',
+      () async {
+        final peer = alice.users[2]!;
+        bob.approved.remove(2);
+        await expectLater(send(alice, 'a', 'Secret'), invalid);
+        bob.approved.add(2);
+        final snapshot = await device(alice).inspect(friendship: 'f1', peer: 2);
+        peer['deviceId'] = 'different-device';
+        await expectLater(device(alice).approve(snapshot), invalid);
+        await expectLater(send(alice, 'b', 'Private'), invalid);
+        expect(peer['oneTimePreKeys'], hasLength(12));
+        expect(messages, isEmpty);
+      },
+    );
+    test('revoked approval prevents retry or decryption', () async {
+      alice.loseAck = true;
+      await expectLater(send(alice, 'xx', 'Hello'), throwsA(anything));
+      alice.approved.remove(1);
+      await expectLater(
+        device(alice).retry(friendship: 'f1', peer: 2),
+        invalid,
+      );
+      await expectLater(receive(bob, messages.single), invalid);
+      expect(alice.attempts, hasLength(1));
+    });
     test('lost account and failed durable storage both stop sending', () async {
       alice.connected = false;
       await expectLater(send(alice, 'l1', 'Hi'), invalid);

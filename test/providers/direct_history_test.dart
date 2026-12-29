@@ -37,6 +37,46 @@ void main() {
       );
 
   test(
+    'encrypted messages never enter fallback history or receipt acknowledgements',
+    () async {
+      final history = DirectHistory();
+      final encrypted = message(2, {
+        'content': 'untrusted text',
+        'metadata': {
+          'e2ee': {'payload': 'ciphertext'},
+        },
+      }).copyWith(decryptedText: 'private words');
+      final acknowledgements = <String>[];
+      await history.save('$me', 'f1', '$friend', [
+        message(1),
+        encrypted,
+      ], onStored: acknowledgements.addAll);
+      await history.save(
+        '$me',
+        'f1',
+        '$friend',
+        [encrypted],
+        prepend: true,
+        onStored: acknowledgements.addAll,
+      );
+      expect(acknowledgements, isNot(contains(encrypted.id)));
+      final raw = kept[DirectHistory.key]!;
+      for (final sensitive in [
+        'untrusted text',
+        'private words',
+        'ciphertext',
+        'Encrypted message',
+      ]) {
+        expect(raw, isNot(contains(sensitive)));
+      }
+      expect(
+        (await history.restore('$me', 'f1', '$friend')).map((m) => m.text),
+        ['Message 1'],
+      );
+    },
+  );
+
+  test(
     'only confirmed plain text for the two members is recoverable',
     () async {
       final history = DirectHistory();

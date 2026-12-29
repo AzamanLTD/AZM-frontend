@@ -151,7 +151,11 @@ class _State extends ConsumerState<PremiumMessageBubble>
   }
 
   Widget _replyGesture({required AzTier tier, required Widget child}) {
-    if (widget.onReply == null || widget.message.isDeleted) return child;
+    if (widget.onReply == null ||
+        widget.message.isDeleted ||
+        widget.message.isEncrypted) {
+      return child;
+    }
     // An accepted drag can complete with onEnd even on a pointer cancel.
     return Listener(
       onPointerDown: (event) {
@@ -210,7 +214,11 @@ class _State extends ConsumerState<PremiumMessageBubble>
   void _onPullEnd(AzTier tier, [DragEndDetails? d]) {
     final pull = _pull;
     if (pull == null || pull.value == 0 || pull.isAnimating) return;
-    final reply = d != null && _travel >= _answersAt && !_isDeleted;
+    final reply =
+        d != null &&
+        _travel >= _answersAt &&
+        !_isDeleted &&
+        !widget.message.isEncrypted;
     _travel = 0;
     if (tier == AzTier.still || MediaQuery.disableAnimationsOf(context)) {
       pull.value = 0;
@@ -367,6 +375,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
         widget.message.id != oldWidget.message.id ||
         widget.message.localId != oldWidget.message.localId ||
         widget.message.senderId != oldWidget.message.senderId ||
+        widget.message.isEncrypted != oldWidget.message.isEncrypted ||
         widget.myUserId != oldWidget.myUserId;
     if (replaced || widget.message.isDeleted || widget.onReply == null) {
       _replyCancelled = true;
@@ -773,16 +782,22 @@ class _State extends ConsumerState<PremiumMessageBubble>
     showModalBottomSheet(
       context: ctx,
       backgroundColor: Colors.transparent,
-      builder: (_) => _ContextMenuSheet(
-        onForward: forward,
-        safety: safety,
-        message: msg,
-        colors: c,
-        isMe: _isMe,
-        onReact: onReact,
-        onReply: reply,
-        onEdit: edit,
-        onDelete: remove,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => SingleChildScrollView(
+        child: _ContextMenuSheet(
+          onForward: forward,
+          safety: safety,
+          message: msg.isEncrypted
+              ? msg.copyWith(clearDecryptedText: true)
+              : msg,
+          colors: c,
+          isMe: _isMe,
+          onReact: onReact,
+          onReply: reply,
+          onEdit: edit,
+          onDelete: remove,
+        ),
       ),
     );
   }
@@ -1175,7 +1190,24 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                             spacing: 8,
                                             runSpacing: 2,
                                             children: [
-                                              if (msg.text.isNotEmpty)
+                                              if (msg.isEncrypted)
+                                                SelectionContainer.disabled(
+                                                  child: Text(
+                                                    msg.decryptedText ??
+                                                        ChatMessage
+                                                            .encryptedLabel,
+                                                    style: TextStyle(
+                                                      color: _isMe
+                                                          ? tone.outgoingInk
+                                                          : tone.incomingInk,
+                                                      fontSize: 15,
+                                                      height: 1.35,
+                                                      fontWeight:
+                                                          FontWeight.w400,
+                                                    ),
+                                                  ),
+                                                )
+                                              else if (msg.text.isNotEmpty)
                                                 ChatLinkText(
                                                   msg.text,
                                                   onDoubleTap: _canQuickReact
@@ -1218,7 +1250,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                               ),
                                             ],
                                           ),
-                                        if (!msg.hasMedia && !msg.isDeleted)
+                                        if (!msg.isEncrypted &&
+                                            !msg.hasMedia &&
+                                            !msg.isDeleted)
                                           for (final number in chatIdentities(
                                             msg.text,
                                           ))
@@ -1228,7 +1262,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                   ? tone.outgoingInk
                                                   : tone.incomingInk,
                                             ),
-                                        if (msg.text.isNotEmpty &&
+                                        if (!msg.isEncrypted &&
+                                            msg.text.isNotEmpty &&
                                             !msg.hasMedia)
                                           InlineLinkPreview(
                                             text: msg.text,
@@ -1497,18 +1532,19 @@ class _ContextMenuSheet extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           // Emoji reaction bar
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          Wrap(
+            alignment: WrapAlignment.spaceEvenly,
             children: _emojis
                 .map(
                   (e) => GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: () {
                       HapticFeedback.selectionClick();
                       onReact?.call(message.id, e);
                       Navigator.pop(context);
                     },
                     child: Container(
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
                         color: message.reactions[e]?.isNotEmpty == true
                             ? colors.accent.withValues(alpha: 0.1)
@@ -1525,15 +1561,16 @@ class _ContextMenuSheet extends StatelessWidget {
           Divider(height: 1, color: colors.divider),
           const SizedBox(height: 8),
           // Action list
-          _ActionRow(
-            icon: HugeIconsSolid.arrowTurnBackward,
-            label: 'Reply',
-            colors: colors,
-            onTap: () {
-              Navigator.pop(context);
-              onReply?.call(message);
-            },
-          ),
+          if (!message.isEncrypted && onReply != null)
+            _ActionRow(
+              icon: HugeIconsSolid.arrowTurnBackward,
+              label: 'Reply',
+              colors: colors,
+              onTap: () {
+                Navigator.pop(context);
+                onReply?.call(message);
+              },
+            ),
           if (onForward != null && chatMessageCanForward(message))
             _ActionRow(
               icon: HugeIconsSolid.arrowTurnForward,
@@ -1545,15 +1582,16 @@ class _ContextMenuSheet extends StatelessWidget {
               },
             ),
           if (isMe && !message.isDeleted && !message.isTransactionRecord) ...[
-            _ActionRow(
-              icon: HugeIconsSolid.pencilEdit01,
-              label: 'Edit',
-              colors: colors,
-              onTap: () {
-                Navigator.pop(context);
-                onEdit?.call(message);
-              },
-            ),
+            if (!message.isEncrypted && onEdit != null)
+              _ActionRow(
+                icon: HugeIconsSolid.pencilEdit01,
+                label: 'Edit',
+                colors: colors,
+                onTap: () {
+                  Navigator.pop(context);
+                  onEdit?.call(message);
+                },
+              ),
             _ActionRow(
               icon: HugeIconsSolid.delete01,
               label: message.id.isEmpty ? 'Delete' : 'Delete for everyone',
@@ -1565,15 +1603,16 @@ class _ContextMenuSheet extends StatelessWidget {
               },
             ),
           ],
-          _ActionRow(
-            icon: HugeIconsSolid.copy01,
-            label: 'Copy',
-            colors: colors,
-            onTap: () {
-              Clipboard.setData(ClipboardData(text: message.text));
-              Navigator.pop(context);
-            },
-          ),
+          if (!message.isEncrypted)
+            _ActionRow(
+              icon: HugeIconsSolid.copy01,
+              label: 'Copy',
+              colors: colors,
+              onTap: () {
+                Clipboard.setData(ClipboardData(text: message.text));
+                Navigator.pop(context);
+              },
+            ),
           if (safety?.offersReport(message) ?? false)
             _ActionRow(
               icon: HugeIconsSolid.flag01,
@@ -1617,16 +1656,19 @@ class _ActionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = isDestructive ? colors.danger : colors.textPrimary;
-    return ListTile(
-      onTap: onTap,
-      dense: true,
-      leading: Icon(icon, size: 20, color: color),
-      title: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 14,
-          fontWeight: FontWeight.w500,
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        onTap: onTap,
+        dense: true,
+        leading: Icon(icon, size: 20, color: color),
+        title: Text(
+          label,
+          style: TextStyle(
+            color: color,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
     );

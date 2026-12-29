@@ -171,7 +171,7 @@ final RegExp _tradeEventText = RegExp(r'"type"\s*:\s*"TIME_EXTENSION_');
 /// messageActionController, which has the final say.
 bool chatMessageCanForward(ChatMessage m) {
   // Without a server id the message is still being sent, or failed.
-  if (m.id.isEmpty || m.isDeleted || m.isExpired) return false;
+  if (m.isEncrypted || m.id.isEmpty || m.isDeleted || m.isExpired) return false;
   final hasText = m.text.trim().isNotEmpty;
   final hasMedia = m.mediaUrl?.isNotEmpty ?? false;
   return switch (m.kind) {
@@ -272,14 +272,18 @@ class ChatMenuActions {
   factory ChatMenuActions.of(ChatMessage m, {required bool isMe}) {
     final mine = isMe && !m.isDeleted;
     return ChatMenuActions(
-      reply: !m.isDeleted,
+      reply: !m.isEncrypted && !m.isDeleted,
       forward: chatMessageCanForward(m),
       // The star is kept beside the message the server holds.
-      star: m.id.isNotEmpty && !m.isDeleted && !m.isExpired,
-      copy: m.text.trim().isNotEmpty,
+      star: !m.isEncrypted && m.id.isNotEmpty && !m.isDeleted && !m.isExpired,
+      copy: !m.isEncrypted && m.text.trim().isNotEmpty,
       // Only text can be edited; a photo or a voice note cannot. The server
       // edits what it has, so an unsent message is not offered it.
-      edit: mine && m.kind == MessageKind.text && m.id.isNotEmpty,
+      edit:
+          !m.isEncrypted &&
+          mine &&
+          m.kind == MessageKind.text &&
+          m.id.isNotEmpty,
       delete: mine && !m.isTransactionRecord,
     );
   }
@@ -374,6 +378,8 @@ Future<bool> showChatMessageMenu(
   void Function(ChatMessage message)? onEdit,
   void Function(String messageId)? onDelete,
 }) async {
+  // Encrypted bubbles use the action sheet without capturing their pixels.
+  if (message.isEncrypted) return false;
   final onForward = ChatForwardScope.maybeOf(context);
   final onStar = ChatForwardScope.starOf(context);
   final safety = ChatSafetyScope.maybeOf(context);
@@ -521,12 +527,12 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
   Widget _buildMenu(BuildContext context, MediaQueryData media) {
     final actions = ChatMenuActions.of(widget.message, isMe: widget.isMe);
     final rows = [
-      if (actions.reply) _Row.reply,
+      if (actions.reply && widget.onReply != null) _Row.reply,
       if (actions.forward && widget.onForward != null) _Row.forward,
       if (actions.star && widget.onStar != null)
         widget.message.isStarred == true ? _Row.unstar : _Row.star,
       if (actions.copy) _Row.copy,
-      if (actions.edit) _Row.edit,
+      if (actions.edit && widget.onEdit != null) _Row.edit,
       if (actions.delete) _Row.delete,
       if (widget.safety?.offersReport(widget.message) ?? false) _Row.report,
       if (widget.safety?.offersBlock(widget.message) ?? false) _Row.block,

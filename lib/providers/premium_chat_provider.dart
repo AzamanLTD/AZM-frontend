@@ -13,6 +13,10 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/e2ee/friend_consent.dart';
+import 'package:azaman/services/e2ee/friend_device.dart';
+import 'package:azaman/services/e2ee/friend_transport.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:azaman/services/chat_picture_index.dart';
 import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/chat_sounds.dart';
@@ -306,6 +310,227 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   bool get _direct =>
       _params.context == ChatContext.friend && !AppConfig.demoMode;
+  // Enrollment is closed unless a native test build and the relay both
+  // enable it. A server lock is sticky even on a build without the pilot.
+  static const _pilot = bool.fromEnvironment('AZAMAN_FRIEND_TEXT_PILOT');
+  bool _modeKnown = false;
+  bool get _canSendOrdinary =>
+      !_direct || (_modeKnown && !_privateOnly && !_denied);
+
+  void _stopPlainOutbox() {
+    for (final id in _unsent.keys.toList()) {
+      _cancelAckTimer(id);
+      _markFailed(
+        id,
+        reason: 'Private chat. Review this message before sending again.',
+      );
+    }
+  }
+
+  bool _privateOnly = false;
+  bool _privatePending = false;
+  bool _deliveringPrivate = false;
+  bool get privateTextPending => _privatePending;
+  bool get encryptionRequired => _direct && _privateOnly;
+
+  bool get canReviewEncryption =>
+      _pilot &&
+      !kIsWeb &&
+      mounted &&
+      _direct &&
+      !_denied &&
+      _sameSession &&
+      (int.tryParse(_verifiedPeer ?? '') ?? 0) > 0 &&
+      (int.tryParse(_myUserId) ?? 0) > 0 &&
+      _ref.read(authProvider).isAuthenticated &&
+      !_ref.read(authProvider).sessionUnconfirmed &&
+      _knownPeer() == _verifiedPeer &&
+      _ref.read(authProvider).user?.id.toString() == _myUserId &&
+      state.disappearAfterSeconds == null;
+
+  FriendDevice _privateDevice() {
+    if (!canReviewEncryption) throw StateError('Chat unavailable');
+    final generation = _changes;
+    final peer = _verifiedPeer;
+    return FriendDevice(
+      account: int.parse(_myUserId),
+      isCurrent: () =>
+          mounted &&
+          canReviewEncryption &&
+          generation == _changes &&
+          peer == _verifiedPeer,
+      transport: FriendApi(apiClient),
+    );
+  }
+
+  Future<FriendReview> inspectEncryption() async {
+    final device = _privateDevice();
+    final peer = int.parse(_verifiedPeer!);
+    await device.enroll();
+    final result = await device.inspect(
+      friendship: _params.contextId,
+      peer: peer,
+    );
+    _observeMode(result.required || result.consented);
+    return result;
+  }
+
+  Future<FriendReview> approveEncryption(FriendReview review) async {
+    if (review.friendship != _params.contextId ||
+        review.peer.toString() != _verifiedPeer ||
+        _unsent.isNotEmpty ||
+        _deliveringPrivate) {
+      throw StateError('Finish pending delivery first');
+    }
+    final result = await _privateDevice().approve(review);
+    _observeMode(result.required || result.consented);
+    return result;
+  }
+
+  void _observeMode(bool required) {
+    if (!_direct || !required || _privateOnly || !mounted) return;
+    _privateOnly = true;
+    _stopPlainOutbox();
+    _typingTimer?.cancel();
+    state = state.copyWith();
+  }
+
+  Future<void> _checkPending() async {
+    if (!encryptionRequired || !canReviewEncryption) return;
+    try {
+      final device = _privateDevice();
+      final pending = await device.hasPending(
+        friendship: _params.contextId,
+        peer: int.parse(_verifiedPeer!),
+      );
+      if (mounted && device.isCurrent() && pending != _privatePending) {
+        _privatePending = pending;
+        state = state.copyWith();
+      }
+    } catch (_) {
+      // Losing access to the vault never reopens the ordinary composer.
+    }
+  }
+
+  Future<bool> sendPrivateText(String text) => _privateSend(text.trim());
+  Future<bool> retryPrivateText() => _privateSend(null);
+
+  Future<bool> _privateSend(String? value) async {
+    if (!encryptionRequired ||
+        !canReviewEncryption ||
+        _deliveringPrivate ||
+        value?.isEmpty == true ||
+        (value == null) != privateTextPending) {
+      return false;
+    }
+    _deliveringPrivate = true;
+    try {
+      final device = _privateDevice();
+      final peer = int.parse(_verifiedPeer!);
+      final id = value == null
+          ? await device.retry(friendship: _params.contextId, peer: peer)
+          : await device.send(
+              friendship: _params.contextId,
+              peer: peer,
+              localId: _uuid.v4(),
+              text: value,
+            );
+      if (!device.isCurrent()) return false;
+      _privatePending = false;
+      // Only server rows become messages. Never enqueue, unfurl or quote
+      // plaintext via the ordinary outbox, even on a timeout.
+      await loadMessages();
+      if (device.isCurrent() && value != null) {
+        _updateMessageById(
+          id,
+          (m) => m.isMe && m.isEncrypted && !m.isDeleted
+              ? m.copyWith(decryptedText: value)
+              : m,
+        );
+      }
+      return true;
+    } catch (_) {
+      await _checkPending();
+      return false;
+    } finally {
+      _deliveringPrivate = false;
+    }
+  }
+
+  Future<void> _openPrivateRows(
+    List<ChatMessage> rows,
+    Iterable<dynamic> source,
+  ) async {
+    if (!encryptionRequired || !canReviewEncryption) return;
+    final device = _privateDevice();
+    final peer = int.parse(_verifiedPeer!);
+    final friendship = _params.contextId;
+    final incoming =
+        rows
+            .where(
+              (m) => m.isEncrypted && !m.isMe && m.senderId == peer.toString(),
+            )
+            .toList()
+          ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    if (incoming.isEmpty) return;
+    final originals = <String, Packet>{
+      for (final raw in source)
+        if (raw is Packet && raw['id'] is String) raw['id'] as String: raw,
+    };
+    // Never invent a missing receiver, expiry, or conversation from screen
+    // state. Only the server row which passed the contact checks may open.
+    try {
+      await device.verifyAccess(friendship: friendship, peer: peer);
+    } catch (_) {
+      return;
+    }
+    for (final row in incoming) {
+      if (!device.isCurrent()) return;
+      final original = originals[row.id];
+      if (original == null ||
+          original['receiverId'] != device.account ||
+          original['senderId'] != peer ||
+          original['friendshipId'] != friendship ||
+          original['content'] != '' ||
+          original['deletedAt'] != null ||
+          original['messageType'] != 'TEXT' ||
+          !original.containsKey('expiresAt') ||
+          original['expiresAt'] != null ||
+          original['metadata'] is! Packet) {
+        continue;
+      }
+      if (row.isDeleted || row.isExpired || row.id.isEmpty) continue;
+      try {
+        final cached = await device.cachedIncoming(
+          friendship: friendship,
+          peer: peer,
+          id: row.id,
+        );
+        final clear =
+            cached ??
+            await device.receive(
+              friendship: friendship,
+              peer: peer,
+              message: original,
+            );
+        if (!device.isCurrent()) return;
+        _updateMessageById(
+          row.id,
+          (m) =>
+              m.isEncrypted &&
+                  m.senderId == row.senderId &&
+                  !m.isDeleted &&
+                  !m.isExpired &&
+                  m.metadata?['e2ee']?['ct'] == row.metadata?['e2ee']?['ct']
+              ? m.copyWith(decryptedText: clear)
+              : m,
+        );
+      } catch (_) {
+        // Preserve a generic placeholder for an unreadable or changed device.
+      }
+    }
+  }
+
   bool _denied = false;
   int _changes = 0;
   String? _verifiedPeer;
@@ -338,7 +563,30 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   void _forgetDirect() {
     if (!_direct) return;
+    if (_verifiedPeer != null && _pilot && !kIsWeb && _sameSession) {
+      final peer = int.tryParse(_verifiedPeer!);
+      if (peer != null && int.tryParse(_myUserId) != null) {
+        final device = FriendDevice(
+          account: int.parse(_myUserId),
+          isCurrent: () => mounted && _sameSession,
+          transport: FriendApi(apiClient),
+        );
+        unawaited(
+          device
+              .forgetIncoming(friendship: _params.contextId, peer: peer)
+              .catchError((_) {}),
+        );
+      }
+    }
     _verifiedPeer = null;
+    _privatePending = false;
+    if (mounted && _privateOnly) {
+      state = state.copyWith(
+        messages: [
+          for (final m in state.messages) m.copyWith(clearDecryptedText: true),
+        ],
+      );
+    }
     _changes++;
     _recent.forget(_params);
     unawaited(
@@ -453,6 +701,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
     final kept = _recent.of(_params);
     if (kept == null) return;
+    _observeMode(kept.messages.any((m) => m.isEncrypted));
     final messages = kept.messages.where((m) => !m.isExpired).toList();
     _fromLastVisit = {for (final m in messages) m.id};
     state = state.copyWith(
@@ -469,7 +718,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       for (final m in state.messages)
         if (m.id.isNotEmpty && !m.isExpired)
           // The phone's copy goes with this visit (see dispose).
-          m.localFile == null ? m : m.copyWith(dropLocalFile: true),
+          m.isEncrypted
+              ? m.copyWith(clearDecryptedText: true)
+              : m.localFile == null
+              ? m
+              : m.copyWith(dropLocalFile: true),
     ];
     _recent.keep(
       _params,
@@ -601,6 +854,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
     state = state.copyWith(isLoading: true, clearError: true);
+    final modeConnection = _connection;
     final epoch = _historyEpoch;
     final changes = _changes;
     final page = loadMore ? _nextFriendPage : 1;
@@ -618,6 +872,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
       _readTimer(body);
       final loaded = _parseRows(body);
+      if (!loadMore &&
+          modeConnection == _connection &&
+          body['success'] != false &&
+          (body['messages'] ?? body['data']) is List) {
+        _modeKnown = true;
+      }
       // Always sort newest-first so the reverse:true ListView shows messages
       // in the correct order regardless of the order returned by the server.
       // (friend-chat endpoint returns chronological; group-chat returns DESC.)
@@ -643,6 +903,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             : body['hasMore'] == true,
         isLoading: false,
         peer: ChatPeer.parse(body['friend']),
+      );
+      unawaited(_checkPending());
+      unawaited(
+        _openPrivateRows(
+          loaded,
+          (body['messages'] ?? body['data'] ?? const []) as List,
+        ),
       );
       unawaited(_sendNext());
     } catch (e) {
@@ -724,12 +991,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
 
     _catchingUp = true;
+    final modeConnection = _connection;
     final changes = _changes;
     final updates = <String, Map<String, List<int>>>{};
     _reactionReads.add(updates);
     _gap = false;
     try {
       final rows = <ChatMessage>[];
+      final rawRows = <dynamic>[];
       String? cursor;
       var page = 0;
       var more = true;
@@ -742,7 +1011,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         final body = jsonDecode(res.body) as Map<String, dynamic>;
         _readTimer(body);
         final loaded = _parseRows(body);
+        if (page == 1 &&
+            modeConnection == _connection &&
+            body['success'] != false &&
+            (body['messages'] ?? body['data']) is List) {
+          _modeKnown = true;
+        }
         if (page == 1) _rememberDirect(body, loaded.reversed.toList(), changes);
+        if (encryptionRequired) {
+          rawRows.addAll(
+            (body['messages'] ?? body['data'] ?? const []) as List,
+          );
+        }
         rows.addAll(loaded);
         cursor = body['nextCursor']?.toString();
         more = group ? cursor != null : body['hasMore'] == true;
@@ -764,6 +1044,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _groupCursor = cursor;
         _olderUnread = true;
       }
+      unawaited(_openPrivateRows(rows, rawRows));
+      unawaited(_checkPending());
       _syncedThrough(rows);
       _catchUpTries = 0;
       state = state.copyWith(
@@ -864,6 +1146,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             initialStatus: MessageStatus.sent,
           ),
     ];
+    _observeMode(
+      body['encryptionRequired'] == true ||
+          body['encryptionPending'] == true ||
+          messages.any((m) => m.isEncrypted),
+    );
     _indexPictures(messages);
     return messages;
   }
@@ -967,6 +1254,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     String? replyToText,
     String? replyToSenderName,
   }) async {
+    if (encryptionRequired) return;
     if (text.trim().isEmpty) return;
     final localId = _uuid.v4();
     final disappear = state.disappearAfterSeconds;
@@ -989,6 +1277,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Queue a separate, unquoted reply without changing the screen's draft.
   /// The outbox must accept the reply before even the first socket attempt.
   Future<bool> queuePreviewReply(String ownerId, String text) async {
+    if (encryptionRequired) return false;
     final value = text.trim();
     if (!mounted ||
         value.isEmpty ||
@@ -1000,6 +1289,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final timer = state.disappearAfterSeconds;
     bool allowed() {
       if (!mounted ||
+          encryptionRequired ||
           AppConfig.demoMode ||
           !_sameSession ||
           _syncedTo == null ||
@@ -1057,12 +1347,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Detects URLs in the text and fetches a link preview asynchronously.
   /// Updates the optimistic message in-place when the preview arrives.
   Future<void> _maybeFetchLinkPreview(String localId, String text) async {
+    if (!_canSendOrdinary) return;
     final link = firstWebLink(text);
     if (link == null || link.needsCare) return;
 
     // The same answer the card under the message shows, asked for once.
     final preview = await LinkPreviews.instance.of(link.uri);
-    if (!mounted || preview == null) return;
+    if (!mounted || !_canSendOrdinary || preview == null) return;
 
     // Update the message in the list with the link preview
     final messages = state.messages;
@@ -1102,6 +1393,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     String localId,
     Map<String, dynamic> linkPreview,
   ) async {
+    if (!_canSendOrdinary) return;
     try {
       ChatMessage? msg;
       for (final m in state.messages) {
@@ -1142,6 +1434,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     int? width,
     int? height,
   }) async {
+    if (encryptionRequired) return;
     final localId = _uuid.v4();
     final hasSize = width != null && height != null && width > 0 && height > 0;
     final kind = MessageKind.values.firstWhere(
@@ -1183,6 +1476,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     String? replyToText,
     String? replyToSenderName,
   }) async {
+    if (encryptionRequired) return;
     if (!_sameSession) return;
     final localId = _uuid.v4();
     final since = _newestStored;
@@ -1233,6 +1527,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     String? replyToSenderName,
   }) {
     if (!mounted ||
+        encryptionRequired ||
         !_params.allowsStickers ||
         !chatStickers.containsKey(assetPath)) {
       return false;
@@ -1411,6 +1706,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// Shows [written], keeps it, and sends it after any older one that waits.
   void _sendNew(ChatMessage written) {
+    if (encryptionRequired) return;
     if (!_sameSession) return;
     _rememberSend(written.localId);
     final message = _afterUnsent(written);
@@ -1419,7 +1715,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       message: message,
       since: _newestStored,
     );
-    final queued = _resuming || _nextWaiting != null;
+    final queued = !_canSendOrdinary || _resuming || _nextWaiting != null;
     state = state.copyWith(
       messages: [
         queued ? message.copyWith(status: MessageStatus.waiting) : message,
@@ -1481,6 +1777,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// next. Stops at the first that cannot leave, and tries again later. A
   /// file goes up on its own time and does not hold back the words behind it.
   Future<void> _sendNext() async {
+    if (!mounted) return;
+    if (encryptionRequired) {
+      _stopPlainOutbox();
+      return;
+    }
+    if (!_canSendOrdinary) return;
     if (!mounted || !_sameSession) return;
     if (_resuming) {
       _resumeAgain = true;
@@ -1516,6 +1818,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// False when neither this message nor the ones behind it can leave now.
   Future<bool> _sendWaiting(String localId) async {
+    if (!_canSendOrdinary) return false;
     final unsent = _unsent[localId];
     if (unsent == null) return false;
     if (unsent.message.needsUpload) {
@@ -1540,6 +1843,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
       if (_held.containsKey(localId)) return false;
     }
+    if (!_canSendOrdinary) return false;
     if (!_socketOpen && !_canPost(unsent.message)) return false;
     unsent.tried = true;
     await _keep(unsent);
@@ -1580,6 +1884,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Sends [unsent] by one route, once. The caller knows it is not on the
   /// server.
   void _deliver(UnsentMessage unsent) {
+    if (!_canSendOrdinary) return;
     if (!_sameSession) return;
     final localId = unsent.localId;
     if (unsent.message.needsUpload) {
@@ -1641,6 +1946,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// Puts the message's file on the server, then sends the message itself.
   Future<void> _upload(UnsentMessage unsent) async {
+    if (!_canSendOrdinary) return;
     final localId = unsent.localId;
     // Deleted, or the account closed, while it waited its turn.
     if (!_isPending(localId)) return;
@@ -1775,10 +2081,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   Future<void> _post(UnsentMessage unsent) async {
+    if (!_canSendOrdinary) return;
     final localId = unsent.localId;
     // The phone has to know of this attempt before the server can.
     await _keep(unsent);
     if (!mounted || !_sameSession) return;
+    if (!_canSendOrdinary) {
+      if (!encryptionRequired) _markWaiting(localId);
+      return;
+    }
     try {
       final res = await apiClient.post(
         _httpSendEndpoint()!,
@@ -1793,6 +2104,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (AppConfig.demoMode) _playDemoPeer(localId);
     } catch (e) {
       if (!mounted) return;
+      if (e is ApiException && e.code == 'E2EE_REQUIRED') _observeMode(true);
       // A refusal is final. Any other fault may have come after the message
       // was stored.
       if (_refused(e)) {
@@ -1845,6 +2157,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Whatever the old connection carried has arrived or is lost.
   void _connectionEnded() {
     _connection++;
+    _modeKnown = false;
     for (final timer in _held.values) {
       timer.cancel();
     }
@@ -2064,6 +2377,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _onSocket('message_error', (data) {
       if (data is! Map) return;
       final localId = data['localId']?.toString() ?? '';
+      if (data['reason'] == 'E2EE_REQUIRED' && _unsent.containsKey(localId)) {
+        _observeMode(true);
+      }
       // The server may also report a fault after it stored and confirmed the
       // message (a push that failed). That message was sent.
       if (state.messages.any((m) => m.localId == localId && m.id.isNotEmpty)) {
@@ -2132,6 +2448,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             state.messages.any((m) => m.id == incoming.id)) {
           return;
         }
+        _observeMode(incoming.isEncrypted);
         // De-dupe: if we already have this localId (our own optimistic echo), skip
         final localId = incoming.localId;
         if (localId.isNotEmpty &&
@@ -2144,6 +2461,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
         _indexPictures([incoming]);
+        if (incoming.isEncrypted) {
+          unawaited(
+            _openPrivateRows([incoming], [Map<String, dynamic>.from(data)]),
+          );
+        }
         state = state.copyWith(messages: [incoming, ...state.messages]);
         if (!incoming.isMe &&
             incoming.senderId.isNotEmpty &&
@@ -2254,6 +2576,17 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         );
       }
       final msgId = data['messageId']?.toString() ?? '';
+      if (msgId.isNotEmpty && encryptionRequired && canReviewEncryption) {
+        unawaited(
+          _privateDevice()
+              .forgetIncoming(
+                friendship: _params.contextId,
+                peer: int.parse(_verifiedPeer!),
+                id: msgId,
+              )
+              .catchError((_) {}),
+        );
+      }
       _updateMessageById(msgId, (m) {
         if (m.isTransactionRecord) return m;
         final deleted = m.copyWith(isDeleted: true);
@@ -2396,6 +2729,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   void sendTyping(bool isTyping) {
+    if (!_canSendOrdinary) return;
     final socket = SocketService.instance.rawSocket;
     if (socket == null) return;
     socket.emit('typing', {
@@ -2454,6 +2788,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// Keep an inline correction available until the server accepts it.
   Future<bool> editMessage(String messageId, String newContent) {
+    if (encryptionRequired ||
+        state.messages.any((m) => m.id == messageId && m.isEncrypted)) {
+      return Future.value(false);
+    }
     final result = Completer<bool>();
     _act(
       'edit_message',

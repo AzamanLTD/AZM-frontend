@@ -165,7 +165,8 @@ class DirectHistory {
     final rows = <Map<String, Object>>[];
     var budget = 8192;
     for (final m in page) {
-      if (m.kind != MessageKind.text ||
+      if (m.isEncrypted ||
+          m.kind != MessageKind.text ||
           m.id.isEmpty ||
           m.isDeleted ||
           m.expiresAt != null ||
