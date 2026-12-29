@@ -144,6 +144,7 @@ Future<(_FakeRide, List<String>)> _pump(
   bool dark = false,
   String? businessProfileId,
   bool parcels = false,
+  bool initialParcel = false,
 }) async {
   SharedPreferences.setMockInitialValues({'azaman_theme': dark ? 1 : 0});
   tester.view
@@ -168,6 +169,7 @@ Future<(_FakeRide, List<String>)> _pump(
         builder: (_, _) => RepaintBoundary(
           child: RideSearchScreen(
             initialDay: _day,
+            initialParcel: initialParcel,
             businessProfileId: businessProfileId,
           ),
         ),
@@ -235,6 +237,19 @@ Future<void> _flipTo(WidgetTester tester, List<String> ids) async {
 }
 
 void main() {
+  testWidgets(
+    'retrying a declined parcel starts in parcel mode without booking a seat',
+    (tester) async {
+      final (_, pushed) = await _pump(
+        tester,
+        parcels: true,
+        initialParcel: true,
+      );
+      expect(find.byKey(const ValueKey('parcel-trip-parcel')), findsOneWidget);
+      expect(find.byKey(const ValueKey('ride-departure-other')), findsNothing);
+      expect(pushed, isEmpty);
+    },
+  );
   testWidgets(
     'parcel mode uses eligible departures without seats or a passenger fare',
     (tester) async {

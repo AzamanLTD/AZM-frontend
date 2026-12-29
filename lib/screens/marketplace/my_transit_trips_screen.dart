@@ -27,6 +27,8 @@ import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart';
 import 'package:azaman/screens/marketplace/give_up_seat_screen.dart';
 import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
+import 'package:azaman/business_ride/parcel_request.dart'
+    show myParcelRequestsProvider;
 import 'package:azaman/business_ride/parcel_data.dart' show myParcelsProvider;
 import 'package:azaman/business_ride/trip_data.dart' show dayAndClock;
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -142,6 +144,13 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
     final parcels = widget.includeParcels
         ? ref.watch(myParcelsProvider).asData?.value ?? const []
         : const [];
+    final requests = widget.includeParcels
+        ? ref.watch(myParcelRequestsProvider).asData?.value
+        : null;
+    final showParcels =
+        parcels.isNotEmpty ||
+        requests?.nextCursor != null ||
+        (requests?.rows.isNotEmpty ?? false);
     return trips.when(
       loading: () => ActivitySkeleton(tone: tone),
       error: (e, _) {
@@ -158,7 +167,7 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
           onAction: again,
         );
       },
-      data: (items) => items.isEmpty && parcels.isEmpty
+      data: (items) => items.isEmpty && !showParcels
           ? _Message(
               tone: tone,
               scene: AzStateScene.emptyBox,
@@ -166,17 +175,26 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
               detail: 'Rides you book appear here.',
             )
           : RefreshIndicator(
-              onRefresh: () {
-                if (widget.includeParcels) ref.invalidate(myParcelsProvider);
-                return ref.refresh(myTransitBookingsProvider.future);
+              onRefresh: () async {
+                try {
+                  await Future.wait<Object?>([
+                    ref.refresh(myTransitBookingsProvider.future),
+                    if (widget.includeParcels) ...[
+                      ref.refresh(myParcelsProvider.future),
+                      ref.refresh(myParcelRequestsProvider.future),
+                    ],
+                  ]);
+                } catch (_) {
+                  // Each section renders its own provider state.
+                }
               },
               child: ListView.separated(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                itemCount: items.length + (parcels.isEmpty ? 0 : 1),
+                itemCount: items.length + (showParcels ? 1 : 0),
                 separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, at) {
                   // Parcels sent or to collect stand above the trips.
-                  final i = parcels.isEmpty ? at : at - 1;
+                  final i = showParcels ? at - 1 : at;
                   if (i < 0) return MyParcelsRow(tone: tone);
                   return _TripCard(
                     trip: items[i],

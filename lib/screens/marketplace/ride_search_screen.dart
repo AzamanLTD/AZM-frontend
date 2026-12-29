@@ -35,6 +35,7 @@ class RideSearchScreen extends ConsumerStatefulWidget {
   /// The day the board opens on; today when null (tests pin it).
   final bool embedded;
   final DateTime? initialDay;
+  final bool initialParcel;
   final String? initialFrom;
   final String? initialTo;
 
@@ -43,6 +44,7 @@ class RideSearchScreen extends ConsumerStatefulWidget {
     this.businessProfileId,
     this.initialDay,
     this.embedded = false,
+    this.initialParcel = false,
     this.initialFrom,
     this.initialTo,
   });
@@ -53,7 +55,7 @@ class RideSearchScreen extends ConsumerStatefulWidget {
 
 class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
   late RideQuery _query;
-  bool _parcel = false;
+  late bool _parcel = widget.initialParcel;
 
   /// The one operator the "every operator" board is narrowed to, or null for
   /// any operator (the default). Only ever set on the every-operator board;
@@ -434,7 +436,7 @@ class _RideSearchScreenState extends ConsumerState<RideSearchScreen> {
                               .toList();
                           if (available.isEmpty) {
                             return Text(
-                              'No upcoming departures for parcels today.',
+                              'No parcel departures on this date. Try another day.',
                               style: TextStyle(color: lower.textPrimary),
                             );
                           }

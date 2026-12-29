@@ -478,6 +478,11 @@ abstract final class AzRoutes {
   static String tillReceipt(String orderId) =>
       '/till-receipt/${_encode(orderId)}';
 
+  static String parcelDepartures(String origin, String destination) => Uri(
+    path: '/marketplace/transit',
+    queryParameters: {'mode': 'parcel', 'from': origin, 'to': destination},
+  ).toString();
+
   /// Orders & bookings: store orders, trips, reservations, bills.
   static const ordersBookings = '/bookings';
   static String ordersBookingsTab(String tab) => '/bookings?tab=$tab';

@@ -116,6 +116,7 @@ void main() {
         const MyParcelsScreen(),
         more: [authProvider.overrideWith((_) => _Account())],
       );
+      expect(find.text('Find another departure'), findsOneWidget);
       expect(find.text('Declined · No space on this trip'), findsOneWidget);
       expect(find.text('Cancel request'), findsNothing);
     },

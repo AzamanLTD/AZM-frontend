@@ -1256,7 +1256,7 @@ class _Lower extends ConsumerWidget {
                 tone: tone,
                 icon: HugeIconsStroke.shoppingBag01,
                 title: 'Orders',
-                subtitle: 'Food, shop and fuel orders',
+                subtitle: 'Food, shop and fuel payments',
                 onTap: () => context.push(AzRoutes.ordersBookingsTab('orders')),
               ),
               AzRow(
@@ -1267,6 +1267,15 @@ class _Lower extends ConsumerWidget {
                 subtitle: 'Stays, tables and rides',
                 onTap: () =>
                     context.push(AzRoutes.ordersBookingsTab('reservations')),
+              ),
+              AzRow(
+                key: const ValueKey('profile-row-parcels'),
+                tone: tone,
+                icon: HugeIconsStroke.package,
+                title: 'Parcels',
+                subtitle: 'Requests, waybills and collection codes',
+                onTap: () =>
+                    context.push(AzRoutes.ordersBookingsTab('parcels')),
               ),
               AzRow(
                 key: const ValueKey('profile-row-saved'),

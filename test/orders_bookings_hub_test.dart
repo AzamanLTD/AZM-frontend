@@ -9,6 +9,9 @@
 //      first. Captured light and dark (test/goldens/hub/).
 import 'dart:io';
 
+import 'package:azaman/business_ride/parcel_data.dart';
+import 'package:azaman/business_ride/parcel_request.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
@@ -260,6 +263,8 @@ Future<GoRouter> _pumpHub(
   List<DineInTab> tabs = const [],
   HubTab tab = HubTab.orders,
   bool travelOnly = false,
+  bool tablesOnly = false,
+  List<ParcelRequest> requests = const [],
   bool dark = true,
   _Bookings? bookings,
   _Storefront? storefront,
@@ -272,7 +277,9 @@ Future<GoRouter> _pumpHub(
     routes: [
       GoRoute(
         path: '/',
-        builder: (_, _) => travelOnly
+        builder: (_, _) => tablesOnly
+            ? OrdersBookingsHubScreen.tables(now: _now)
+            : travelOnly
             ? OrdersBookingsHubScreen.travel(initialTab: tab, now: _now)
             : OrdersBookingsHubScreen(initialTab: tab, now: _now),
       ),
@@ -333,13 +340,24 @@ Future<GoRouter> _pumpHub(
           }),
         ),
         myStoreOrdersProvider.overrideWith((ref) async {
-          if (travelOnly) fail('Travel loaded orders');
+          if (travelOnly || tablesOnly) fail('Travel loaded orders');
           return orders;
         }),
-        myTransitBookingsProvider.overrideWith((ref) async => trips),
+        myParcelsProvider.overrideWith((ref) async {
+          if (travelOnly || tablesOnly) fail('Travel loaded waybills');
+          return const <MyParcel>[];
+        }),
+        myParcelRequestsProvider.overrideWith((ref) async {
+          if (travelOnly || tablesOnly) fail('Travel loaded parcel requests');
+          return ParcelRequestPage(requests, null);
+        }),
+        myTransitBookingsProvider.overrideWith((ref) async {
+          if (tablesOnly) fail('Tables loaded passenger trips');
+          return trips;
+        }),
         myReservationsProvider.overrideWith((ref) async => stays),
         myInvoicesProvider.overrideWith((ref) {
-          if (travelOnly) fail('Travel loaded invoices');
+          if (travelOnly || tablesOnly) fail('Travel loaded invoices');
           return _Invoices(bills);
         }),
         myDineInTabsProvider.overrideWith((ref) async => tabs),
@@ -412,6 +430,87 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Parcels opens from travel without a ticket and Back preserves Trips',
+    (tester) async {
+      final router = await _pumpHub(
+        tester,
+        travelOnly: true,
+        tab: HubTab.trips,
+        size: const Size(320, 640),
+      );
+      await tester.pumpAndSettle();
+      final parcels = find.text('Parcels');
+      await tester.drag(find.text('Trips'), const Offset(-170, 0));
+      await tester.pumpAndSettle();
+      await tester.tap(parcels);
+      await tester.pumpAndSettle();
+      expect(find.text('Guarded parcels'), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.text('No trips yet.'), findsOneWidget);
+    },
+  );
+
+  for (final status in ['REQUESTED', 'DECLINED']) {
+    testWidgets(
+      'Trips shows a first $status request without a waybill or seat',
+      (tester) async {
+        await _pumpHub(
+          tester,
+          tab: HubTab.trips,
+          requests: [
+            ParcelRequest.fromJson({
+              'id': 'request-one',
+              'transitTripId': 'trip-one',
+              'origin': 'Accra',
+              'destination': 'Kumasi',
+              'departureAt': _now.toIso8601String(),
+              'senderName': 'Ama',
+              'receiverName': 'Kofi',
+              'senderPhone': '0244000001',
+              'receiverPhone': '0244000002',
+              'description': 'Books',
+              'size': 'SMALL',
+              'weightKg': 1,
+              'fragile': false,
+              'status': status,
+            }),
+          ],
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('my-parcels')), findsOneWidget);
+        expect(find.text('No trips yet.'), findsNothing);
+        expect(find.text('All of them were handed over'), findsNothing);
+        expect(
+          find.textContaining(
+            status == 'REQUESTED' ? 'awaiting inspection' : 'View requests',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'protected Tables opens table reservations without stays or unrelated tabs',
+    (tester) async {
+      await _pumpHub(
+        tester,
+        tablesOnly: true,
+        stays: [
+          _stay(),
+          _stay(id: 'table', category: 'FOOD', nights: 0),
+        ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reservation-table')), findsOneWidget);
+      expect(find.byKey(const ValueKey('reservation-r1')), findsNothing);
+      expect(find.text('Orders'), findsNothing);
+      expect(find.text('Bills'), findsNothing);
+      expect(find.text('Trips'), findsNothing);
+    },
+  );
   group('what needs you', () {
     test('most urgent first, and only what is waiting', () {
       final tasks = hubTasks(

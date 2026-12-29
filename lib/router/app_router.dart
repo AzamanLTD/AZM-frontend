@@ -1010,6 +1010,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         restorationId: state.name,
         // Ride: the departure board (from, to, a day; every operator).
         child: RideSearchScreen(
+          initialParcel: state.uri.queryParameters['mode'] == 'parcel',
           initialFrom: state.uri.queryParameters['from'],
           initialTo: state.uri.queryParameters['to'],
         ),
@@ -1569,6 +1570,10 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         key: state.pageKey,
         restorationId: state.name,
         child: switch (state.uri.queryParameters['tab']?.toLowerCase()) {
+          'tables' => const MoneyRouteGuard(
+            child: OrdersBookingsHubScreen.tables(),
+          ),
+          'parcels' => const MoneyRouteGuard(child: MyParcelsScreen()),
           'trips' when isParcelId(state.uri.queryParameters['parcel']) =>
             MyParcelScreen(parcelId: state.uri.queryParameters['parcel']!),
           'trips' => const OrdersBookingsHubScreen.travel(

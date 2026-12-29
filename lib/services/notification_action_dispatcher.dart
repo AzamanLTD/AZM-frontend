@@ -505,6 +505,12 @@ abstract final class NotificationActionDispatcher {
         }
         return const NotificationAction.navigable('/bookings?tab=trips');
       case 'OPEN_TRANSIT_TRIPS':
+        // A declined request has no waybill and may have no passenger seat.
+        if (payload['type'] == 'PARCEL_REQUEST_DECLINED') {
+          return NotificationAction.navigable(
+            AzRoutes.ordersBookingsTab('parcels'),
+          );
+        }
         return const NotificationAction.navigable('/bookings?tab=trips');
 
       // ── KYC proof of residency (restored 4.2) ──────────────────────────

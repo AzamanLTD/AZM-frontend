@@ -1,4 +1,7 @@
 import 'package:azaman/router/app_router.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/marketplace/ride_search_screen.dart';
+import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
 import 'package:azaman/screens/marketplace/orders_bookings_hub_screen.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +26,17 @@ void main() {
       return route.builder!(context, state);
     }
 
+    final retry =
+        destination(AzRoutes.parcelDepartures('Accra & Tema', 'Kumasi #1'))
+            as RideSearchScreen;
+    expect(retry.initialParcel, isTrue);
+    expect(retry.initialFrom, 'Accra & Tema');
+    expect(retry.initialTo, 'Kumasi #1');
+    expect(retry.businessProfileId, isNull);
+    expect(
+      (destination('/marketplace/transit') as RideSearchScreen).initialParcel,
+      isFalse,
+    );
     for (final entry in {
       '/marketplace/transit/my-trips': HubTab.trips,
       '/bookings?tab=trips': HubTab.trips,
@@ -33,6 +47,16 @@ void main() {
       expect(page.travelOnly, isTrue, reason: entry.key);
       expect(page.initialTab, entry.value);
     }
+    expect(
+      (destination('/bookings?tab=parcels') as MoneyRouteGuard).child,
+      isA<MyParcelsScreen>(),
+    );
+    expect(
+      ((destination('/bookings?tab=tables') as MoneyRouteGuard).child
+              as OrdersBookingsHubScreen)
+          .tablesOnly,
+      isTrue,
+    );
     for (final path in [
       '/bookings',
       '/bookings?tab=tables',
