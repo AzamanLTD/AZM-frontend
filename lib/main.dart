@@ -48,6 +48,7 @@ import 'package:azaman/widgets/chat/people_sheet.dart';
 import 'package:azaman/widgets/marketplace/cart_sheet.dart';
 import 'package:azaman/widgets/premium_bottom_nav.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/widgets/shell_swipe_detector.dart';
@@ -413,7 +414,15 @@ class AzamanApp extends ConsumerWidget {
                       ],
                       // Pushed pages see the band's footprint in their
                       // MediaQuery, so nothing ends up underneath it.
-                      child: child ?? const SizedBox.shrink(),
+                      child: Consumer(
+                        builder: (context, ref, content) => ToneTideHost(
+                          enabled:
+                              AzMotion.of(context).travel &&
+                              azTierOf(context, ref) == AzTier.full,
+                          child: content!,
+                        ),
+                        child: child ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),
@@ -821,6 +830,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     final tier = AzMotion.of(context).travel
         ? ref.read(azBaseTierProvider)
         : AzTier.still;
+    ToneTideHost.switchTab(context, direction);
     setState(() {
       _pages[i] = page;
       _selectedIndex = i;

@@ -31,6 +31,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/money_stage/az_ambient_backdrop.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 export 'package:azaman/widgets/money_stage/az_ambient_backdrop.dart'
     show AzMoneyMood, AzSkyPalette, AzAmbientBackdrop;
@@ -174,12 +175,23 @@ class AzMoneyStage extends ConsumerWidget {
         tone: tone,
         child: ColoredBox(
           color: tone.upperFill,
-          child: DefaultTextStyle.merge(
-            style: TextStyle(color: ink),
-            child: IconTheme.merge(
-              data: IconThemeData(color: ink),
-              child: child,
-            ),
+          child: Stack(
+            fit: StackFit.passthrough,
+            children: [
+              Positioned.fill(
+                child: ToneTide.backdrop(
+                  upper: tone.upperFill,
+                  lower: tone.lowerFill,
+                ),
+              ),
+              DefaultTextStyle.merge(
+                style: TextStyle(color: ink),
+                child: IconTheme.merge(
+                  data: IconThemeData(color: ink),
+                  child: child,
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -231,6 +243,14 @@ class AzStageLower extends StatelessWidget {
                     colors: [tone.upperFill, tone.lowerFill],
                   ),
                 ),
+              ),
+            ),
+            Positioned.fill(
+              child: ToneTide(
+                upper: tone.upperFill,
+                lower: tone.lowerFill,
+                fromTop: AzTwoToneFrame.blendHeight / 2,
+                anchor: true,
               ),
             ),
             Padding(

@@ -17,6 +17,7 @@
 
 import 'dart:io';
 import 'package:azaman/config.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'dart:typed_data' show ByteData, Uint8List;
 
 import 'package:flutter/material.dart';
@@ -103,7 +104,7 @@ Future<void> _pumpShell(
               size: const Size(390, 844),
               disableAnimations: reduced,
             ),
-            child: child!,
+            child: ToneTideHost(enabled: !reduced, child: child!),
           ),
           child: const MainWrapper(),
         ),

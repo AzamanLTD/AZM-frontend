@@ -415,80 +415,80 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
         backgroundColor: tone.groundFill,
         body: ChatToneScope(
           tone: tone,
-          child: Column(
+          child: ChatConversationLayout(
+            header: ChatConversationHeader(
+              tone: tone,
+              onBack: () => Navigator.pop(context),
+              onTitleTap: group == null
+                  ? null
+                  : () async {
+                      HapticFeedback.selectionClick();
+                      final left = await pushWithVerticalTransition<bool>(
+                        context,
+                        GroupProfileScreen(groupId: widget.groupId),
+                      );
+                      if (left == true && context.mounted) {
+                        Navigator.pop(context);
+                      }
+                    },
+              avatar: group == null
+                  ? const SizedBox(width: 40, height: 40)
+                  : ChatAvatar(
+                      imageUrl: group.avatarUrl,
+                      name: group.name,
+                      size: 40,
+                    ),
+              title: group == null
+                  ? const SizedBox()
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          group.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tone.header.textPrimary,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          _typingLine(group, headerState.typingUserIds) ??
+                              (activeMembers == 1
+                                  ? '1 member'
+                                  : '$activeMembers members'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: tone.header.textSecondary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+              actions: [
+                ChatHeaderAction(
+                  icon: HugeIconsStroke.search01,
+                  tooltip: 'Search messages',
+                  onTap: _openSearch,
+                ),
+                ChatHeaderAction(
+                  icon: HugeIconsStroke.timer02,
+                  tooltip: headerState.disappearAfterSeconds != null
+                      ? 'Disappearing: ${headerState.disappearLabel}'
+                      : 'Disappearing messages',
+                  color: headerState.disappearAfterSeconds != null
+                      ? colors.accent
+                      : null,
+                  onTap: () => showDisappearTimerSheet(context, params),
+                ),
+              ],
+            ),
             children: [
-              ChatConversationHeader(
-                tone: tone,
-                onBack: () => Navigator.pop(context),
-                onTitleTap: group == null
-                    ? null
-                    : () async {
-                        HapticFeedback.selectionClick();
-                        final left = await pushWithVerticalTransition<bool>(
-                          context,
-                          GroupProfileScreen(groupId: widget.groupId),
-                        );
-                        if (left == true && context.mounted) {
-                          Navigator.pop(context);
-                        }
-                      },
-                avatar: group == null
-                    ? const SizedBox(width: 40, height: 40)
-                    : ChatAvatar(
-                        imageUrl: group.avatarUrl,
-                        name: group.name,
-                        size: 40,
-                      ),
-                title: group == null
-                    ? const SizedBox()
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            group.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: tone.header.textPrimary,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 1),
-                          Text(
-                            _typingLine(group, headerState.typingUserIds) ??
-                                (activeMembers == 1
-                                    ? '1 member'
-                                    : '$activeMembers members'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: tone.header.textSecondary,
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                actions: [
-                  ChatHeaderAction(
-                    icon: HugeIconsStroke.search01,
-                    tooltip: 'Search messages',
-                    onTap: _openSearch,
-                  ),
-                  ChatHeaderAction(
-                    icon: HugeIconsStroke.timer02,
-                    tooltip: headerState.disappearAfterSeconds != null
-                        ? 'Disappearing: ${headerState.disappearLabel}'
-                        : 'Disappearing messages',
-                    color: headerState.disappearAfterSeconds != null
-                        ? colors.accent
-                        : null,
-                    onTap: () => showDisappearTimerSheet(context, params),
-                  ),
-                ],
-              ),
               _SusuBanner(groupId: widget.groupId),
               Expanded(
                 child: Stack(

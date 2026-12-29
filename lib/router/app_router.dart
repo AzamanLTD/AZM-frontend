@@ -191,6 +191,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/disputes/dispute_page.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/router/top_route_observer.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/services/password_reset.dart';
 import 'package:azaman/services/pin_reset.dart';
 import 'package:azaman/widgets/send/pay_mode.dart';
@@ -227,7 +228,7 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
   restorationScopeId: 'azm-router',
   // NEW-C: the top-route kind signal for the contextual nav band — is the
   // current topmost route a router-owned page, or an imperative overlay?
-  observers: [topRouteObserver, assistantRoutes],
+  observers: [topRouteObserver, assistantRoutes, ToneTideObserver()],
   redirect: (context, state) {
     // NEW-A (Step 5): normalize azaman:// deep links into app paths BEFORE
     // any other check, so a cold-start or runtime deep link resolves

@@ -9,7 +9,43 @@ library;
 import 'package:flutter/material.dart';
 
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+
+/// The ground starts immediately below the measured header. Optional banners
+/// share it with the messages so they never split the wave in two.
+class ChatConversationLayout extends StatelessWidget {
+  const ChatConversationLayout({
+    super.key,
+    required this.header,
+    required this.children,
+  });
+
+  final ChatConversationHeader header;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      header,
+      Expanded(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: ToneTide(
+                upper: header.tone.headerFill,
+                lower: header.tone.groundFill,
+                fromTop: ChatToneBlend.height / 2,
+              ),
+            ),
+            Column(children: children),
+          ],
+        ),
+      ),
+    ],
+  );
+}
 
 /// One icon in the header's action chip.
 class ChatHeaderAction {
@@ -54,79 +90,96 @@ class ChatConversationHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ink = tone.header.textPrimary;
+    final controls = SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+        child: Row(
+          children: [
+            Semantics(
+              button: true,
+              label: 'Back',
+              child: GestureDetector(
+                key: const ValueKey('chat_header_back'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onBack,
+                child: Container(
+                  width: _button,
+                  height: _button,
+                  decoration: BoxDecoration(
+                    color: tone.chipFill,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    HugeIconsStroke.arrowLeft01,
+                    color: ink,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onTitleTap,
+                child: Row(
+                  children: [
+                    avatar,
+                    const SizedBox(width: 10),
+                    Expanded(child: title),
+                  ],
+                ),
+              ),
+            ),
+            if (actions.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Container(
+                key: const ValueKey('chat_header_actions'),
+                height: _button,
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  color: tone.chipFill,
+                  borderRadius: BorderRadius.circular(_button / 2),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final a in actions)
+                      IconButton(
+                        tooltip: a.tooltip,
+                        onPressed: a.onTap,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: _button,
+                          height: _button,
+                        ),
+                        icon: Icon(a.icon, size: 19, color: a.color ?? ink),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
     return ColoredBox(
       key: const ValueKey('chat_header_tone'),
       color: tone.headerFill,
-      child: SafeArea(
-        bottom: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
-          child: Row(
-            children: [
-              Semantics(
-                button: true,
-                label: 'Back',
-                child: GestureDetector(
-                  key: const ValueKey('chat_header_back'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onBack,
-                  child: Container(
-                    width: _button,
-                    height: _button,
-                    decoration: BoxDecoration(
-                      color: tone.chipFill,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(HugeIconsStroke.arrowLeft01, color: ink, size: 20),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onTitleTap,
-                  child: Row(
-                    children: [
-                      avatar,
-                      const SizedBox(width: 10),
-                      Expanded(child: title),
-                    ],
-                  ),
-                ),
-              ),
-              if (actions.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Container(
-                  key: const ValueKey('chat_header_actions'),
-                  height: _button,
-                  padding: const EdgeInsets.symmetric(horizontal: 2),
-                  decoration: BoxDecoration(
-                    color: tone.chipFill,
-                    borderRadius: BorderRadius.circular(_button / 2),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      for (final a in actions)
-                        IconButton(
-                          tooltip: a.tooltip,
-                          onPressed: a.onTap,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(
-                            width: _button,
-                            height: _button,
-                          ),
-                          icon: Icon(a.icon, size: 19, color: a.color ?? ink),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: ToneTide(
+              upper: tone.headerFill,
+              lower: tone.groundFill,
+              fromBottom: -ChatToneBlend.height / 2,
+              anchor: true,
+            ),
           ),
-        ),
+          controls,
+        ],
       ),
     );
   }
@@ -137,19 +190,22 @@ class ChatConversationHeader extends StatelessWidget {
 class ChatToneBlend extends StatelessWidget {
   const ChatToneBlend({super.key, required this.tone});
 
+  static const double height = 18;
   final ChatTone tone;
 
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
-      child: SizedBox(
-        height: 18,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [tone.headerFill, tone.headerFill.withValues(alpha: 0)],
+      child: TideRestingEdge(
+        child: SizedBox(
+          height: height,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [tone.headerFill, tone.headerFill.withValues(alpha: 0)],
+              ),
             ),
           ),
         ),
