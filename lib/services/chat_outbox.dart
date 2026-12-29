@@ -158,6 +158,7 @@ class ChatOutbox extends ChangeNotifier {
   int _generation = 0;
   // A fresh login to the same account is still a different sending session.
   int get generation => _generation;
+  bool _readFailed = false;
   Future<void> _loading = Future.value();
   Future<void> _writes = Future.value();
 
@@ -171,6 +172,7 @@ class ChatOutbox extends ChangeNotifier {
     if (userId.isEmpty || userId == _userId) return _loading;
     final switching = _userId != null;
     _userId = userId;
+    _readFailed = false;
     _items.clear();
     // An earlier read can delete a foreign record. Do not let it race a
     // write belonging to this account, even on a direct account switch.
@@ -186,6 +188,7 @@ class ChatOutbox extends ChangeNotifier {
     await after;
     if (generation != _generation) return;
     try {
+      _readFailed = false;
       final raw = await _storage.read(key: storageKey);
       if (generation != _generation) return;
       final record = raw == null || raw.isEmpty ? null : jsonDecode(raw);
@@ -224,6 +227,7 @@ class ChatOutbox extends ChangeNotifier {
       }
       if (_items.isNotEmpty) notifyListeners();
     } catch (e) {
+      if (generation == _generation) _readFailed = true;
       debugPrint('[ChatOutbox] could not be read: ${e.runtimeType}');
     }
   }
@@ -278,6 +282,12 @@ class ChatOutbox extends ChangeNotifier {
     return _writes = _writes.then((_) async {
       await loaded;
       if (generation != _generation) return;
+      // A locked key store is not an empty queue. Merge recovered rows
+      // before replacing the record, preserving newer in-memory edits.
+      if (_readFailed) {
+        await _load(_userId!, generation, Future<void>.value());
+        if (_readFailed || generation != _generation) return;
+      }
       try {
         if (_items.isEmpty) {
           await _storage.delete(key: storageKey);

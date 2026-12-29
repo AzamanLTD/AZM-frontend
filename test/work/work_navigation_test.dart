@@ -117,6 +117,91 @@ String _title(WidgetTester tester) =>
     tester.widget<WorkHeaderArt>(find.byType(WorkHeaderArt)).title;
 
 void main() {
+  Finder quick(String label) => find.byKey(ValueKey('work-quick-$label'));
+
+  for (final (vertical, rights, tab, allowed, denied) in [
+    ('Eat', {'restaurant.kitchen.view'}, 'Kitchen', 'Kitchen', 'Floor'),
+    ('Shop', {'retail.view'}, 'Stock', 'Stock', 'Till'),
+    ('Stay', {'hotel.housekeeping.manage'}, 'Rooms', 'My rooms', 'Front desk'),
+    ('Ride', {'transit.counter.sell'}, 'Seats', 'Seats', 'Boarding'),
+    (
+      'Fuel',
+      {'fuel.board.manage'},
+      'Station',
+      'Fuel and prices',
+      'Customer chats',
+    ),
+  ]) {
+    testWidgets('$vertical dock only offers authorised shortcuts', (
+      tester,
+    ) async {
+      await _open(tester, vertical, rights, size: const Size(320, 640));
+      await tester.longPress(_tab(tab));
+      await _settle(tester);
+      expect(quick(allowed), findsOneWidget);
+      expect(quick(denied), findsNothing);
+      expect(tester.getSize(quick(allowed)).height, greaterThanOrEqualTo(48));
+      await tester.binding.handlePopRoute();
+      await _settle(tester);
+      expect(quick(allowed), findsNothing);
+      expect(_tab(tab), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets(
+    'quick launch opens the chosen station without selecting the first',
+    (tester) async {
+      await _open(tester, 'Shop', {'retail.view', 'orders.view'});
+      await tester.longPress(_tab('Stock'));
+      await _settle(tester);
+      await tester.tap(quick('Pickups'));
+      await _settle(tester);
+      expect(_title(tester), 'Pickups');
+      expect(find.byTooltip('Back to Today'), findsOneWidget);
+      expect(quick('Stock'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('account reset closes the dock sheet and keeps the shell', (
+    tester,
+  ) async {
+    await _open(tester, 'Shop', {'retail.view'});
+    final scope = ProviderScope.containerOf(
+      tester.element(_tab('Stock')),
+      listen: false,
+    );
+    await tester.longPress(_tab('Stock'));
+    await _settle(tester);
+    expect(quick('Stock'), findsOneWidget);
+    scope.invalidate(workSessionProvider);
+    await _settle(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(_tab('Stock'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('rights refresh retires an open menu even for the same job', (
+    tester,
+  ) async {
+    final rights = {'retail.view'};
+    await _open(tester, 'Shop', rights);
+    final scope = ProviderScope.containerOf(
+      tester.element(_tab('Stock')),
+      listen: false,
+    );
+    await tester.longPress(_tab('Stock'));
+    await _settle(tester);
+    expect(quick('Stock'), findsOneWidget);
+    rights.clear();
+    scope.invalidate(staffAccessProvider);
+    await _settle(tester);
+    expect(quick('Stock'), findsNothing);
+    expect(find.text('Access changed. Close shortcuts'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   group('the Work tab name', () {
     const cases = <(String, Set<String>, String)>[
       ('Eat', {'restaurant.floor.serve'}, 'Floor'),
@@ -235,6 +320,8 @@ void main() {
           isButton: true,
           isSelected: selected,
           hasTapAction: true,
+          hasLongPressAction: label.startsWith('Stock,'),
+          hint: label.startsWith('Stock,') ? 'Hold for work shortcuts' : null,
         ),
         reason: label,
       );

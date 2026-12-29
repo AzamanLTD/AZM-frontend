@@ -202,6 +202,22 @@ class StoryShopBrand {
   }
 }
 
+/// Only a refreshed scheduled poster can supply an RSVP target.
+class ScheduledEventVenue extends StoryShopBrand {
+  const ScheduledEventVenue({
+    required super.id,
+    required super.bizId,
+    required super.name,
+    required this.storyId,
+    required this.title,
+    required this.startsAt,
+  });
+
+  final String storyId;
+  final String title;
+  final DateTime startsAt;
+}
+
 /// "#14513F" as a colour, or null for anything else.
 Color? storyShopColor(Object? hex) =>
     hex is String && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)

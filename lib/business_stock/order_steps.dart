@@ -436,6 +436,15 @@ class _LineStepsState extends ConsumerState<_LineSteps> {
   @override
   Widget build(BuildContext context) {
     ref.watch(goodProvider((widget.businessId, widget.good.id)));
+    final low = ref.watch(lowGoodsProvider(widget.businessId)).asData?.value;
+    final orders = ref
+        .watch(goodsOrdersProvider(widget.businessId))
+        .asData
+        ?.value;
+    final good = low?.where((g) => g.id == widget.good.id).firstOrNull;
+    final needed = good == null || orders == null
+        ? null
+        : replenishment(good, orders).needed;
     return PopScope(
       canPop: !_costStep,
       onPopInvokedWithResult: (left, _) {
@@ -445,7 +454,9 @@ class _LineStepsState extends ConsumerState<_LineSteps> {
         title: widget.good.name,
         lower: (context, tone, look) => StepSlider(
           step: _costStep ? 1 : 0,
-          child: _costStep ? _costPage(tone, look) : _countPage(tone, look),
+          child: _costStep
+              ? _costPage(tone, look)
+              : _countPage(tone, look, needed),
         ),
       ),
     );
@@ -471,56 +482,103 @@ class _LineStepsState extends ConsumerState<_LineSteps> {
       FilteringTextInputFormatter.digitsOnly,
       LengthLimitingTextInputFormatter(6),
     ],
-    onChanged: () => setState(() {}),
+    onChanged: () => setState(() {
+      if (c == _pack) _changeUnit();
+      if (c == _count) _suggested = false;
+    }),
     onDone: () => _go(true),
   );
 
-  Widget _countPage(AzTwoTone tone, SettingsLook look) => Column(
-    key: const ValueKey('line-count'),
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      StepQuestion(
-        'How many do you order?',
-        look: look,
-        under: _inPacks && _many ? '${_n! * _size!} in all' : null,
-        error: (_n ?? 0) * (_size ?? 1) > _mostUnits
-            ? 'That is more than one order can hold.'
-            : null,
-      ),
-      StepChips(
-        tone: tone,
-        all: const [_single, _packs],
-        chosen: (one) => (one == _packs) == _inPacks,
-        onTap: (one) => setState(() => _inPacks = one == _packs),
-      ),
-      const SizedBox(height: 12),
-      _number(
-        tone,
-        look,
-        'line-many',
-        _count,
-        _inPacks ? 'How many packs' : 'How many',
-        first: true,
-      ),
-      if (_inPacks) ...[
-        const SizedBox(height: 10),
-        _number(tone, look, 'line-pack', _pack, 'How many in one pack'),
-      ],
-      StepButtons(
-        nextKey: const ValueKey('line-next'),
-        look: look,
-        label: 'Next',
-        onNext: _many ? () => _go(true) : null,
-      ),
-      if (widget.before != null)
-        SettingsButton(
-          key: const ValueKey('line-off'),
+  bool _suggested = false;
+
+  void _changeUnit() {
+    // A suggested number of individual items cannot become a pack count.
+    if (_suggested) _count.clear();
+    _suggested = false;
+    _cost.clear();
+  }
+
+  Widget _countPage(AzTwoTone tone, SettingsLook look, int? needed) {
+    final size = _inPacks ? (_size ?? 0) : 1;
+    final suggestion =
+        needed != null && needed > 0 && size >= (_inPacks ? 2 : 1)
+        ? (needed + size - 1) ~/ size
+        : null;
+    return Column(
+      key: const ValueKey('line-count'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StepQuestion(
+          'How many do you order?',
           look: look,
-          label: 'Take it off the order',
-          onTap: () => _done(off: true),
+          under: _inPacks && _many ? '${_n! * _size!} in all' : null,
+          error: (_n ?? 0) * (_size ?? 1) > _mostUnits
+              ? 'That is more than one order can hold.'
+              : null,
         ),
-    ],
-  );
+        StepChips(
+          tone: tone,
+          all: const [_single, _packs],
+          chosen: (one) => (one == _packs) == _inPacks,
+          onTap: (one) => setState(() {
+            if (_inPacks != (one == _packs)) _changeUnit();
+            _inPacks = one == _packs;
+          }),
+        ),
+        const SizedBox(height: 12),
+        _number(
+          tone,
+          look,
+          'line-many',
+          _count,
+          _inPacks ? 'How many packs' : 'How many',
+          first: true,
+        ),
+        if (_inPacks) ...[
+          const SizedBox(height: 10),
+          _number(tone, look, 'line-pack', _pack, 'How many in one pack'),
+        ],
+        if (needed == 0)
+          SettingsNote(
+            'Stock on the way covers the low-stock level.',
+            look: look,
+          )
+        else if (suggestion != null &&
+            suggestion < _mostUnits &&
+            suggestion * size <= _mostUnits) ...[
+          const SizedBox(height: 10),
+          SettingsButton(
+            key: const ValueKey('line-restock'),
+            look: look,
+            label: _inPacks
+                ? 'Use ${countWords(suggestion, size)}'
+                : 'Use $suggestion ${suggestion == 1 ? 'unit' : 'units'}',
+            onTap: () => setState(() {
+              _count.text = '$suggestion';
+              _suggested = true;
+            }),
+          ),
+          SettingsNote(
+            'You need $needed more ${needed == 1 ? 'unit' : 'units'} after incoming deliveries.',
+            look: look,
+          ),
+        ],
+        StepButtons(
+          nextKey: const ValueKey('line-next'),
+          look: look,
+          label: 'Next',
+          onNext: _many ? () => _go(true) : null,
+        ),
+        if (widget.before != null)
+          SettingsButton(
+            key: const ValueKey('line-off'),
+            look: look,
+            label: 'Take it off the order',
+            onTap: () => _done(off: true),
+          ),
+      ],
+    );
+  }
 
   Widget _costPage(AzTwoTone tone, SettingsLook look) {
     final price = pesewasOf(_price);

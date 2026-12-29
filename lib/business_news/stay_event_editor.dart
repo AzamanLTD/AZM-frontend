@@ -40,6 +40,7 @@ class StayEventEditor extends ConsumerStatefulWidget {
 class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   final _title = TextEditingController();
   final _venue = TextEditingController();
+  final _capacity = TextEditingController();
   StoryUpload? _media;
   DateTime? _start;
   DateTime? _end;
@@ -52,6 +53,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   void dispose() {
     _title.dispose();
     _venue.dispose();
+    _capacity.dispose();
     super.dispose();
   }
 
@@ -128,6 +130,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   void _reset(String? message) {
     _title.clear();
     _venue.clear();
+    _capacity.clear();
     setState(() {
       _open = false;
       _start = null;
@@ -155,6 +158,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       businessId: widget.id,
       title: _title.text,
       eventLocation: _venue.text,
+      capacity: _capacity.text,
       start: _start!,
       end: _end!,
     );
@@ -189,6 +193,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     final look = widget.look;
     final media = _media;
     final venueIssue = StayEventDraft.locationIssue(_venue.text);
+    final capacityIssue = StayEventDraft.capacityIssue(_capacity.text);
     final hands = ref.watch(handsProvider(widget.id)).asData?.value;
     final user = ref.watch(authProvider.select((s) => s.user?.id));
     if (!mayPublishStayEvent(hands)) return const SizedBox.shrink();
@@ -238,6 +243,24 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
             ),
           ),
           if (venueIssue != null) SettingsNote(venueIssue, look: look),
+          const SizedBox(height: 12),
+          AbsorbPointer(
+            absorbing: _busy || _uncertain,
+            child: StepField(
+              key: const ValueKey('event-capacity'),
+              tone: widget.tone,
+              look: look,
+              controller: _capacity,
+              label: 'RSVP limit (optional)',
+              keyboard: TextInputType.number,
+              onChanged: () => setState(() {}),
+            ),
+          ),
+          SettingsNote(
+            capacityIssue ??
+                'One RSVP per guest until the event starts. Leave blank for no limit.',
+            look: look,
+          ),
           if (media != null && media.type.type == 'image')
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -290,6 +313,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
                     _end == null ||
                     _title.text.trim().isEmpty ||
                     venueIssue != null ||
+                    capacityIssue != null ||
                     media == null
                 ? null
                 : _publish,
