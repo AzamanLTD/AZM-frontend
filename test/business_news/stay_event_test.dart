@@ -71,6 +71,7 @@ class _Api extends ApiClient {
           'eventEndsAt': fields['eventEndsAt'],
           'expiresAt': fields['eventEndsAt'],
           'eventLocation': fields['eventLocation'],
+          'eventCapacity': int.tryParse(fields['eventCapacity'] ?? ''),
           ...changes,
         },
       }),
@@ -86,12 +87,14 @@ void main() {
   StayEventDraft draft({
     String title = 'Jazz #EVENT',
     String eventLocation = '',
+    String capacity = '',
     DateTime? from,
     DateTime? to,
   }) => StayEventDraft(
     businessId: 'b1',
     title: title,
     eventLocation: eventLocation,
+    capacity: capacity,
     start: from ?? start,
     end: to ?? end,
   );
@@ -127,6 +130,36 @@ void main() {
     await draft(eventLocation: 'a' * 120).publish(api, media());
     expect(api.upload.fields['eventLocation'], 'a' * 120);
   });
+  test(
+    'optional capacity must be a positive whole number and be confirmed',
+    () async {
+      final api = _Api();
+      for (final invalid in ['0', '-1', '100001', '3.5', '2e1', '0x10']) {
+        await expectLater(
+          draft(capacity: invalid).publish(api, media()),
+          throwsA(isA<StoryPublishFailure>()),
+        );
+      }
+      expect(api.calls, 0);
+      await draft().publish(api, media());
+      expect(api.upload.fields.containsKey('eventCapacity'), isFalse);
+      await draft(capacity: ' 100000 ').publish(api, media());
+      expect(api.upload.fields['eventCapacity'], '100000');
+      for (final wrong in [null, 7, '3', 3.0]) {
+        api.changes = {'eventCapacity': wrong};
+        await expectLater(
+          draft(capacity: '3').publish(api, media()),
+          throwsA(
+            isA<StoryPublishFailure>().having(
+              (e) => e.mayBePosted,
+              'unknown',
+              true,
+            ),
+          ),
+        );
+      }
+    },
+  );
   test('a missing or changed room cannot confirm the event', () async {
     for (final venue in [null, 'Lobby']) {
       final api = _Api()..changes = {'eventLocation': venue};
@@ -220,6 +253,7 @@ void main() {
       await tapKey(t, 'event-new');
       expect(byKey('event-title'), findsOneWidget);
       expect(byKey('event-location'), findsOneWidget);
+      expect(byKey('event-capacity'), findsOneWidget);
       expect(byKey('news-write'), findsNothing);
       expect(t.widget<SettingsButton>(byKey('event-publish')).onTap, isNull);
       expect(server.reads, 0);

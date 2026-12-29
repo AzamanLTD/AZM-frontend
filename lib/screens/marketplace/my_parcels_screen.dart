@@ -206,14 +206,48 @@ class MyParcelsScreen extends ConsumerWidget {
   }
 }
 
-class MyParcelScreen extends ConsumerWidget {
+class MyParcelScreen extends ConsumerStatefulWidget {
   const MyParcelScreen({super.key, required this.parcelId});
 
   final String parcelId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final provider = myParcelProvider(parcelId);
+  ConsumerState<MyParcelScreen> createState() => _WaybillState();
+}
+
+class _WaybillState extends ConsumerState<MyParcelScreen>
+    with WidgetsBindingObserver {
+  bool hidden = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final hide = state != AppLifecycleState.resumed;
+    if (hidden == hide) return;
+    if (!hide) ref.invalidate(myParcelProvider(widget.parcelId));
+    setState(() => hidden = hide);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = myParcelProvider(widget.parcelId);
+    if (hidden) {
+      return SettingsPage(
+        title: 'Parcel',
+        lower: (_, __, ___) => const SizedBox.shrink(),
+      );
+    }
     final read = ref.watch(provider).unwrapPrevious();
     void again() => ref.invalidate(provider);
     return SettingsPage(

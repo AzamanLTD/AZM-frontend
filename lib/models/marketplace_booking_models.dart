@@ -1034,16 +1034,18 @@ class TransitBookingSummary {
   bool get isPaidToOperator => payment == 'PAID_DIRECT';
 
   /// The seats are kept and the passenger still pays the operator.
-  bool get owesOperator => payment == 'UNPAID' && isLive;
+  bool get owesOperator => payment == 'UNPAID' && isLive && !tripCancelled;
 
   /// The operator can be paid now, by MoMo or bank, and shown the payment.
   bool get canPayOperator =>
       owesOperator &&
+      canGiveUp &&
       isCedi &&
       const {'PENDING', 'CONFIRMED'}.contains(status.toUpperCase());
 
   /// Confirmed and waiting to board: the boarding QR applies.
-  bool get canShowBoardingQr => status.toUpperCase() == 'CONFIRMED';
+  bool get canShowBoardingQr =>
+      status.toUpperCase() == 'CONFIRMED' && canGiveUp;
 
   bool get boardedByIdCheck => boardingMethod == 'ID_CHECK';
 
@@ -1069,6 +1071,18 @@ class TransitBookingSummary {
       return t == null || t.isEmpty ? null : t;
     }
 
+    final rawJourney = json['journey'];
+    final tripId = text(json['tripId']);
+    final active =
+        rawJourney is Map &&
+            (rawJourney['tripId'] == null ||
+                text(rawJourney['tripId']) == tripId)
+        ? rawJourney
+        : null;
+    String? terminal(Object? value) => value is String ? text(value) : null;
+    final journey = active == null
+        ? null
+        : RideJourney.fromJson(Map<String, dynamic>.from(active));
     return TransitBookingSummary(
       expiresAt: json['expiresAt'] == null
           ? null
@@ -1077,11 +1091,16 @@ class TransitBookingSummary {
       id: json['id']?.toString() ?? '',
       bookingRef: json['bookingRef']?.toString() ?? '',
       status: json['status']?.toString() ?? 'PENDING',
-      origin: json['pickupAddress']?.toString() ?? '',
-      destination: json['dropoffAddress']?.toString() ?? '',
-      departureAt: json['scheduledAt'] != null
-          ? DateTime.tryParse(json['scheduledAt'].toString())
-          : null,
+      origin:
+          terminal(active?['origin']) ??
+          json['pickupAddress']?.toString() ??
+          '',
+      destination:
+          terminal(active?['destination']) ??
+          json['dropoffAddress']?.toString() ??
+          '',
+      departureAt:
+          journey?.departureAt ?? DateTime.tryParse('${json['scheduledAt']}'),
       amountUsdc: _toDouble(json['amountUsdc']),
       feeUsdc: _toDouble(json['feeUsdc']),
       operatorName: business?['businessName']?.toString(),
@@ -1096,9 +1115,7 @@ class TransitBookingSummary {
           ? DateTime.tryParse('${boarding['passengerConfirmedAt']}')
           : null,
       payment: json['payment']?.toString(),
-      journey: json['journey'] is Map
-          ? RideJourney.fromJson(Map<String, dynamic>.from(json['journey']))
-          : null,
+      journey: journey,
       vehicleType: text(vehicle['type']),
       vehicleMake: text(vehicle['make']),
       vehicleModel: text(vehicle['model']),
@@ -1107,7 +1124,7 @@ class TransitBookingSummary {
       currency: text(json['currency'])?.toUpperCase(),
       amountGhs: _ghsTwoDp(json['amountGhs']),
       feeGhs: _ghsTwoDp(json['feeGhs']),
-      tripId: text(json['tripId']),
+      tripId: tripId,
       businessProfileId:
           text(json['businessProfileId']) ?? text(business?['id']),
     );

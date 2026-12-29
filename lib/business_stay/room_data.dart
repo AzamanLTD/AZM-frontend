@@ -6,6 +6,7 @@
 //   POST   /business-os/hotel/rooms                   add one
 //   POST   /business-os/hotel/rooms/bulk              add several alike
 //   PATCH  /business-os/hotel/rooms/:id               correct
+//   PATCH  /business-os/hotel/rooms/:id/status        start or end maintenance
 //   POST   /business-os/hotel/rooms/:id/retire        put away
 //   POST   /business-os/hotel/rooms/:id/bring-back
 //   POST   /business-os/hotel/rooms/:id/block         close for some days
@@ -124,6 +125,14 @@ class Room {
   final List<Closed> closed;
 
   String get name => int.tryParse(number) == null ? number : 'Room $number';
+
+  bool get underRepair => status == 'MAINTENANCE';
+
+  bool get canChangeMaintenance =>
+      id.isNotEmpty &&
+      !away &&
+      !guestInside &&
+      (underRepair || status == 'AVAILABLE' || status == 'DIRTY');
 
   String get sleepsWords => switch (sleeps) {
     null => 'Guests —',
@@ -454,6 +463,24 @@ class RoomApi extends BusinessApi {
 
   Future<void> correct(String id, Json fields) =>
       patch('$_root/rooms/${inPath(id)}', fields);
+
+  Future<void> setMaintenance(Room room, {required bool active}) async {
+    if (!room.canChangeMaintenance || room.underRepair == active) {
+      throw StateError('Check the room status again.');
+    }
+    final status = active ? 'MAINTENANCE' : 'AVAILABLE';
+    final reply = await patch('$_root/rooms/${inPath(room.id)}/status', {
+      'status': status,
+    });
+    final saved = readMap(reply['room']);
+    if (reply['success'] != true ||
+        saved['id'] != room.id ||
+        saved['status'] != status ||
+        saved['retiredAt'] != null ||
+        saved['currentReservationId'] != null) {
+      throw const FormatException('The room status was not confirmed.');
+    }
+  }
 
   Future<void> putAway(String id) => post('$_root/rooms/${inPath(id)}/retire');
 

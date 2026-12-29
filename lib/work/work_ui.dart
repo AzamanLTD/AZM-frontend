@@ -478,12 +478,14 @@ class WorkTabBand extends ConsumerWidget {
     required this.index,
     required this.onChanged,
     required this.tone,
+    this.onStationHold,
   });
 
   final List<WorkTabItem> items;
   final int index;
   final ValueChanged<int> onChanged;
   final WorkTone tone;
+  final VoidCallback? onStationHold;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -508,12 +510,20 @@ class WorkTabBand extends ConsumerWidget {
                       '${l10n.tabLabel(tabIndex: i + 1, tabCount: items.length)}',
                   excludeSemantics: true,
                   onTap: () => onChanged(i),
+                  onLongPress: i == 1 ? onStationHold : null,
+                  hint: i == 1 && onStationHold != null
+                      ? 'Hold for work shortcuts'
+                      : null,
                   child: Tooltip(
+                    triggerMode: i == 1 && onStationHold != null
+                        ? TooltipTriggerMode.manual
+                        : TooltipTriggerMode.longPress,
                     message: items[i].label,
                     child: GestureDetector(
                       key: ValueKey('work-tab-${items[i].label}'),
                       behavior: HitTestBehavior.opaque,
                       onTap: () => onChanged(i),
+                      onLongPress: i == 1 ? onStationHold : null,
                       child: NavTabGlyph(
                         icon: items[i].icon,
                         activeIcon: items[i].activeIcon,

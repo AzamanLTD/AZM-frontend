@@ -64,6 +64,7 @@ Json _counted(String id, String name, int had, {int? counted, Json? more}) => {
 class _Shop extends BusinessServer {
   _Shop({super.rights, super.owner});
   String? scan;
+  Object? incomingUnits;
 
   @override
   String get kind => 'RETAIL';
@@ -84,6 +85,7 @@ class _Shop extends BusinessServer {
   /// The next write happens, and its answer is lost on the way back.
   bool loseAnswer = false;
   Json receiptReply = {};
+  Json supplierReply = {};
   Json expenseReply = {};
 
   Answer _duties(String? kind) {
@@ -101,7 +103,11 @@ class _Shop extends BusinessServer {
     '/retail/low-stock' => (200, {'success': true, 'items': low}),
     '/retail/purchase-orders' => (
       200,
-      {'success': true, 'purchaseOrders': orders},
+      {
+        'success': true,
+        'purchaseOrders': orders,
+        if (incomingUnits != null) 'incomingUnits': incomingUnits,
+      },
     ),
     '/retail/suppliers' => (200, {'success': true, 'suppliers': suppliers}),
     '/retail/stock-counts' => (200, {'success': true, 'stockCounts': counts}),
@@ -198,7 +204,13 @@ class _Shop extends BusinessServer {
         return (200, {'success': true});
       }
       suppliers = [...suppliers]..[at] = {...suppliers[at], ...body};
-      return (200, {'success': true, 'supplier': suppliers[at]});
+      return (
+        200,
+        {
+          'success': true,
+          'supplier': {...suppliers[at], ...supplierReply},
+        },
+      );
     }
     if (method == 'POST' && path == '/retail/stock-counts') {
       final made = {
@@ -405,6 +417,123 @@ void main() {
   });
 
   group('ordering', () {
+    testWidgets(
+      'a reorder suggestion is optional and rounds up to whole packs',
+      (tester) async {
+        final server = _Shop();
+        server.low[0]['lowStockThreshold'] = 125;
+        await _show(tester, server, const StockScreen(businessId: 'biz'));
+        await tapKey(tester, 'low-g-rice');
+        expect(find.text('Use 4 units'), findsOneWidget);
+        await tapKey(tester, 'line-restock');
+        expect(find.text('4'), findsOneWidget);
+        await tapKey(tester, 'chip-In packs');
+        expect(find.text('4'), findsNothing);
+        expect(byKey('line-restock'), findsNothing);
+        await typeIn(tester, 'line-pack', '3');
+        expect(find.text('Use 2 packs of 3'), findsOneWidget);
+        await tapKey(tester, 'line-restock');
+        expect(find.text('6 in all'), findsOneWidget);
+        await typeIn(tester, 'line-pack', '4');
+        expect(find.text('8 in all'), findsNothing);
+        expect(find.text('Use 1 pack of 4'), findsOneWidget);
+        await typeIn(tester, 'line-many', '3');
+        expect(find.text('12 in all'), findsOneWidget);
+        expect(server.said, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'incoming stock covers a reorder but leaves manual quantities available',
+      (tester) async {
+        final server = _Shop();
+        server.low[0]['lowStockThreshold'] = 121;
+        await _show(tester, server, const StockScreen(businessId: 'biz'));
+        await tapKey(tester, 'low-g-rice');
+        expect(byKey('line-restock'), findsNothing);
+        expect(
+          find.text('Stock on the way covers the low-stock level.'),
+          findsOneWidget,
+        );
+        await typeIn(tester, 'line-many', '3');
+        await tapKey(tester, 'line-next');
+        expect(byKey('line-cost'), findsOneWidget);
+        expect(server.said, isEmpty);
+      },
+    );
+
+    testWidgets('a capped order history never guesses a restock quantity', (
+      tester,
+    ) async {
+      final server = _Shop();
+      server.low[0]['lowStockThreshold'] = 125;
+      server.orders = List.generate(
+        100,
+        (i) => _order(
+          '$i',
+          [_line('l$i', 'g-rice', 'Rice', 1)],
+          more: {'status': 'RECEIVED'},
+        ),
+      );
+      await _show(tester, server, const StockScreen(businessId: 'biz'));
+      expect(find.text('Showing the latest 100 orders'), findsOneWidget);
+      await tapKey(tester, 'low-g-rice');
+      expect(byKey('line-restock'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+
+    testWidgets(
+      'full incoming totals include earlier orders without counting visible packs twice',
+      (tester) async {
+        final server = _Shop();
+        server.low[0]['lowStockThreshold'] = 130;
+        server.low[1]['lowStockThreshold'] = 2;
+        server.orders.addAll(
+          List.generate(
+            99,
+            (i) => _order(
+              'closed$i',
+              [_line('l$i', 'g-rice', 'Rice', 1)],
+              more: {'status': 'RECEIVED'},
+            ),
+          ),
+        );
+        server.incomingUnits = {'g-rice': 125};
+        await _show(tester, server, const StockScreen(businessId: 'biz'));
+        expect(
+          find.text('125 on the way · 4 units to clear low stock'),
+          findsOneWidget,
+        );
+        expect(find.text('3 units to clear low stock'), findsOneWidget);
+        await tapKey(tester, 'low-g-rice');
+        expect(find.text('Use 4 units'), findsOneWidget);
+        expect(server.said, isEmpty);
+      },
+    );
+
+    test(
+      'a malformed or incomplete total cannot make a reorder suggestion',
+      () {
+        final orders = [
+          GoodsOrder.read(_Shop().orders.single)!,
+          for (int i = 0; i < 99; i++)
+            GoodsOrder.read(
+              _order('closed$i', [], more: {'status': 'RECEIVED'}),
+            )!,
+        ];
+        for (final bad in [
+          '120',
+          {'g-rice': '120'},
+          {'g-rice': 120, 'g-oil': -1},
+          {'g-rice': 119},
+          {'g-oil': 100},
+          {'g-rice': 120, '': 0},
+        ]) {
+          expect(GoodsOrders(orders, bad).incomingUnits, isNull);
+        }
+      },
+    );
+
     Future<_Shop> toTheEnd(WidgetTester tester, {_Shop? of}) async {
       final server = of ?? _Shop();
       await _show(tester, server, const StockScreen(businessId: 'biz'));
@@ -773,6 +902,77 @@ void main() {
   });
 
   group('suppliers', () {
+    const supplier = SupplierScreen(businessId: 'biz', supplierId: 's1');
+
+    testWidgets('a manager can add and clear a supplier email', (tester) async {
+      final server = _Shop();
+      await _show(tester, server, supplier);
+      await tapKey(tester, 'supplier-email');
+      await typeIn(tester, 'supplier-field', ' orders@example.com ');
+      await tapKey(tester, 'supplier-save');
+      expect(server.last.body, {'email': 'orders@example.com'});
+      expect(find.text('orders@example.com'), findsOneWidget);
+      await tapKey(tester, 'supplier-email');
+      await typeIn(tester, 'supplier-field', '');
+      await tapKey(tester, 'supplier-save');
+      expect(server.last.body, {'email': ''});
+      expect(find.text('orders@example.com'), findsNothing);
+    });
+
+    testWidgets('a viewer can read the email without editing it', (
+      tester,
+    ) async {
+      final server = _Shop(owner: false, rights: ['retail.view'])
+        ..suppliers = [
+          {..._makola, 'email': 'orders@example.com'},
+        ];
+      await _show(tester, server, supplier);
+      expect(find.text('orders@example.com'), findsOneWidget);
+      await tapKey(tester, 'supplier-email');
+      expect(byKey('supplier-field'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+
+    testWidgets('a different supplier or stale email cannot confirm an edit', (
+      tester,
+    ) async {
+      final server = _Shop();
+      await _show(tester, server, supplier);
+      await tapKey(tester, 'supplier-email');
+      await typeIn(tester, 'supplier-field', 'orders@example.com');
+      for (final reply in [
+        {'id': 's2'},
+        {'email': 'old@example.com'},
+      ]) {
+        server.supplierReply = reply;
+        await tapKey(tester, 'supplier-save');
+        expect(byKey('supplier-error'), findsOneWidget);
+        expect(byKey('supplier-field'), findsOneWidget);
+      }
+    });
+
+    testWidgets('older orders can be outside the latest 100 purchases', (
+      tester,
+    ) async {
+      final server = _Shop()
+        ..suppliers = [
+          _makola,
+          {'id': 's2', 'name': 'Kwame'},
+        ]
+        ..orders = List.generate(
+          100,
+          (i) => _order('$i', [_line('l$i', 'g-rice', 'Rice', 1)]),
+        );
+      await _show(
+        tester,
+        server,
+        const SupplierScreen(businessId: 'biz', supplierId: 's2'),
+      );
+      await tapKey(tester, 'supplier-hide');
+      expect(server.last.body, {'isActive': false});
+      expect(byKey('supplier-show'), findsOneWidget);
+    });
+
     testWidgets('somebody with orders is hidden, somebody without can go', (
       tester,
     ) async {

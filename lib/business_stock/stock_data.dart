@@ -19,6 +19,8 @@
 // so something sold while they counted is never lost.
 // =============================================================================
 
+import 'dart:collection';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -382,6 +384,61 @@ typedef LowGood = ({
   String? picture,
 });
 
+/// Keep quantities from the complete ledger with the page they describe.
+/// Never combine a refreshed order list with an earlier incoming balance.
+class GoodsOrders extends UnmodifiableListView<GoodsOrder> {
+  GoodsOrders._(super.source, this.incomingUnits);
+
+  final Map<String, int>? incomingUnits;
+
+  factory GoodsOrders(List<GoodsOrder> orders, Object? totals) {
+    final visible = <String, int>{};
+    for (final order in orders) {
+      if (!order.open) continue;
+      for (final line in order.lines) {
+        final id = line.goodId;
+        if (id == null) continue;
+        final units = line.units(line.count - (line.came ?? 0));
+        visible[id] = (visible[id] ?? 0) + units;
+      }
+    }
+    if (orders.length < 100) {
+      return GoodsOrders._(orders, Map.unmodifiable(visible));
+    }
+    if (totals is! Map) return GoodsOrders._(orders, null);
+    final incoming = <String, int>{};
+    for (final entry in totals.entries) {
+      final id = entry.key, units = entry.value;
+      if (id is! String ||
+          id.isEmpty ||
+          id.trim() != id ||
+          units is! int ||
+          units < 0 ||
+          units > 9007199254740991) {
+        return GoodsOrders._(orders, null);
+      }
+      incoming[id] = units;
+    }
+    // Even a well-formed payload cannot omit a known outstanding delivery.
+    if (visible.entries.any((e) => (incoming[e.key] ?? 0) < e.value)) {
+      return GoodsOrders._(orders, null);
+    }
+    return GoodsOrders._(orders, Map.unmodifiable(incoming));
+  }
+}
+
+/// Available units already exclude customer reservations.
+({int? incoming, int? needed}) replenishment(LowGood good, GoodsOrders orders) {
+  final totals = orders.incomingUnits;
+  if (totals == null) return (incoming: null, needed: null);
+  final incoming = totals[good.id] ?? 0;
+  final available = good.left, threshold = good.lowAt;
+  final gap = available == null || threshold == null
+      ? null
+      : threshold + 1 - available - incoming;
+  return (incoming: incoming, needed: gap == null || gap > 0 ? gap : 0);
+}
+
 class StockApi extends BusinessApi {
   StockApi(super.client, super.businessId);
 
@@ -423,28 +480,44 @@ class StockApi extends BusinessApi {
     ).nonNulls,
   ];
 
-  Future<Supplier> addSupplier(String name, {String? phone}) async => _sure(
-    Supplier.read(
-      readMap(
-        (await post(_suppliers, {'name': name, 'phone': ?phone}))['supplier'],
-      ),
-    ),
-  );
+  Future<Supplier> addSupplier(String name, {String? phone}) async {
+    final details = {'name': name, 'phone': ?phone};
+    return _confirmedSupplier(await post(_suppliers, details), details);
+  }
 
-  Future<Supplier> putRight(String id, Json what) async => _sure(
-    Supplier.read(
-      readMap((await patch('$_suppliers/${inPath(id)}', what))['supplier']),
-    ),
-  );
+  Future<Supplier> putRight(String id, Json what) async {
+    final reply = await patch('$_suppliers/${inPath(id)}', what);
+    return _confirmedSupplier(reply, what, id: id);
+  }
+
+  Supplier _confirmedSupplier(Json reply, Json sent, {String? id}) {
+    final row = readMap(reply['supplier']);
+    final supplier = _sure(Supplier.read(row));
+    if ((id != null && supplier.id != id) ||
+        !sent.entries.every((entry) {
+          final value = entry.value;
+          final expected = value is String ? readText(value) : value;
+          final actual = row[entry.key];
+          return row.containsKey(entry.key) &&
+              (actual is String ? readText(actual) : actual) == expected;
+        })) {
+      throw const FormatException('The server did not confirm this supplier.');
+    }
+    return supplier;
+  }
 
   Future<void> removeSupplier(String id) => remove('$_suppliers/${inPath(id)}');
 
-  Future<List<GoodsOrder>> orders() async => [
-    ...readList(
-      _rows(await read(_orders), 'purchaseOrders'),
-      GoodsOrder.read,
-    ).nonNulls,
-  ];
+  Future<GoodsOrders> orders() async {
+    final response = await read(_orders);
+    final raw = _rows(response, 'purchaseOrders');
+    final orders = readList(raw, GoodsOrder.read).nonNulls.toList();
+    if (orders.length != raw.length ||
+        orders.map((order) => order.id).toSet().length != raw.length) {
+      throw const FormatException('Check your incoming orders again.');
+    }
+    return GoodsOrders(orders, response['incomingUnits']);
+  }
 
   Future<GoodsOrder> order(
     String supplierId,
@@ -626,7 +699,7 @@ final suppliersProvider = FutureProvider.autoDispose
     );
 
 final goodsOrdersProvider = FutureProvider.autoDispose
-    .family<List<GoodsOrder>, String>(
+    .family<GoodsOrders, String>(
       (ref, id) => ref.watch(stockApiProvider(id)).orders(),
     );
 

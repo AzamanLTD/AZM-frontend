@@ -192,6 +192,8 @@ class _StockScreenState extends ConsumerState<StockScreen> {
         Text(
           coming == null
               ? ' '
+              : orders!.length >= 100
+              ? 'Showing the latest 100 orders'
               : coming == 0
               ? 'Nothing is on its way'
               : '${manyOf(coming, 'order')} on the way',
@@ -207,7 +209,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     AzTwoTone tone,
     SettingsLook look,
     List<LowGood> low,
-    List<GoodsOrder> orders,
+    GoodsOrders orders,
     List<StockCount> counts,
   ) {
     final may =
@@ -297,7 +299,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                   look: look,
                   icon: HugeIconsStroke.package,
                   title: g.name,
-                  subtitle: _onItsWay(g, coming),
+                  subtitle: _onItsWay(g, orders),
                   value: switch (g.left) {
                     null => '—',
                     0 => 'None left',
@@ -354,24 +356,16 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   }
 
   /// So nobody orders the same twice.
-  static String? _onItsWay(LowGood g, List<GoodsOrder> coming) {
-    var units = 0;
-    for (final o in coming) {
-      for (final l in o.lines) {
-        if (l.goodId == g.id) units += l.units(l.count);
-      }
-    }
-    // Available already excludes commitments. Count incoming packs as
-    // units, and never recommend ordering them a second time.
-    final threshold = g.lowAt, available = g.left;
-    final short = threshold == null || available == null
-        ? null
-        : threshold + 1 - available - units;
+  static String? _onItsWay(LowGood g, GoodsOrders orders) {
+    final (:incoming, :needed) = replenishment(g, orders);
     final details = [
       if ((g.reserved ?? 0) > 0) '${g.reserved} set aside',
-      if (units > 0) '$units on the way',
-      if (short != null && short > 0)
-        '${manyOf(short, 'unit')} to clear low stock',
+      if (incoming == null)
+        'Check older orders before reordering'
+      else if (incoming > 0)
+        '$incoming on the way',
+      if (needed != null && needed > 0)
+        '${manyOf(needed, 'unit')} to clear low stock',
     ];
     return details.isEmpty ? null : details.join(' · ');
   }

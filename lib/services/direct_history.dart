@@ -1,0 +1,194 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import 'package:azaman/models/chat_message.dart';
+
+final directHistoryProvider = Provider<DirectHistory>((ref) => DirectHistory());
+
+/// Small native-only fallback for an unavailable network. No attachments,
+/// reply previews, payment metadata or pending sends enter this record.
+class DirectHistory {
+  static const key = 'azm.chat.direct.v1';
+  static const limit = 6;
+  static const lifetime = Duration(hours: 12);
+  static const _storage = FlutterSecureStorage();
+  Future<void> _tail = Future.value();
+  int _generation = 0;
+
+  Future<void> _run(Future<void> Function() operation) {
+    if (kIsWeb) return Future.value();
+    return _tail = _tail.then((_) async {
+      try {
+        await operation();
+      } catch (_) {
+        // If device storage is unavailable, only server history is used.
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>> _read(String user) async {
+    final raw = await _storage.read(key: key);
+    if (raw == null) return {};
+    final data = jsonDecode(raw);
+    if (data is! Map ||
+        data['user'] != user ||
+        data['chats'] is! Map<String, dynamic>) {
+      await _storage.delete(key: key);
+      return {};
+    }
+    final chats = data['chats'] as Map<String, dynamic>;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final original = chats.length;
+    chats.removeWhere(
+      (_, chat) =>
+          chat is! Map ||
+          chat['at'] is! int ||
+          chat['at'] > now ||
+          now - chat['at'] > lifetime.inMilliseconds,
+    );
+    if (original != chats.length) await _write(user, chats);
+    return chats;
+  }
+
+  Future<void> _write(String user, Map<String, dynamic> chats) => chats.isEmpty
+      ? _storage.delete(key: key)
+      : _storage.write(
+          key: key,
+          value: jsonEncode({'user': user, 'chats': chats}),
+        );
+
+  Future<void> clear() {
+    _generation++;
+    return _run(() => _storage.delete(key: key));
+  }
+
+  Future<void> _evict(String user, bool Function(String, dynamic) matches) {
+    _generation++;
+    return _run(() async {
+      final chats = await _read(user);
+      final before = chats.length;
+      chats.removeWhere(matches);
+      if (before != chats.length) await _write(user, chats);
+    });
+  }
+
+  Future<void> forget(String user, String thread) =>
+      _evict(user, (id, _) => id == thread);
+
+  Future<void> forgetPeer(String user, String peer) =>
+      _evict(user, (_, chat) => chat['peer'] == peer);
+
+  Future<void> forgetMessage(String user, String id) => _evict(
+    user,
+    (_, chat) =>
+        chat['rows'] is! List ||
+        (chat['rows'] as List).any((row) => row is! Map || row['id'] == id),
+  );
+
+  Future<void> save(
+    String user,
+    String thread,
+    String peer,
+    List<ChatMessage> page,
+  ) {
+    final rows = <Map<String, Object>>[];
+    var budget = 8192;
+    for (final m in page) {
+      if (m.kind != MessageKind.text ||
+          m.id.isEmpty ||
+          m.isDeleted ||
+          m.expiresAt != null ||
+          m.disappearAfterSeconds != null ||
+          m.replyToId != null ||
+          m.forwardedFromUser != null ||
+          m.mediaUrl != null ||
+          m.metadata?.isNotEmpty == true ||
+          m.linkPreview != null ||
+          m.text.isEmpty ||
+          m.text.length > 1024 ||
+          (m.senderId != user && m.senderId != peer) ||
+          !const {
+            MessageStatus.sent,
+            MessageStatus.delivered,
+            MessageStatus.read,
+          }.contains(m.status)) {
+        continue;
+      }
+      final row = {
+        'id': m.id,
+        'senderId': m.senderId,
+        'content': m.text,
+        'createdAt': m.timestamp.toUtc().toIso8601String(),
+        'status': m.status.name,
+        'edited': m.isEdited,
+      };
+      budget -= utf8.encode(jsonEncode(row)).length;
+      if (budget < 0) break;
+      rows.add(row);
+      if (rows.length >= 20) break;
+    }
+    if (rows.isEmpty) return forget(user, thread);
+    return _run(() async {
+      final chats = await _read(user);
+      chats.remove(thread);
+      chats[thread] = {
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'peer': peer,
+        'rows': rows,
+      };
+      while (chats.length > limit) {
+        chats.remove(chats.keys.first);
+      }
+      await _write(user, chats);
+    });
+  }
+
+  Future<List<ChatMessage>> restore(
+    String user,
+    String thread,
+    String peer,
+  ) async {
+    final generation = _generation;
+    final result = <ChatMessage>[];
+    await _run(() async {
+      final chats = await _read(user);
+      final entry = chats[thread];
+      if (entry is! Map || entry['peer'] != peer || entry['rows'] is! List) {
+        return;
+      }
+      for (final row in (entry['rows'] as List).take(20)) {
+        if (row is! Map ||
+            row['id'] is! String ||
+            row['id'].isEmpty ||
+            row['content'] is! String ||
+            row['content'].length > 1024 ||
+            (row['senderId'] != user && row['senderId'] != peer)) {
+          continue;
+        }
+        final time = DateTime.tryParse('${row['createdAt']}');
+        if (time == null) continue;
+        result.add(
+          ChatMessage(
+            id: row['id'],
+            localId: row['id'],
+            senderId: row['senderId'],
+            isMe: row['senderId'] == user,
+            text: row['content'],
+            kind: MessageKind.text,
+            timestamp: time.toLocal(),
+            isEdited: row['edited'] == true,
+            status: switch (row['status']) {
+              'read' => MessageStatus.read,
+              'delivered' => MessageStatus.delivered,
+              _ => MessageStatus.sent,
+            },
+          ),
+        );
+      }
+    });
+    return generation == _generation ? result : const [];
+  }
+}

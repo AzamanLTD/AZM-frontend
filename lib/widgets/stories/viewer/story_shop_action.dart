@@ -18,6 +18,7 @@
 // route: go_router's push would land them below it.
 // =============================================================================
 
+import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -37,6 +38,7 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/stories/viewer/story_business_tray.dart';
+import 'package:azaman/widgets/stories/viewer/stay_event_rsvp.dart';
 import 'package:azaman/widgets/stories/viewer/story_buy.dart';
 
 /// The page the main button opens for [chosen], the first item when none is
@@ -314,6 +316,9 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
               shop.message == StoryShopMessage.thread
                   ? storyShopConversation(shop)
                   : null,
+              event: venue is ScheduledEventVenue && venue.storyId == storyId
+                  ? venue
+                  : null,
             ),
           FilledButton(
             key: const ValueKey('story-shop-main'),
@@ -336,7 +341,11 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
     );
   }
 
-  Widget _secondary(StoryShop shop, Widget? conversation) => Wrap(
+  Widget _secondary(
+    StoryShop shop,
+    Widget? conversation, {
+    ScheduledEventVenue? event,
+  }) => Wrap(
     alignment: WrapAlignment.center,
     spacing: AzSpace.lg,
     children: [
@@ -345,6 +354,20 @@ class _StoryShopActionState extends ConsumerState<StoryShopAction> {
         businessId: shop.id,
         following: shop.following,
       ),
+      if (event != null)
+        TextButton(
+          key: const ValueKey('story-event-rsvp'),
+          style: _quiet,
+          onPressed: _busy
+              ? null
+              : () => _away(() async {
+                  await AzamanSheet.showWhisper<void>(
+                    context,
+                    builder: (_) => StayEventRsvp(event: event),
+                  );
+                }),
+          child: const Text('RSVP'),
+        ),
       if (conversation != null)
         TextButton(
           key: const ValueKey('story-shop-message'),

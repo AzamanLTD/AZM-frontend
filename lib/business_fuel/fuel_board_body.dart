@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/business_fuel/fuel_board_data.dart';
+import 'package:azaman/business_fuel/fuel_price_history.dart';
 import 'package:azaman/business_fuel/fuel_steps.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/models/fuel_board.dart';
@@ -33,11 +34,13 @@ class FuelBoardBody extends ConsumerStatefulWidget {
     super.key,
     required this.businessId,
     required this.tone,
+    this.canAudit,
     this.clock = DateTime.now,
   });
 
   final String businessId;
   final AzTwoTone tone;
+  final bool? canAudit;
   final DateTime Function() clock;
 
   @override
@@ -136,6 +139,20 @@ class _FuelBoardBodyState extends ConsumerState<FuelBoardBody>
                 ]
               : [
                   for (final stop in all.stops) ..._stop(tone, look, all, stop),
+                  if (widget.canAudit ??
+                      ref
+                              .watch(fuelAuditAccess(widget.businessId))
+                              .asData
+                              ?.value ==
+                          true)
+                    SettingsButton(
+                      key: const ValueKey('fuel-price-history'),
+                      look: look,
+                      icon: HugeIconsStroke.clock01,
+                      label: 'Price history',
+                      onTap: () =>
+                          _go(FuelPriceHistory(businessId: widget.businessId)),
+                    ),
                   SettingsNote(
                     'Drivers see this with its age. After $kFuelWordHours hours '
                     'without a word it says "Not confirmed".',

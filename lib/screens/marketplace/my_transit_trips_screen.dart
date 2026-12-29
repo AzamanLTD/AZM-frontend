@@ -209,10 +209,11 @@ class _MyTransitTripsViewState extends ConsumerState<MyTransitTripsView> {
                       trip: items[i],
                       colors: colors,
                       was: moved[items[i].id],
-                      onGiveUp: () => pushWithHorizontalTransition<Object?>(
-                        context,
-                        GiveUpSeatScreen(trip: items[i]),
-                      ),
+                      onGiveUp: (current) =>
+                          pushWithHorizontalTransition<Object?>(
+                            context,
+                            GiveUpSeatScreen(trip: current),
+                          ),
                       onPaid: () => ref.invalidate(myTransitBookingsProvider),
                       onBoardingQr: () => context.push(
                         '/marketplace/transit/boarding/${items[i].id}',

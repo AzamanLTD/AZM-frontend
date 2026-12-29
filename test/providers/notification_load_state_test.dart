@@ -4,6 +4,7 @@
 // "nothing happened". It also asks again when the member's token appears,
 // because a cold start builds the list before sign-in has finished.
 import 'dart:async';
+import 'package:azaman/business_ride/parcel_data.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +91,42 @@ void main() {
     addTearDown(c.dispose);
     return c;
   }
+
+  test(
+    'a new parcel notice refreshes only the matching watched waybill once',
+    () async {
+      final api = _Api();
+      final c = make(api, _Auth('token'));
+      final n = c.read(notificationProvider.notifier);
+      await c.pump();
+      final watched = myParcelProvider('mine');
+      c.listen(watched, (_, __) {});
+      await c.read(watched.future);
+      final before = api.gets;
+      void tell(String id, String parcel) => n.addNotification(
+        AppNotification(
+          id: id,
+          title: '',
+          body: '',
+          createdAt: DateTime.now(),
+          category: NotificationCategory.general,
+          actionPayload: {
+            'type': 'PARCEL_UPDATE',
+            'parcelId': parcel,
+            'handoverCode': '123456',
+          },
+        ),
+      );
+      tell('first', 'other');
+      await c.pump();
+      expect(api.gets, before);
+      tell('second', 'mine');
+      expect(await c.read(watched.future), isNull);
+      tell('second', 'mine');
+      await c.pump();
+      expect(api.gets, before + 1);
+    },
+  );
 
   test(
     'switching users clears alerts and rejects stale fetch and dismissal rollback',

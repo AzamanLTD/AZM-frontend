@@ -39,6 +39,7 @@ import 'package:azaman/widgets/worker/workplace_switcher.dart';
 import 'package:azaman/widgets/navigation/nav_tab_glyph.dart';
 import 'package:azaman/work/work_clock_screen.dart';
 import 'package:azaman/work/work_session.dart';
+import 'package:azaman/work/work_session_route.dart';
 import 'package:azaman/work/work_sheets.dart';
 import 'package:azaman/work/work_tabs.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -425,6 +426,15 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       const WorkTabItem('Me', HugeIconsStroke.user),
     ];
 
+    final tier = azTierOf(context, ref);
+    final station =
+        eat ||
+            stay ||
+            shop ||
+            ride ||
+            (w.vertical.toLowerCase() == 'fuel' && access != null)
+        ? tabs[1]
+        : null;
     final bottom = MediaQuery.of(context).padding.bottom;
     // On a folded phone's cover screen the usual gutter would leave the four
     // tabs under 48 points each.
@@ -558,7 +568,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                     w.id,
                     ref.watch(workSessionProvider.notifier),
                   )),
-                  tier: azTierOf(context, ref),
+                  tier: tier,
                   index: _tab,
                   children: [
                     if (business)
@@ -599,15 +609,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       )
                     else
                       WorkTodayTab(
-                        station:
-                            (eat ||
-                                stay ||
-                                shop ||
-                                ride ||
-                                (w.vertical.toLowerCase() == 'fuel' &&
-                                    access != null))
-                            ? tabs[1]
-                            : null,
+                        station: station,
                         openStation: () => shortcut(1),
                         workplace: w,
                         tone: tone,
@@ -679,6 +681,9 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                           items: tabs,
                           index: _tab,
                           tone: tone,
+                          onStationHold: access == null
+                              ? null
+                              : () => _showShortcuts(w, access, station, tier),
                           onChanged: (i) => setState(() {
                             _coverJob = null;
                             _shortcutJob = null;
@@ -693,6 +698,100 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showShortcuts(
+    Workplace workplace,
+    StaffAccess access,
+    WorkTabItem? station,
+    AzTier tier,
+  ) async {
+    final owner = ref.read(workSessionProvider.notifier);
+    final shell = context;
+
+    // Do not reroute an already open launcher to another job or role.
+    bool current(AsyncValue<StaffAccess?> rights) =>
+        mounted &&
+        !rights.isLoading &&
+        !rights.hasError &&
+        identical(rights.asData?.value, access) &&
+        identical(ref.read(workSessionProvider.notifier), owner) &&
+        ref.read(workShellWorkplaceProvider)?.id == workplace.id;
+
+    if (!current(ref.read(staffAccessProvider))) return;
+    await showModalBottomSheet<void>(
+      context: shell,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: ref.read(themeProvider).colors.background,
+      sheetAnimationStyle: switch (tier) {
+        AzTier.full => null,
+        AzTier.lite => const AnimationStyle(
+          duration: Duration(milliseconds: 140),
+          reverseDuration: Duration(milliseconds: 110),
+        ),
+        AzTier.still => AnimationStyle.noAnimation,
+      },
+      builder: workSessionRoute(
+        shell,
+        Consumer(
+          builder: (sheet, scope, _) {
+            scope.watch(workShellWorkplaceProvider);
+            if (!current(scope.watch(staffAccessProvider))) {
+              return SafeArea(
+                child: TextButton(
+                  onPressed: () => Navigator.pop(sheet),
+                  child: const Text('Access changed. Close shortcuts'),
+                ),
+              );
+            }
+            final actions = workTodayActions(
+              shell,
+              scope,
+              workplace,
+              station,
+              () => setState(() {
+                _shortcutJob = _tab == 0 ? workplace.id : null;
+                _coverJob = null;
+                _tab = 1;
+                _choseTab = true;
+              }),
+            );
+            return SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                child: WorkDirectory(
+                  key: const ValueKey('work-shortcuts'),
+                  vertical: workplace.vertical,
+                  colors: scope.watch(themeProvider).colors,
+                  compact: true,
+                  actions: [
+                    for (final action in actions.take(4))
+                      WorkAction(
+                        title: action.title,
+                        body: action.body,
+                        icon: action.icon,
+                        group: action.group,
+                        tileKey: ValueKey('work-quick-${action.title}'),
+                        onTap: () {
+                          if (ModalRoute.of(sheet)?.isCurrent != true ||
+                              !current(scope.read(staffAccessProvider))) {
+                            return;
+                          }
+                          Navigator.pop(sheet);
+                          action.onTap();
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

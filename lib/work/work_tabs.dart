@@ -870,6 +870,90 @@ List<WorkAction> _todayStations(
   }
 }
 
+/// The dock draws from the same actions as Today. A role title can
+/// prioritise a tool, but only the workplace's rights can make it available.
+List<WorkAction> workTodayActions(
+  BuildContext context,
+  WidgetRef ref,
+  Workplace workplace,
+  WorkTabItem? station,
+  VoidCallback openStation,
+) {
+  final access = ref.watch(staffAccessProvider).asData?.value;
+  final restaurant =
+      workplace.vertical.toLowerCase() == 'eat' && access != null;
+  final views = restaurant ? eatViewsFor(access) : <EatView>[];
+  // A job title can reorder existing permissions, never grant a station.
+  final preferred = switch (workplace.roleLabel.toLowerCase().trim()) {
+    'cashier' => EatView.till,
+    'chef' || 'kitchen lead' => EatView.kitchen,
+    'waiter' || 'server' => EatView.floor,
+    _ => null,
+  };
+  if (preferred != null && views.remove(preferred)) {
+    views.insert(0, preferred);
+  }
+  return [
+    if (restaurant)
+      for (final view in views)
+        WorkAction(
+          group: 'Daily operations',
+          tileKey: view == views.first
+              ? const ValueKey('today-station')
+              : ValueKey('today-${view.name}'),
+          title: view.label,
+          icon: switch (view) {
+            EatView.floor => HugeIconsStroke.diningTable,
+            EatView.kitchen => HugeIconsStroke.chefHat,
+            EatView.bookings => HugeIconsStroke.calendar03,
+            EatView.till => HugeIconsStroke.cashier,
+          },
+          body: switch (view) {
+            EatView.floor => 'Open your tables',
+            EatView.kitchen => 'See kitchen tickets',
+            EatView.bookings => 'Check table reservations',
+            EatView.till => 'Start a takeaway order',
+          },
+          onTap: () {
+            ref.read(eatViewChoice(access.business.id).notifier).state = view;
+            openStation();
+          },
+        )
+    else if (station != null &&
+        access != null &&
+        const {
+          'shop',
+          'ride',
+          'stay',
+        }.contains(workplace.vertical.toLowerCase()))
+      ..._todayStations(ref, access, workplace, openStation)
+    else if (station != null)
+      WorkAction(
+        group: 'Daily operations',
+        tileKey: const ValueKey('today-station'),
+        title: station.label,
+        icon: station.icon,
+        body: 'Open your station',
+        onTap: openStation,
+      ),
+    ..._allTools(context, ref, workplace),
+    WorkAction(
+      group: 'My schedule',
+      title: 'My shifts',
+      icon: HugeIconsStroke.calendar03,
+      body: 'See your week',
+      onTap: () => context.push('/worker/shifts'),
+    ),
+    WorkAction(
+      group: 'My schedule',
+      title: 'Find cover',
+      icon: HugeIconsStroke.arrowDataTransferHorizontal,
+      body: 'See available shift swaps',
+      onTap: () => context.push('/worker/swaps'),
+    ),
+  ];
+}
+
 class WorkTodayTab extends ConsumerWidget {
   const WorkTodayTab({
     required this.station,
@@ -904,20 +988,6 @@ class WorkTodayTab extends ConsumerWidget {
     final job = employee != null && ridesAt(employee, workplace.id)
         ? (businessId: workplace.id, employeeId: employee.id)
         : null;
-    final access = ref.watch(staffAccessProvider).asData?.value;
-    final restaurant =
-        workplace.vertical.toLowerCase() == 'eat' && access != null;
-    final views = restaurant ? eatViewsFor(access) : <EatView>[];
-    // A job title can reorder existing permissions, never grant a station.
-    final preferred = switch (workplace.roleLabel.toLowerCase().trim()) {
-      'cashier' => EatView.till,
-      'chef' || 'kitchen lead' => EatView.kitchen,
-      'waiter' || 'server' => EatView.floor,
-      _ => null,
-    };
-    if (preferred != null && views.remove(preferred)) {
-      views.insert(0, preferred);
-    }
     final roster = ref.watch(myShiftsProvider);
     final shifts = roster.asData?.value ?? const <Shift>[];
     final schedule = ref.watch(workScheduleProvider);
@@ -968,70 +1038,13 @@ class WorkTodayTab extends ConsumerWidget {
               key: ValueKey(workplace.id),
               vertical: workplace.vertical,
               colors: colors,
-              actions: [
-                if (restaurant)
-                  for (final view in views)
-                    WorkAction(
-                      group: 'Daily operations',
-                      tileKey: view == views.first
-                          ? const ValueKey('today-station')
-                          : ValueKey('today-${view.name}'),
-                      title: view.label,
-                      icon: switch (view) {
-                        EatView.floor => HugeIconsStroke.diningTable,
-                        EatView.kitchen => HugeIconsStroke.chefHat,
-                        EatView.bookings => HugeIconsStroke.calendar03,
-                        EatView.till => HugeIconsStroke.cashier,
-                      },
-                      body: switch (view) {
-                        EatView.floor => 'Open your tables',
-                        EatView.kitchen => 'See kitchen tickets',
-                        EatView.bookings => 'Check table reservations',
-                        EatView.till => 'Start a takeaway order',
-                      },
-                      onTap: () {
-                        ref
-                                .read(
-                                  eatViewChoice(access.business.id).notifier,
-                                )
-                                .state =
-                            view;
-                        openStation();
-                      },
-                    )
-                else if (station != null &&
-                    access != null &&
-                    const {
-                      'shop',
-                      'ride',
-                      'stay',
-                    }.contains(workplace.vertical.toLowerCase()))
-                  ..._todayStations(ref, access, workplace, openStation)
-                else if (station != null)
-                  WorkAction(
-                    group: 'Daily operations',
-                    tileKey: const ValueKey('today-station'),
-                    title: station!.label,
-                    icon: station!.icon,
-                    body: 'Open your station',
-                    onTap: openStation,
-                  ),
-                ..._allTools(context, ref, workplace),
-                WorkAction(
-                  group: 'My schedule',
-                  title: 'My shifts',
-                  icon: HugeIconsStroke.calendar03,
-                  body: 'See your week',
-                  onTap: () => context.push('/worker/shifts'),
-                ),
-                WorkAction(
-                  group: 'My schedule',
-                  title: 'Find cover',
-                  icon: HugeIconsStroke.arrowDataTransferHorizontal,
-                  body: 'See available shift swaps',
-                  onTap: () => context.push('/worker/swaps'),
-                ),
-              ],
+              actions: workTodayActions(
+                context,
+                ref,
+                workplace,
+                station,
+                openStation,
+              ),
             ),
             Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

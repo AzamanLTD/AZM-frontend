@@ -12,11 +12,24 @@ class StayEventDraft {
     required this.start,
     required this.end,
     this.eventLocation = '',
+    this.capacity = '',
   });
 
   final String businessId;
   final String title;
   final String eventLocation;
+  final String capacity;
+
+  static String? capacityIssue(String input) {
+    final value = input.trim();
+    if (value.isEmpty) return null;
+    if (!RegExp(r'^[1-9][0-9]{0,5}$').hasMatch(value) ||
+        int.parse(value) > 100000) {
+      return 'Enter a whole number from 1 to 100,000 or leave the limit blank.';
+    }
+    return null;
+  }
+
   final DateTime start;
   final DateTime end;
 
@@ -40,7 +53,7 @@ class StayEventDraft {
     if (businessId.trim().isEmpty) return 'Choose the hotel again.';
     if (caption.trim() == '#event') return 'Give your event a name.';
     if (caption.length > 500) return 'Shorten the event name and details.';
-    final issue = locationIssue(eventLocation);
+    final issue = locationIssue(eventLocation) ?? capacityIssue(capacity);
     if (issue != null) return issue;
     if (!start.isAfter(now)) return 'Choose a future start time.';
     if (!end.isAfter(start)) return 'Choose an end after the start.';
@@ -67,6 +80,7 @@ class StayEventDraft {
       throw const StoryPublishFailure('Choose a photo or video up to 50 MiB.');
     }
     final venue = eventLocation.trim();
+    final limit = int.tryParse(capacity.trim());
     final from = _utc(start);
     final to = _utc(end);
     try {
@@ -84,6 +98,7 @@ class StayEventDraft {
                 'eventStartsAt': from,
                 'eventEndsAt': to,
                 if (venue.isNotEmpty) 'eventLocation': venue,
+                if (limit != null) 'eventCapacity': limit.toString(),
               })
               ..files.add(
                 http.MultipartFile.fromBytes(
@@ -111,6 +126,8 @@ class StayEventDraft {
           (story['id']?.toString().trim() ?? '').isEmpty ||
           story['businessProfileId'] != businessId ||
           (story['eventLocation'] ?? '') != venue ||
+          story['eventCapacity'] != limit ||
+          (limit != null && story['eventCapacity'] is! int) ||
           DateTime.tryParse('${story['eventStartsAt']}') !=
               DateTime.parse(from) ||
           DateTime.tryParse('${story['eventEndsAt']}') != DateTime.parse(to) ||

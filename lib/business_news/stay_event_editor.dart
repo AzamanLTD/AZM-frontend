@@ -1,5 +1,6 @@
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_news/stay_event_publish.dart';
+import 'package:azaman/business_news/stay_event_schedule.dart';
 import 'package:azaman/business_people/people_data.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -40,6 +41,11 @@ class StayEventEditor extends ConsumerStatefulWidget {
 class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   final _title = TextEditingController();
   final _venue = TextEditingController();
+  final _capacity = TextEditingController();
+  List<HotelEvent>? _events;
+  HotelEvent? _selected;
+  bool _manage = false;
+  bool _cancel = false;
   StoryUpload? _media;
   DateTime? _start;
   DateTime? _end;
@@ -52,6 +58,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   void dispose() {
     _title.dispose();
     _venue.dispose();
+    _capacity.dispose();
     super.dispose();
   }
 
@@ -125,9 +132,201 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     });
   }
 
+  bool _allowed(String account) =>
+      mounted &&
+      ref.read(authProvider).user?.id == account &&
+      mayPublishStayEvent(ref.read(handsProvider(widget.id)).asData?.value);
+
+  Future<void> _loadSchedule(String account) async {
+    if (_busy || !_allowed(account)) return;
+    setState(() {
+      _manage = true;
+      _busy = true;
+      _notice = null;
+      _events = null;
+    });
+    try {
+      final events = await HotelEvent.upcoming(
+        ref.read(apiClientProvider),
+        widget.id,
+      );
+      if (_allowed(account)) setState(() => _events = events);
+    } catch (_) {
+      if (_allowed(account)) {
+        setState(
+          () => _notice =
+              'Could not read upcoming events. Check your access and try again.',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _saveSchedule(String account, HotelEvent event) async {
+    if (_busy ||
+        !_allowed(account) ||
+        _selected != event ||
+        widget.id != event.hotel) {
+      return;
+    }
+    setState(() => _busy = true);
+    String message;
+    try {
+      await event.change(
+        ref.read(apiClientProvider),
+        cancel: _cancel,
+        from: _start,
+        to: _end,
+      );
+      message = _cancel ? 'Event cancelled.' : 'Event dates updated.';
+    } catch (e) {
+      message = switch (e is ApiException ? e.statusCode : null) {
+        403 => 'You cannot change events for this hotel.',
+        404 || 409 =>
+          'This event changed or is no longer available. Check the schedule again.',
+        _ =>
+          'Could not confirm the change. Check the schedule before trying again.',
+      };
+    }
+    if (!_allowed(account)) return;
+    ref.invalidate(stayEventStories(widget.id));
+    ref.invalidate(upcomingEventHotels);
+    setState(() {
+      _busy = false;
+      _selected = null;
+      _events = null;
+      _cancel = false;
+      _start = _end = null;
+      _notice = message;
+    });
+  }
+
+  List<Widget> _schedule(String account, DateFormat format) {
+    final look = widget.look;
+    final events = _events;
+    final selected = _selected;
+    final now = DateTime.now().toUtc();
+    final valid =
+        selected != null &&
+        selected.start.isAfter(now) &&
+        (_cancel ||
+            (_start != null &&
+                _end != null &&
+                _start!.isAfter(now) &&
+                _end!.isAfter(_start!) &&
+                !_end!.isAfter(now.add(const Duration(days: 365))) &&
+                (_start != selected.start || _end != selected.end)));
+    return [
+      SettingsNote('Upcoming events · Ghana time (GMT)', look: look),
+      if (selected == null) ...[
+        if (events != null && events.isEmpty)
+          SettingsNote('No upcoming events.', look: look),
+        for (final item in events ?? const <HotelEvent>[]) ...[
+          const SizedBox(height: 12),
+          SettingsNote(
+            '${item.title}\n${format.format(item.start)} to ${format.format(item.end)}'
+            '${item.location == null ? '' : '\n${item.location}'}'
+            '\n${item.going}${item.capacity == null ? '' : ' of ${item.capacity}'} going',
+            look: look,
+          ),
+          SettingsButton(
+            key: ValueKey('event-edit-${item.id}'),
+            look: look,
+            label: 'Manage event',
+            onTap: _busy
+                ? null
+                : () => setState(() {
+                    _selected = item;
+                    _start = item.start;
+                    _end = item.end;
+                    _notice = null;
+                  }),
+          ),
+        ],
+        const SizedBox(height: 10),
+        SettingsButton(
+          key: const ValueKey('events-refresh'),
+          look: look,
+          label: 'Refresh schedule',
+          busy: _busy,
+          onTap: _busy ? null : () => _loadSchedule(account),
+        ),
+      ] else ...[
+        SettingsNote(
+          '${selected.title}\n${format.format(selected.start)} to ${format.format(selected.end)}'
+          '\n${selected.going} going. Guests who RSVP receive an in-app notice of changes.',
+          look: look,
+        ),
+        if (!_cancel) ...[
+          for (final first in [true, false]) ...[
+            const SizedBox(height: 10),
+            SettingsButton(
+              look: look,
+              label: first
+                  ? 'Starts ${format.format(_start!)}'
+                  : _end == null
+                  ? 'Choose end'
+                  : 'Ends ${format.format(_end!)}',
+              onTap: _busy ? null : () => _when(first),
+            ),
+          ],
+          if ((_start != selected.start || _end != selected.end) && !valid)
+            SettingsNote(
+              'Choose a future start and a later end within 365 days.',
+              look: look,
+            ),
+          const SizedBox(height: 10),
+          SettingsButton(
+            key: const ValueKey('event-cancel'),
+            look: look,
+            label: 'Cancel event',
+            onTap: _busy ? null : () => setState(() => _cancel = true),
+          ),
+        ] else
+          SettingsNote(
+            'Cancel this event and remove its public post? This cannot be undone.',
+            look: look,
+          ),
+        const SizedBox(height: 10),
+        SettingsButton(
+          key: const ValueKey('event-change'),
+          look: look,
+          label: _cancel ? 'Confirm cancellation' : 'Save new dates',
+          solid: true,
+          busy: _busy,
+          onTap: _busy || !valid
+              ? null
+              : () => _saveSchedule(account, selected),
+        ),
+      ],
+      const SizedBox(height: 10),
+      SettingsButton(
+        look: look,
+        label: _cancel ? 'Keep event' : 'Back',
+        onTap: _busy
+            ? null
+            : () => setState(() {
+                if (_cancel) {
+                  _cancel = false;
+                  return;
+                }
+                if (_selected == null) {
+                  _manage = false;
+                  _events = null;
+                }
+                _selected = null;
+                _start = _end = null;
+                _notice = null;
+              }),
+      ),
+    ];
+  }
+
   void _reset(String? message) {
     _title.clear();
     _venue.clear();
+    _capacity.clear();
     setState(() {
       _open = false;
       _start = null;
@@ -155,6 +354,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       businessId: widget.id,
       title: _title.text,
       eventLocation: _venue.text,
+      capacity: _capacity.text,
       start: _start!,
       end: _end!,
     );
@@ -189,6 +389,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     final look = widget.look;
     final media = _media;
     final venueIssue = StayEventDraft.locationIssue(_venue.text);
+    final capacityIssue = StayEventDraft.capacityIssue(_capacity.text);
     final hands = ref.watch(handsProvider(widget.id)).asData?.value;
     final user = ref.watch(authProvider.select((s) => s.user?.id));
     if (!mayPublishStayEvent(hands)) return const SizedBox.shrink();
@@ -196,7 +397,9 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!_open)
+        if (_manage && user != null)
+          ..._schedule(user, format)
+        else if (!_open) ...[
           SettingsButton(
             key: const ValueKey('event-new'),
             look: look,
@@ -206,8 +409,17 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
               _open = true;
               _notice = null;
             }),
-          )
-        else ...[
+          ),
+          if (user != null && user.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SettingsButton(
+              key: const ValueKey('events-manage'),
+              look: look,
+              label: 'Manage upcoming events',
+              onTap: _busy ? null : () => _loadSchedule(user),
+            ),
+          ],
+        ] else ...[
           SettingsNote(
             'Public at ${hands!.businessName} from publication until the event ends. All times are in Ghana (GMT).',
             look: look,
@@ -238,6 +450,24 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
             ),
           ),
           if (venueIssue != null) SettingsNote(venueIssue, look: look),
+          const SizedBox(height: 12),
+          AbsorbPointer(
+            absorbing: _busy || _uncertain,
+            child: StepField(
+              key: const ValueKey('event-capacity'),
+              tone: widget.tone,
+              look: look,
+              controller: _capacity,
+              label: 'RSVP limit (optional)',
+              keyboard: TextInputType.number,
+              onChanged: () => setState(() {}),
+            ),
+          ),
+          SettingsNote(
+            capacityIssue ??
+                'One RSVP per guest until the event starts. Leave blank for no limit.',
+            look: look,
+          ),
           if (media != null && media.type.type == 'image')
             Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -290,6 +520,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
                     _end == null ||
                     _title.text.trim().isEmpty ||
                     venueIssue != null ||
+                    capacityIssue != null ||
                     media == null
                 ? null
                 : _publish,

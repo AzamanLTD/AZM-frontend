@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/widgets.dart';
 
 import 'package:azaman/business_ride/parcel_data.dart';
 import 'package:azaman/business_ride/parcel_request.dart';
@@ -245,6 +246,37 @@ void main() {
     expect(waybillReads, 3);
     expect(requestReads, 3);
   });
+
+  testWidgets(
+    'leaving the app hides the code and return checks for collection',
+    (tester) async {
+      var reads = 0;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await showPage(
+        tester,
+        RideServer(),
+        const MyParcelScreen(parcelId: 'm1'),
+        more: [
+          myParcelProvider('m1').overrideWith(
+            (_) => MyParcel.fromJson({
+              'id': 'm1',
+              'status': ++reads == 1 ? 'IN_TRANSIT' : 'DELIVERED',
+              'handoverCode': '756311',
+            }),
+          ),
+        ],
+      );
+      expect(byKey('my-parcel-code'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(byKey('my-parcel-code'), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(reads, 2);
+      expect(byKey('my-parcel-code'), findsNothing);
+      expect(find.textContaining('Handed over'), findsWidgets);
+    },
+  );
 
   testWidgets('refresh hides the collection code until the waybill returns', (
     tester,

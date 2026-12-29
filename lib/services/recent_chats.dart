@@ -50,6 +50,18 @@ class RecentChats {
   }
 
   void forget(Object chat) => _chats.remove(chat);
+
+  void forgetMessage(String? id) {
+    _chats.removeWhere(
+      (_, kept) => id == null || kept.messages.any((m) => m.id == id),
+    );
+  }
+
+  void forgetPerson(String userId) {
+    _chats.removeWhere(
+      (_, kept) => kept.messages.any((m) => m.senderId == userId),
+    );
+  }
 }
 
 /// One store for each person: a sign-out or another account starts empty.

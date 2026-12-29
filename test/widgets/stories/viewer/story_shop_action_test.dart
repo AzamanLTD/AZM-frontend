@@ -169,6 +169,26 @@ void main() {
     },
   );
 
+  testWidgets('only a matching scheduled event has the RSVP entry', (
+    tester,
+  ) async {
+    for (final id in ['10', '11']) {
+      await show(
+        tester,
+        _answer('HOSPITALITY', message: 'THREAD'),
+        eventVenue: ScheduledEventVenue(
+          id: 'uuid-1',
+          bizId: 'BIZ-1',
+          name: 'Coast Lodge',
+          storyId: id,
+          title: 'Jazz',
+          startsAt: DateTime.now().add(const Duration(days: 1)),
+        ),
+      );
+      expect(find.text('RSVP'), id == '10' ? findsOneWidget : findsNothing);
+    }
+  });
+
   testWidgets(
     'a conflicting response cannot expose actions from a different venue',
     (tester) async {

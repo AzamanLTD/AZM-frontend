@@ -8,6 +8,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/services/api_client.dart';
@@ -209,9 +210,10 @@ class BookingActionNotifier extends StateNotifier<BookingActionState> {
 
 /// The passenger's transit bookings (Your trips).
 final myTransitBookingsProvider =
-    FutureProvider.autoDispose<List<TransitBookingSummary>>(
-      (ref) => ref.watch(marketplaceBookingServiceProvider).myTransitBookings(),
-    );
+    FutureProvider.autoDispose<List<TransitBookingSummary>>((ref) {
+      ref.watch(authProvider.select((account) => account.user?.id));
+      return ref.watch(marketplaceBookingServiceProvider).myTransitBookings();
+    });
 
 /// The customer's reservations (stays and tables).
 final myReservationsProvider =

@@ -215,11 +215,20 @@ class _StayEventsState extends ConsumerState<StayEvents>
       await StoryViewerScreen.open(
         context,
         groups: [stayEventGroup(fresh, latest, venue.businessName)],
-        eventVenue: StoryShopBrand(
-          id: venue.id,
-          bizId: venue.bizId,
-          name: venue.businessName,
-        ),
+        eventVenue: fresh.eventStartsAt != null
+            ? ScheduledEventVenue(
+                id: venue.id,
+                bizId: venue.bizId,
+                name: venue.businessName,
+                storyId: fresh.id,
+                title: latest,
+                startsAt: fresh.eventStartsAt!,
+              )
+            : StoryShopBrand(
+                id: venue.id,
+                bizId: venue.bizId,
+                name: venue.businessName,
+              ),
       );
     } finally {
       if (mounted && _checking == story.id) setState(() => _checking = null);

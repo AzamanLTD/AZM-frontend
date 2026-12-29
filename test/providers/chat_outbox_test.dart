@@ -724,6 +724,30 @@ void main() {
     await tester.pump(const Duration(minutes: 3));
   });
 
+  chatTest('an unreadable queue survives new sends and merges after recovery', (
+    tester,
+  ) async {
+    goOffline();
+    await chat().sendTextMessage('first');
+    await settle(tester);
+    final stored = kept[ChatOutbox.storageKey]!;
+    final box = ChatOutbox(files: ChatFiles(folder: () async => null));
+    kept[ChatOutbox.storageKey] = '{';
+    await box.open('$me');
+    expect(box.items, isEmpty);
+    final original = (jsonDecode(stored)['messages'] as List).single;
+    original['message']['localId'] = 'later';
+    final later = UnsentMessage.fromJson(original)!;
+    await box.save('$me', later);
+    expect(kept[ChatOutbox.storageKey], '{');
+    kept[ChatOutbox.storageKey] = stored;
+    await box.save('$me', later);
+    expect(box.items, hasLength(2));
+    expect(jsonDecode(kept[ChatOutbox.storageKey]!)['messages'], hasLength(2));
+    await box.clear();
+    expect(kept, isNot(contains(ChatOutbox.storageKey)));
+  });
+
   test('a record that cannot be read is skipped', () {
     expect(UnsentMessage.fromJson(jsonDecode('{"chat":"friend:f1"}')), isNull);
     expect(UnsentMessage.fromJson('nonsense'), isNull);
