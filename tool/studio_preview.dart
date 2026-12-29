@@ -36,6 +36,7 @@ void main() {
       jsonEncode({
         'type': 'azaman.studio.$action',
         'session': session,
+        'canvas': 'azaman-studio-preview-v1',
         'revision': revision,
       }),
       uri.origin,
