@@ -362,6 +362,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               : ExternalPaymentsScreen(
                   friendshipId: widget.friendshipId,
                   friendName: name,
+                  avatarUrl: f.profilePictureUrl,
                   initialKind: 'SEND',
                 ),
         ),
