@@ -1,11 +1,11 @@
 import 'dart:convert';
 
+import 'package:azaman/services/chat_device_storage.dart';
 import 'package:azaman/services/e2ee/e2ee_service.dart';
 import 'package:azaman/services/e2ee/friend_consent.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 abstract interface class DeviceVault {
   Future<String?> read(String key);
@@ -14,7 +14,7 @@ abstract interface class DeviceVault {
 
 class NativeDeviceVault implements DeviceVault {
   const NativeDeviceVault();
-  static const _vault = FlutterSecureStorage();
+  static const _vault = ChatDeviceStorage();
 
   @override
   Future<String?> read(String key) {
