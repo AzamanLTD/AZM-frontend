@@ -85,101 +85,125 @@ class MyParcelsRow extends ConsumerWidget {
 }
 
 class MyParcelsScreen extends ConsumerWidget {
-  const MyParcelsScreen({super.key});
+  const MyParcelsScreen({super.key, this.requestId});
+
+  final String? requestId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SettingsPage(
-    title: 'Parcels',
-    onRefresh: () async {
-      try {
-        // The two lists finish independently. Keep the refresh indicator
-        // active until both have settled, even if one fails first.
-        await Future.wait<Object?>([
-          ref.refresh(myParcelRequestsProvider.future),
-          ref.refresh(myParcelsProvider.future),
-        ]);
-      } catch (_) {
-        // Each section shows its own error and retry action.
-      }
-    },
-    lower: (context, tone, look) => Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 16),
-        ref
-            .watch(myParcelRequestsProvider)
-            .when(
-              skipLoadingOnRefresh: false,
-              loading: () => const LinearProgressIndicator(),
-              error: (_, _) => SettingsProblem(
-                tone: tone,
-                text: 'Could not load parcel requests.',
-                onRetry: () => ref.invalidate(myParcelRequestsProvider),
-              ),
-              data: (first) => RequestPages(
-                first: first,
-                look: look,
-                read: (cursor) =>
-                    ref.read(parcelRequestApiProvider).mine(cursor),
-                items: (page) => [
-                  if (page.rows.isNotEmpty) ...[
-                    SettingsGroupTitle('Requests', look: look),
-                    for (final request in page.rows)
-                      _RequestCard(
-                        key: ValueKey(request.id),
-                        request: request,
-                        tone: tone,
-                      ),
-                    SettingsGroupTitle('Waybills', look: look),
-                  ],
-                ],
-              ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final target = isParcelId(requestId)
+        ? declinedParcelProvider(requestId!)
+        : null;
+    final selected = target == null ? null : ref.watch(target).unwrapPrevious();
+    final pinned = selected?.asData?.value;
+    return SettingsPage(
+      title: 'Parcels',
+      onRefresh: () async {
+        try {
+          // The two lists finish independently. Keep the refresh indicator
+          // active until both have settled, even if one fails first.
+          await Future.wait<Object?>([
+            if (target != null) ref.refresh(target.future),
+            ref.refresh(myParcelRequestsProvider.future),
+            ref.refresh(myParcelsProvider.future),
+          ]);
+        } catch (_) {
+          // Each section shows its own error and retry action.
+        }
+      },
+      lower: (context, tone, look) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 16),
+          if (pinned != null)
+            _RequestCard(
+              key: ValueKey('notice-${pinned.id}'),
+              request: pinned,
+              tone: tone,
+            )
+          else if (target != null && selected?.hasError == true)
+            SettingsProblem(
+              tone: tone,
+              text: 'Could not verify this parcel request.',
+              onRetry: () => ref.invalidate(target),
             ),
-        ...readRows(
-          ref.watch(myParcelsProvider).unwrapPrevious(),
-          tone: tone,
-          again: () => ref.invalidate(myParcelsProvider),
-          rows: (first) => [
-            if (first.rows.isEmpty)
-              SettingsNote(
-                'No waybills yet. One shows here when the operator takes in your parcel '
-                'with your phone number.',
-                look: look,
-              )
-            else
-              RequestPages<WaybillPage>(
-                first: first,
-                label: 'waybills',
-                look: look,
-                read: (cursor) =>
-                    readWaybills(ref.read(apiClientProvider), cursor),
-                items: (page) => [
-                  if (page.rows.isNotEmpty)
-                    SettingsCard(
-                      tone: tone,
-                      children: [
-                        for (final p in page.rows)
-                          SettingsRow(
-                            key: ValueKey('my-parcel-${p.id}'),
-                            look: look,
-                            icon: HugeIconsStroke.package,
-                            title: p.what,
-                            subtitle: _where(p),
-                            onTap: () => pushWithHorizontalTransition<void>(
-                              context,
-                              MyParcelScreen(parcelId: p.id),
-                            ),
-                          ),
-                      ],
-                    ),
-                ],
+          ref
+              .watch(myParcelRequestsProvider)
+              .when(
+                skipLoadingOnRefresh: false,
+                loading: () => const LinearProgressIndicator(),
+                error: (_, _) => SettingsProblem(
+                  tone: tone,
+                  text: 'Could not load parcel requests.',
+                  onRetry: () => ref.invalidate(myParcelRequestsProvider),
+                ),
+                data: (first) => RequestPages(
+                  first: first,
+                  look: look,
+                  read: (cursor) =>
+                      ref.read(parcelRequestApiProvider).mine(cursor),
+                  items: (page) => [
+                    if (page.rows.any((r) => r.id != pinned?.id)) ...[
+                      SettingsGroupTitle('Requests', look: look),
+                      for (final request in page.rows.where(
+                        (r) => r.id != pinned?.id,
+                      ))
+                        _RequestCard(
+                          key: ValueKey(request.id),
+                          request: request,
+                          tone: tone,
+                        ),
+                      SettingsGroupTitle('Waybills', look: look),
+                    ],
+                  ],
+                ),
               ),
-          ],
-        ),
-        const SizedBox(height: 12),
-      ],
-    ),
-  );
+          ...readRows(
+            ref.watch(myParcelsProvider).unwrapPrevious(),
+            tone: tone,
+            again: () => ref.invalidate(myParcelsProvider),
+            rows: (first) => [
+              if (first.rows.isEmpty)
+                SettingsNote(
+                  'No waybills yet. One shows here when the operator takes in your parcel '
+                  'with your phone number.',
+                  look: look,
+                )
+              else
+                RequestPages<WaybillPage>(
+                  first: first,
+                  label: 'waybills',
+                  look: look,
+                  read: (cursor) =>
+                      readWaybills(ref.read(apiClientProvider), cursor),
+                  items: (page) => [
+                    if (page.rows.isNotEmpty)
+                      SettingsCard(
+                        tone: tone,
+                        children: [
+                          for (final p in page.rows)
+                            SettingsRow(
+                              key: ValueKey('my-parcel-${p.id}'),
+                              look: look,
+                              icon: HugeIconsStroke.package,
+                              title: p.what,
+                              subtitle: _where(p),
+                              onTap: () => pushWithHorizontalTransition<void>(
+                                context,
+                                MyParcelScreen(parcelId: p.id),
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+      ),
+    );
+  }
 }
 
 class MyParcelScreen extends ConsumerWidget {

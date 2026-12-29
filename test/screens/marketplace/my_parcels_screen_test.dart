@@ -34,9 +34,31 @@ const _next = '2026-12-29T04:12:55.003Z~8483fbe0-9cb6-453e-8330-b7a371f391e2';
 class _History extends RideServer {
   final cursors = <String?>[];
   bool repeatCursor = false;
+  int lookups = 0;
+  Json request = {
+    'id': 'old-request',
+    'transitTripId': 'trip',
+    'origin': 'Tamale',
+    'destination': 'Kumasi',
+    'departureAt': '2026-12-28T10:00:00Z',
+    'senderName': 'Ama',
+    'receiverName': 'Esi',
+    'senderPhone': '',
+    'receiverPhone': '',
+    'description': 'Book parcel',
+    'size': 'SMALL',
+    'weightKg': 1,
+    'fragile': false,
+    'status': 'DECLINED',
+    'declineReason': 'CAPACITY',
+  };
 
   @override
   Answer read(String path, Map<String, String> query) {
+    if (path == '/marketplace/transit/parcel-requests/old-request') {
+      lookups++;
+      return RideServer.yes({'request': request});
+    }
     if (path != '/marketplace/transit/parcels') return super.read(path, query);
     final cursor = query['cursor'];
     cursors.add(cursor);
@@ -54,6 +76,51 @@ class _History extends RideServer {
 }
 
 void main() {
+  for (final mode in ['older', 'duplicate', 'mismatch', 'open']) {
+    testWidgets(
+      'parcel notification checks the exact request and drops it on sign-out ($mode)',
+      (tester) async {
+        final api = _History();
+        final account = _Account();
+        if (mode == 'mismatch') api.request['id'] = 'another';
+        if (mode == 'open') api.request['status'] = 'REQUESTED';
+        await showPage(
+          tester,
+          api,
+          const MyParcelsScreen(requestId: 'old-request'),
+          more: [
+            authProvider.overrideWith((_) => account),
+            myParcelRequestsProvider.overrideWith((ref) {
+              final user = ref.watch(authProvider.select((s) => s.user?.id));
+              return ParcelRequestPage([
+                if (mode == 'duplicate' && user != null)
+                  ParcelRequest.fromJson(api.request),
+              ], null);
+            }),
+          ],
+        );
+        expect(api.lookups, 1);
+        if (mode == 'mismatch' || mode == 'open') {
+          expect(
+            find.text('Could not verify this parcel request.'),
+            findsOneWidget,
+          );
+          expect(find.text('Cancel request'), findsNothing);
+          expect(find.text('Find another departure'), findsNothing);
+        } else {
+          expect(find.textContaining('No space on this trip'), findsOneWidget);
+          expect(find.text('Find another departure'), findsOneWidget);
+          await _refresh(tester);
+          await settle(tester);
+          expect(api.lookups, 2);
+        }
+        account.signOut();
+        await settle(tester);
+        expect(find.textContaining('No space on this trip'), findsNothing);
+        expect(api.said, isEmpty);
+      },
+    );
+  }
   testWidgets('waybills page independently and disappear on sign-out', (
     tester,
   ) async {

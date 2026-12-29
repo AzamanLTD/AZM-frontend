@@ -408,6 +408,26 @@ bool isParcelId(String? id) =>
     id != 'undefined' &&
     RegExp(r'^[A-Za-z0-9_-]{1,200}$').hasMatch(id);
 
+/// Only a fresh owner-scoped read can supply the reason for a decline.
+/// Notification text, including the action type, is not evidence of status.
+final declinedParcelProvider = FutureProvider.autoDispose
+    .family<ParcelRequest?, String>((ref, id) async {
+      final account = ref.watch(authProvider.select((s) => s.user?.id));
+      if (account == null || !isParcelId(id)) return null;
+      final response = await ref
+          .watch(apiClientProvider)
+          .get('${ParcelRequestApi.path}/$id');
+      if (response.statusCode != 200) throw const FormatException();
+      final body = readMap(jsonDecode(response.body));
+      final row = readMap(body['request']);
+      if (body['success'] != true ||
+          row['id'] != id ||
+          row['status'] != 'DECLINED') {
+        throw const FormatException();
+      }
+      return ParcelRequest.fromJson(row);
+    });
+
 /// A waybill can be older than the first page. Only the server supplies the code.
 final myParcelProvider = FutureProvider.autoDispose.family<MyParcel?, String>((
   ref,

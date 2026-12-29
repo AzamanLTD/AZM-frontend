@@ -510,9 +510,14 @@ abstract final class NotificationActionDispatcher {
       case 'OPEN_TRANSIT_TRIPS':
         // A declined request has no waybill and may have no passenger seat.
         if (payload['type'] == 'PARCEL_REQUEST_DECLINED') {
-          return NotificationAction.navigable(
-            AzRoutes.ordersBookingsTab('parcels'),
-          );
+          final history = AzRoutes.ordersBookingsTab('parcels');
+          final request = payload['requestId'];
+          if (request is String &&
+              _text(request) != null &&
+              _idPattern.hasMatch(request)) {
+            return NotificationAction.navigable('$history&request=$request');
+          }
+          return NotificationAction.navigable(history);
         }
         return const NotificationAction.navigable('/bookings?tab=trips');
 
