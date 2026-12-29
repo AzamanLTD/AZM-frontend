@@ -466,6 +466,37 @@ void main() {
     await tester.pump(const Duration(seconds: 10));
   });
 
+  testWidgets(
+    'confirmation checks the price and refreshes a conflict without retrying',
+    (tester) async {
+      final server = _Station()
+        ..boards = {
+          'tema': [
+            _line(
+              'PETROL',
+              true,
+              price: '15.50',
+              age: const Duration(hours: 15),
+            ),
+            _line('DIESEL', false, age: const Duration(hours: 15)),
+          ],
+        };
+      await _show(tester, server);
+      server.boards['tema'] = [
+        _line('PETROL', false, price: '16.00', age: Duration.zero),
+      ];
+      server.refuse = (409, 'BOARD_CHANGED', 'Check the latest board.');
+      await tapKey(tester, 'fuel-right-tema');
+      expect(server.last.body['expectedBoard'], [
+        {'grade': 'PETROL', 'isAvailable': true, 'priceGhs': '15.50'},
+        {'grade': 'DIESEL', 'isAvailable': false, 'priceGhs': null},
+      ]);
+      expect(server.said, hasLength(1));
+      expect(byKey('fuel-right-tema'), findsNothing);
+      expect(_chosen(tester, 'tema-PETROL-finished'), isTrue);
+    },
+  );
+
   testWidgets('an old word is asked again, and one tap keeps all of it', (
     tester,
   ) async {

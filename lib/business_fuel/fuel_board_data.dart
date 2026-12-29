@@ -191,7 +191,8 @@ class FuelBoardNotifier
     } on ApiException catch (e) {
       // A single station can be lost while others remain. Read the new scope.
       if (_generation == generation &&
-          (_refused(e) || (bulk != null && e.statusCode == 409))) {
+          (_refused(e) ||
+              ((bulk != null || grade == null) && e.statusCode == 409))) {
         _readable = false;
         ref.invalidateSelf();
       }
@@ -289,7 +290,21 @@ class FuelBoardNotifier
 
   Future<void> stillRight(String stop) async => _take(
     stop,
-    await _write(stop, () => _api.post(_at(stop, '/still-right'))),
+    await _write(stop, () {
+      final reviewed = state.requireValue.stops.singleWhere(
+        (s) => s.id == stop,
+      );
+      return _api.post(_at(stop, '/still-right'), {
+        'expectedBoard': [
+          for (final line in reviewed.board)
+            {
+              'grade': line.grade,
+              'isAvailable': line.said,
+              'priceGhs': line.price,
+            },
+        ],
+      });
+    }),
     (before, after) =>
         before.board.length == after.board.length &&
         before.board.every((line) {
