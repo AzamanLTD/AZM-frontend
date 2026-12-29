@@ -325,6 +325,17 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     return null;
   }
 
+  void _forgetPictures() {
+    _recent.forget(_params);
+    unawaited(
+      ChatPictureIndex.forget(
+        _myUserId,
+        _params.context.name,
+        _params.contextId,
+      ),
+    );
+  }
+
   void _forgetDirect() {
     if (!_direct) return;
     _verifiedPeer = null;
@@ -453,7 +464,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   void _keepForNextVisit() {
     // Never read this time: what is kept is still the best there is.
-    if (_syncedTo == null || _denied) return;
+    if (_syncedTo == null || _denied || state.noLongerMember) return;
     final known = [
       for (final m in state.messages)
         if (m.id.isNotEmpty && !m.isExpired)
@@ -645,8 +656,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       // the last visit is not theirs to read.
       final shut = e is ApiException && {401, 403, 404}.contains(e.statusCode);
       if (shut) {
-        _recent.forget(_params);
         _denied = true;
+        _forgetPictures();
         _forgetDirect();
       } else if (_direct &&
           !loadMore &&
@@ -767,6 +778,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           e is ApiException &&
           {401, 403, 404}.contains(e.statusCode)) {
         _denied = true;
+        _forgetPictures();
         _forgetDirect();
         _historyEpoch++;
         _syncedTo = null;
@@ -799,6 +811,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       await apiClient.get('/group-chats/${_params.contextId}');
     } on ApiException catch (e) {
       if (mounted && (e.statusCode == 404 || e.statusCode == 403)) {
+        _forgetPictures();
         state = state.copyWith(noLongerMember: true);
       }
     } catch (_) {
@@ -823,7 +836,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   void _indexPictures(Iterable<ChatMessage> messages) {
-    if (AppConfig.demoMode || _myUserId.isEmpty) return;
+    if (AppConfig.demoMode ||
+        _myUserId.isEmpty ||
+        !_sameSession ||
+        state.noLongerMember) {
+      return;
+    }
     unawaited(
       ChatPictureIndex.record(
         _myUserId,
@@ -2088,6 +2106,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         final member = data['member'] != false;
         if (member != state.noLongerMember) return;
+        if (!member) _forgetPictures();
         state = state.copyWith(noLongerMember: !member);
         // Added back: the room was left, and messages were missed.
         if (member) {
