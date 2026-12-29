@@ -7,6 +7,7 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -214,7 +215,9 @@ class _RecordsState extends ConsumerState<ChatTransactionsScreen> {
                   }
                   if (i > _messages.length) {
                     if (_loading) {
-                      return const Center(child: CircularProgressIndicator());
+                      return const Center(
+                        child: AzTurning(label: 'Loading transactions'),
+                      );
                     }
                     if (_failed || _next != null) {
                       return TextButton(

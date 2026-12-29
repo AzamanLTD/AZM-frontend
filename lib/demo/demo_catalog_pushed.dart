@@ -59,6 +59,9 @@ import 'package:azaman/screens/call/call_screen.dart';
 import 'package:azaman/screens/change_password_screen.dart';
 import 'package:azaman/screens/chat/starred_messages_screen.dart';
 import 'package:azaman/screens/chat_profile_screen.dart';
+import 'package:azaman/screens/chat_transactions_screen.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/models/chat_ticket_detail.dart';
 import 'package:azaman/screens/blocked_people_screen.dart';
 import 'package:azaman/screens/chat/ticket_detail_screen.dart';
@@ -218,6 +221,22 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     'chat_profile_screen.dart',
     (_) =>
         const ChatProfileScreen(friendshipId: '101', fallbackUsername: 'Bella'),
+  ),
+  _p(
+    'chat-transactions',
+    'Transactions with Bella',
+    DemoGroups.chat,
+    'chat_transactions_screen.dart',
+    (_) => Consumer(
+      builder: (context, ref, _) => MoneyRouteGuard(
+        child: ChatTransactionsScreen(
+          chatId: '101',
+          group: false,
+          userId: ref.watch(authProvider).user?.id ?? '',
+          peerName: 'Bella',
+        ),
+      ),
+    ),
   ),
   _p(
     'friend-chat',
