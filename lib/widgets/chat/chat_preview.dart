@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../theme/media_shadow.dart';
 import '../az_avatar.dart';
+import '../az_loading.dart';
 import 'message_input_style.dart';
 import 'preview_identity.dart';
 
@@ -459,10 +460,7 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                       const SizedBox.square(
                         dimension: 48,
                         child: Center(
-                          child: SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
+                          child: AzTurning(size: 18, label: 'Sending reply'),
                         ),
                       )
                     else
