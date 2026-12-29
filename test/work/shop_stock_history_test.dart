@@ -204,6 +204,26 @@ void main() {
     expect(api.historyCalls.single.store, 'east');
   });
 
+  testWidgets('distinguishes branch movements from corrections', (
+    tester,
+  ) async {
+    final api = _Api()
+      ..history = (_, _) => {
+        'success': true,
+        'movements': [
+          for (final kind in ['DISPATCH', 'RECEIVE', 'RETURN'])
+            _move(kind, {'kind': 'ADJUST', 'transferKind': kind}),
+          _move('count', {'kind': 'ADJUST'}),
+        ],
+      };
+    await _pump(tester, api, _access('east', {'retail.view'}));
+    await _openHistory(tester);
+    expect(find.text('Sent to another branch'), findsOneWidget);
+    expect(find.text('Received from another branch'), findsOneWidget);
+    expect(find.text('Returned to sending branch'), findsOneWidget);
+    expect(find.text('Figure corrected'), findsOneWidget);
+  });
+
   testWidgets('pages, then narrows on the server', (tester) async {
     final api = _Api()
       ..history = (uri, _) => switch (uri.queryParameters) {

@@ -112,12 +112,12 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     if (mounted) setState(() => _note = text);
   }
 
-  Future<void> _add(TillProduct p) async {
+  Future<void> _add(TillProduct p, {bool Function()? stillCurrent}) async {
     var choices = const <String, Object>{};
     // A product that cannot be sold says why before anything is asked.
     if (p.sellable && p.hasChoices) {
       final chosen = await chooseOptions(context, p);
-      if (chosen == null || !mounted) return;
+      if (chosen == null || !mounted || stillCurrent?.call() == false) return;
       choices = chosen;
     }
     final ok = ref
@@ -137,22 +137,42 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
 
   /// A barcode or SKU: ask the server which product it is, then find it on
   /// the shelf. Words filter the tiles instead.
-  Future<void> _lookup(String code, List<TillProduct> shelf) async {
+  Future<void> _lookup(
+    String code,
+    List<TillProduct> shelf, {
+    bool typed = true,
+  }) async {
     final text = code.trim();
     if (text.isEmpty) return;
     // The customer held out their phone, not a product.
     if (_phone case final phone? when isCustomerCode(text)) {
       return _connect(phone, text);
     }
-    if (!RegExp(r'^[0-9A-Za-z-]{5,}$').hasMatch(text) ||
-        RegExp(r'^[A-Za-z]+$').hasMatch(text)) {
+    final exact = typed && text.toLowerCase().startsWith('sku:');
+    final query = exact ? text.substring(4).trim() : text;
+    if (query.isEmpty ||
+        (!exact &&
+            (!RegExp(r'^[0-9A-Za-z-]{5,}$').hasMatch(text) ||
+                RegExp(r'^[A-Za-z]+$').hasMatch(text)))) {
       return;
     }
+    final store = widget.workplaceId;
+    final branch = ref.read(tillBranchProvider(store));
+    final account = widget.demo ? null : ref.read(authProvider).user?.id;
+    final key = (bizId: widget.bizId, workplaceId: store);
+    bool current() =>
+        mounted &&
+        widget.workplaceId == store &&
+        widget.bizId == key.bizId &&
+        (widget.demo || ref.read(authProvider).user?.id == account) &&
+        identical(ref.read(tillBranchProvider(store)), branch) &&
+        identical(ref.read(workShelfProvider(key)).asData?.value, shelf);
+    if (!current() || branch.isLoading || branch.hasError) return;
     try {
       final found = await ref
-          .read(tillServiceProvider(widget.workplaceId))
-          .lookup(text);
-      if (!mounted) return;
+          .read(tillServiceProvider(store))
+          .lookup(query, locationId: branch.asData?.value, exactSku: exact);
+      if (!current()) return;
       if (found == null) {
         _say('No product in this store has the code $text.');
         return;
@@ -166,9 +186,9 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
       }
       _search.clear();
       setState(() {});
-      await _add(p);
+      await _add(p, stillCurrent: current);
     } catch (e) {
-      _say(tillErrorText(e));
+      if (current()) _say(tillErrorText(e));
     }
   }
 
@@ -176,7 +196,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     final code =
         await (widget.scanner?.call(context) ??
             scanAtTill(context, title: 'Scan a barcode'));
-    if (code != null && mounted) await _lookup(code, shelf);
+    if (code != null && mounted) await _lookup(code, shelf, typed: false);
   }
 
   /// The customer's phone, in a real shop.

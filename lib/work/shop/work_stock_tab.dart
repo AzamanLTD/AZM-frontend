@@ -24,7 +24,9 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/till_branch.dart';
 import 'package:azaman/work/shop/stock_overview.dart';
+import 'package:azaman/work/shop/stock_transfers.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_message.dart';
@@ -37,7 +39,7 @@ final lowStockProvider = FutureProvider.autoDispose
           ref.watch(tillServiceProvider(workplaceId)).lowStock(),
     );
 
-enum _StockView { low, all, count, history }
+enum _StockView { low, all, count, history, transfers }
 
 class WorkStockTab extends ConsumerStatefulWidget {
   const WorkStockTab({
@@ -74,9 +76,31 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     super.dispose();
   }
 
+  int _lookupVersion = 0;
+  void _clearLookup() {
+    _lookupVersion++;
+    _found = null;
+    _problem = null;
+    _busy = false;
+  }
+
   Future<void> _find() async {
     final code = _code.text.trim();
-    if (code.isEmpty) return;
+    if (code.isEmpty || _busy) return;
+    final store = widget.workplaceId;
+    final branch = ref.read(tillBranchProvider(store));
+    if (!widget.demo &&
+        store != null &&
+        (branch.isLoading || branch.hasError)) {
+      setState(() => _problem = 'Check the branch and try again.');
+      return;
+    }
+    final current = ++_lookupVersion;
+    bool active() =>
+        mounted && current == _lookupVersion && widget.workplaceId == store;
+    final exact = code.toLowerCase().startsWith('sku:');
+    final text = exact ? code.substring(4).trim() : code;
+    if (text.isEmpty) return;
     setState(() {
       _busy = true;
       _problem = null;
@@ -85,8 +109,12 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     try {
       final item = await ref
           .read(tillServiceProvider(widget.workplaceId))
-          .lookup(code);
-      if (!mounted) return;
+          .lookup(
+            text,
+            locationId: widget.demo ? null : branch.asData?.value,
+            exactSku: exact,
+          );
+      if (!active()) return;
       setState(() {
         _found = item;
         _problem = item == null
@@ -94,15 +122,16 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
             : null;
       });
     } catch (e) {
-      if (mounted) setState(() => _problem = tillErrorText(e));
+      if (active()) setState(() => _problem = tillErrorText(e));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (active()) setState(() => _busy = false);
     }
   }
 
   Future<void> _adjust(StockItem item) async {
     final store = widget.workplaceId;
     final demo = widget.demo;
+    final version = _lookupVersion;
     final account = demo ? null : ref.read(authProvider).user?.id;
     // A modal has its own route and can outlive the station underneath.
     bool matches() {
@@ -110,6 +139,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
         return false;
       }
       if (demo) return true;
+      if (version != _lookupVersion) return false;
       if (account == null || ref.read(authProvider).user?.id != account) {
         return false;
       }
@@ -166,12 +196,27 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
     // The demo store keeps no history, so it offers none.
     final canSeeHistory = !widget.demo;
     final canSeeAll = !widget.demo && widget.workplaceId != null;
+    final canTransfer = canSeeAll && widget.canCount;
     final view = switch (_view) {
+      _StockView.transfers when !canTransfer => _StockView.low,
       _StockView.all when !canSeeAll => _StockView.low,
       _StockView.count when !canCountHere => _StockView.low,
       _StockView.history when !canSeeHistory => _StockView.low,
       _ => _view,
     };
+
+    if (view == _StockView.count &&
+        !widget.demo &&
+        widget.workplaceId != null) {
+      ref.listen(
+        tillBranchProvider(widget.workplaceId),
+        (_, _) => setState(_clearLookup),
+      );
+      ref.listen(
+        authProvider.select((a) => a.user?.id),
+        (_, _) => setState(_clearLookup),
+      );
+    }
 
     Widget seg(String label, _StockView v) {
       final on = view == v;
@@ -181,7 +226,10 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
           child: GestureDetector(
             key: ValueKey('stock-seg-${label.split(' ').first.toLowerCase()}'),
             behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _view = v),
+            onTap: () => setState(() {
+              if (_view != v) _clearLookup();
+              _view = v;
+            }),
             child: Container(
               constraints: const BoxConstraints(minHeight: 48),
               padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
@@ -222,6 +270,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
                 if (canSeeAll) seg('All stock', _StockView.all),
                 if (canCountHere) seg('Count', _StockView.count),
                 if (canSeeHistory) seg('History', _StockView.history),
+                if (canTransfer) seg('Transfers', _StockView.transfers),
               ];
               final width = MediaQuery.textScalerOf(context).scale(14) * 5.5;
               if (bounds.maxWidth >= choices.length * width ||
@@ -230,15 +279,17 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
               }
               return Column(
                 children: [
-                  Row(children: choices.take(2).toList()),
-                  Row(children: choices.skip(2).toList()),
+                  for (var i = 0; i < choices.length; i += 2)
+                    Row(children: choices.skip(i).take(2).toList()),
                 ],
               );
             },
           ),
         ),
         const SizedBox(height: 12),
-        if (view == _StockView.all)
+        if (view == _StockView.transfers)
+          WorkStockTransfers(store: widget.workplaceId!, tone: widget.tone)
+        else if (view == _StockView.all)
           WorkStockOverview(store: widget.workplaceId!)
         else if (view == _StockView.history)
           WorkStockHistory(tone: widget.tone, workplaceId: widget.workplaceId)
@@ -280,6 +331,7 @@ class _WorkStockTabState extends ConsumerState<WorkStockTab> {
                   controller: _code,
                   textInputAction: TextInputAction.search,
                   onSubmitted: (_) => _find(),
+                  onChanged: (_) => setState(_clearLookup),
                   style: TextStyle(color: colors.textPrimary),
                   decoration: InputDecoration(
                     hintText: 'Barcode or SKU of the product',
