@@ -157,6 +157,7 @@ class StayHotelPage extends ConsumerStatefulWidget {
     this.onOpenSections,
     this.publishedDesign,
     this.initialRoomId,
+    this.beforeRooms,
     required this.onOpenReviews,
     required this.onLaunch,
     required this.loadReviews,
@@ -180,6 +181,7 @@ class StayHotelPage extends ConsumerStatefulWidget {
   final VoidCallback? onOpenSections;
   final StorePresentation? publishedDesign;
   final String? initialRoomId;
+  final Widget? beforeRooms;
 
   /// Opens the booking flow on one room type (the hotel's exact label), or
   /// on every room when the group mixes labels.
@@ -313,6 +315,16 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
           CustomScrollView(
             controller: _scroll,
             slivers: [
+              if (widget.beforeRooms case final events?)
+                SliverToBoxAdapter(
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 56),
+                      child: events,
+                    ),
+                  ),
+                ),
               if (design == null)
                 SliverToBoxAdapter(
                   child: Padding(

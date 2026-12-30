@@ -2,6 +2,7 @@
 // Storefront Provider — Riverpod State Management
 // =============================================================================
 
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,7 +10,7 @@ import '../models/storefront_models.dart';
 import '../services/storefront_service.dart';
 
 final storefrontServiceProvider = Provider<StorefrontService>(
-  (ref) => StorefrontService(),
+  (ref) => StorefrontService(apiClient: ref.watch(apiClientProvider)),
 );
 
 final storefrontThemesProvider = FutureProvider<List<StorefrontTheme>>(

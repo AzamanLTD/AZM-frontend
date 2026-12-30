@@ -174,6 +174,12 @@ void main() {
         expect(extra.single['id'], 'pick-50');
         expect(extra.single['soldOut'], isTrue);
         expect(extra.single['priceGhs'], isNull);
+        // Editing the layout on the phone must preserve the Studio welcome.
+        for (final snapshot in [before, after]) {
+          expect(snapshot?.welcome?.template, 'curtain');
+          expect(snapshot?.welcome?.palette, 'logo');
+          expect(snapshot?.welcome?.motion, 'reveal');
+        }
         return [before!, after!];
       });
       expect(revisions, isNotNull);

@@ -1,4 +1,5 @@
 import 'store_presentation.dart';
+import 'store_welcome.dart';
 
 // =============================================================================
 // Storefront SDUI Models
@@ -486,6 +487,7 @@ class AzmStake {
 
 class StorefrontRenderResponse {
   final StorePresentation? presentation;
+  final StoreWelcome? welcome;
   final StorefrontBusinessInfo business;
   final StorefrontThemeInfo theme;
   final RenderLayout layout;
@@ -496,6 +498,7 @@ class StorefrontRenderResponse {
     required this.theme,
     required this.layout,
     this.presentation,
+    this.welcome,
     this.publishedAt,
   });
 
@@ -503,6 +506,7 @@ class StorefrontRenderResponse {
     final business = StorefrontBusinessInfo.fromJson(json['business'] ?? {});
     return StorefrontRenderResponse(
       business: business,
+      welcome: StoreWelcome.fromExperience(json['experience']),
       presentation: StorePresentation.fromExperience(
         json['experience'],
         business.category,
