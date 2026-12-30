@@ -76,7 +76,6 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   bool _more = false;
   bool _loadingOlder = false;
   bool _asking = false;
-  bool _askAgain = false;
   Object? _problem;
 
   CustomerChatsApi get _api =>
@@ -137,7 +136,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   Future<void> _load({bool live = false}) async {
     if (!mounted) return;
     if (_asking) {
-      _askAgain = true;
+      queueCueRefresh(live: live && _lines != null && _problem == null);
       return;
     }
     _asking = true;
@@ -182,10 +181,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
       }
     } finally {
       _asking = false;
-      if (_askAgain) {
-        _askAgain = false;
-        unawaited(_load());
-      }
+      final queued = takeCueRefresh();
+      if (queued != null) unawaited(_load(live: queued));
     }
   }
 
@@ -234,7 +231,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
           line.by == null &&
           line.text == draft.text &&
           _lines?.any((l) => l.id == line.id) == false) {
-        cueConfirmed(window, line.id, line.at);
+        cueConfirmed(window, line.id);
       }
       setState(() {
         _going.remove(draft);

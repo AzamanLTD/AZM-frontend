@@ -14,7 +14,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/widgets/az_message.dart';
-import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
@@ -42,8 +41,12 @@ class StorageScreen extends ConsumerStatefulWidget {
 
 class _StorageScreenState extends ConsumerState<StorageScreen> {
   bool _clearing = false;
+  int _session = 0;
 
-  Future<void> _clear() async {
+  Future<void> _clear(int session) async {
+    if (_clearing || session != _session) return;
+    final current = ref.read(phoneStorageProvider).unwrapPrevious().valueOrNull;
+    if (current == null || current.pictures == 0) return;
     setState(() => _clearing = true);
     String said;
     try {
@@ -56,13 +59,17 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     ref.invalidate(cachedChatPictureProvider);
     ref.invalidate(phoneStorageProvider);
     setState(() => _clearing = false);
+    if (session != _session) return;
     ScaffoldMessenger.of(context).showSnackBar(azMessage(said));
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(phoneStorageOwnerProvider, (_, _) => _session++);
+    final session = _session;
     final storage = ref.watch(phoneStorageProvider);
-    final known = storage.hasError ? null : storage.valueOrNull;
+    // A reload can carry the previous account's measurements.
+    final known = storage.unwrapPrevious().valueOrNull;
     final nothing = known != null && known.pictures == 0;
     return SettingsPage(
       title: 'Storage and data',
@@ -80,7 +87,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
               ? 'Clear'
               : 'Clear ${sizeWords(known.pictures)}',
           busy: _clearing,
-          onTap: nothing ? null : _clear,
+          onTap: known == null || nothing ? null : () => _clear(session),
         );
         final stack = settingsStacks(context);
         return Column(
@@ -302,7 +309,8 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
   String? expanded;
   bool showAll = false;
 
-  void _open(InboxEntry chat, String messageId) {
+  void _open(String owner, InboxEntry chat, String messageId) {
+    if (ref.read(phoneStorageOwnerProvider) != owner) return;
     pushWithVerticalTransition(
       context,
       chat.kind == InboxKind.group
@@ -318,7 +326,7 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
 
   @override
   Widget build(BuildContext context) {
-    final owner = ref.watch(authProvider.select((a) => a.user?.id));
+    final owner = ref.watch(phoneStorageOwnerProvider);
     if (owner == null || owner.isEmpty) return const SizedBox.shrink();
     final friends = ref.watch(friendProvider);
     final groups = ref.watch(groupListProvider).asData?.value;
@@ -452,7 +460,7 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
                 )
               : null,
           onTap: ids.containsKey(item.key)
-              ? () => _open(chat, ids[item.key]!)
+              ? () => _open(owner, chat, ids[item.key]!)
               : null,
         ),
     ];

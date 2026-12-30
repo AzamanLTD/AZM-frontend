@@ -19,6 +19,9 @@ class _Api extends ApiClient {
   bool fail = true;
   Completer<http.Response>? firstHistory;
   int historyReads = 0;
+  int badgeReads = 0;
+  Completer<http.Response>? badge;
+  bool onDuty = true;
   final history = <Map<String, dynamic>>[];
   int? refusal;
   @override
@@ -28,6 +31,18 @@ class _Api extends ApiClient {
     bool requireAuth = true,
   }) async {
     stores.add(headers?['x-azaman-business']);
+    if (endpoint.endsWith('/team/unread')) {
+      badgeReads++;
+      if (badge != null) return badge!.future;
+      return http.Response(
+        jsonEncode({
+          'success': true,
+          'canChat': onDuty,
+          'unreadCount': onDuty ? 5 : null,
+        }),
+        200,
+      );
+    }
     if (endpoint.endsWith('/team')) {
       return http.Response(
         jsonEncode({
@@ -158,6 +173,89 @@ void main() {
     };
   });
   tearDown(ChatSounds.resetForTesting);
+
+  Future<void> badgePage(WidgetTester tester, _Api api, _Member member) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith((_) => member),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                WorkUnreadLabel(Text('Work')),
+                WorkUnreadLabel(Text('Work again')),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'overlapping Work labels share one read, with no background polling',
+    (tester) async {
+      final api = _Api();
+      await badgePage(tester, api, _Member()..select('ama'));
+      expect(api.badgeReads, 1);
+      expect(find.text('5'), findsNWidgets(2));
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(api.badgeReads, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pump();
+      expect(api.badgeReads, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(api.badgeReads, 3);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'an off-duty answer expires even while the Work tab stays visible',
+    (tester) async {
+      final api = _Api()..onDuty = false;
+      await badgePage(tester, api, _Member()..select('ama'));
+      api.onDuty = true;
+      await tester.pump(const Duration(minutes: 14));
+      expect(api.badgeReads, 1);
+      expect(find.text('5'), findsNothing);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(api.badgeReads, 2);
+      expect(find.text('5'), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'an old account response cannot replace or reschedule the new count',
+    (tester) async {
+      final delayed = Completer<http.Response>();
+      final api = _Api()..badge = delayed;
+      final member = _Member()..select('ama');
+      await badgePage(tester, api, member);
+      api.badge = null;
+      member.select('kwesi');
+      await tester.pumpAndSettle();
+      delayed.complete(
+        http.Response('{"success":true,"canChat":true,"unreadCount":7}', 200),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('5'), findsNWidgets(2));
+      expect(find.text('7'), findsNothing);
+      expect(api.badgeReads, 2);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets(
     'work polls announce a fresh reply once and stay silent on resume',

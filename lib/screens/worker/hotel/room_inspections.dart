@@ -50,6 +50,10 @@ class _Queue extends ConsumerStatefulWidget {
 }
 
 class _QueueState extends ConsumerState<_Queue> {
+  // Only build another batch of cards on demand. The review check must
+  // always search the entire fresh board, even if a task has moved down.
+  static const _batch = 20;
+  int visible = _batch;
   late Future<List<HousekeepingTask>> board = widget.service.inspections();
   final note = TextEditingController();
   String? reviewing;
@@ -157,12 +161,10 @@ class _QueueState extends ConsumerState<_Queue> {
             SettingsGroupTitle(
               tasks.isEmpty
                   ? 'No finished work waiting'
-                  : tasks.length == 20
-                  ? 'Latest 20 awaiting inspection'
                   : 'Awaiting inspection',
               look: look,
             ),
-            for (final task in tasks)
+            for (final task in tasks.take(visible))
               Padding(
                 key: ValueKey(task.id),
                 padding: const EdgeInsets.only(bottom: 12),
@@ -249,6 +251,11 @@ class _QueueState extends ConsumerState<_Queue> {
                     ),
                   ),
                 ),
+              ),
+            if (tasks.length > visible && reviewing == null)
+              action(
+                'Show more (${tasks.length - visible} left)',
+                () => setState(() => visible += _batch),
               ),
           ],
         );

@@ -45,6 +45,39 @@ void main() {
     AzSensory.soundEnabled = original;
   });
 
+  for (final mode in {
+    'silent': SoundCheck.silent,
+    'vibrate': SoundCheck.vibrate,
+    'muted': SoundCheck.muted,
+    'interruptions': SoundCheck.interruptions,
+    'unknown': SoundCheck.requested,
+  }.entries) {
+    test(
+      'only an explicit sound check reads the Android hint for ${mode.key}',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        const phone = MethodChannel('azaman/phone');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(phone, (call) async {
+          calls.add(call.method);
+          return mode.key;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(phone, null);
+          debugDefaultTargetPlatformOverride = null;
+        });
+        ChatSounds.sent(threadKey: 'team', messageId: 'one');
+        await Future<void>.delayed(Duration.zero);
+        expect(calls, isEmpty);
+        expect(await ChatSounds.checkSentSound(), mode.value);
+        expect(calls, ['sentSoundHint']);
+        expect(heard, [ChatCue.sent, ChatCue.sent]);
+      },
+    );
+  }
+
   test('Android plays bundled chat feedback at notification volume', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

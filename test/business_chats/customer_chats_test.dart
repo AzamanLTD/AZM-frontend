@@ -150,12 +150,28 @@ class _Server extends BusinessServer {
   }
 }
 
+class _DelayedApi extends CustomerChatsApi {
+  _DelayedApi(_Server server) : super(server.client, 'b1');
+
+  Completer<void>? holdRead;
+
+  @override
+  Future<ChatPart> lines(String customer, {DateTime? before}) async {
+    final gate = holdRead;
+    holdRead = null;
+    final part = await super.lines(customer, before: before);
+    if (gate != null) await gate.future;
+    return part;
+  }
+}
+
 late StreamController<void> _signals;
 
 Future<void> _open(
   WidgetTester tester,
   _Server server,
   Widget page, {
+  _DelayedApi? delayed,
   double text = 1,
   Size size = const Size(390, 844),
 }) async {
@@ -169,6 +185,8 @@ Future<void> _open(
     size: size,
     more: [
       authProvider.overrideWith((_) => _Staff()),
+      if (delayed != null)
+        customerChatsApiProvider('b1').overrideWith((ref) => delayed),
       azClockProvider.overrideWithValue(() => _now),
       customerChatSignalsProvider.overrideWithValue(_signals.stream),
     ],
@@ -187,6 +205,42 @@ void main() {
     };
   });
   tearDown(ChatSounds.resetForTesting);
+
+  for (final phase in ['visible', 'interrupted', 'opening']) {
+    testWidgets('a customer reply during a delayed read is $phase', (
+      tester,
+    ) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final server = _Server();
+      final api = _DelayedApi(server);
+      final gate = Completer<void>();
+      if (phase == 'opening') api.holdRead = gate;
+      await _open(tester, server, _chat, delayed: api);
+      if (phase != 'opening') {
+        api.holdRead = gate;
+        _signals.add(null);
+        await settle(tester);
+      }
+      expect(api.holdRead, isNull);
+      server.lines.add(_line('new', 'Can I collect now?', _now));
+      _signals.add(null);
+      _signals.add(null);
+      await tester.pump();
+      expect(cues, isEmpty);
+      if (phase == 'interrupted') {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      gate.complete();
+      await settle(tester);
+      expect(find.text('Can I collect now?'), findsOneWidget);
+      expect(cues, phase == 'visible' ? [ChatCue.incoming] : isEmpty);
+    });
+  }
 
   testWidgets(
     'staff hear the customer once, never a colleague or a covered conversation',

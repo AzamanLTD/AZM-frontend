@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
@@ -5,12 +8,31 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/services/chat_picture_index.dart';
 import 'package:azaman/services/phone_storage.dart';
+import 'package:azaman/services/picture_cache.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/chat_server_fake.dart' show SignedInMember, me;
+
+class _Member extends SignedInMember {
+  String? account = '$me';
+  bool pending = false;
+
+  @override
+  User? get user => account == null ? null : super.user!.copyWith(id: account);
+  @override
+  bool get isAuthenticated => account != null;
+  @override
+  bool get sessionUnconfirmed => pending;
+
+  void change(String? id, {bool unconfirmed = false}) {
+    account = id;
+    pending = unconfirmed;
+    notifyListeners();
+  }
+}
 
 class _Friends extends FriendProvider {
   _Friends(super.ref) {
@@ -59,6 +81,105 @@ class _Groups extends GroupListNotifier {
 
 void main() {
   testWidgets(
+    'replacement measurements never expose previous totals or clear actions',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view
+        ..physicalSize = const Size(390, 844)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final member = _Member();
+      final replacement = Completer<PhoneStorage>();
+      final clearing = Completer<int>();
+      var clears = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            themeProvider.overrideWith((ref) => ThemeProvider()),
+            authProvider.overrideWith((ref) => member),
+            friendProvider.overrideWith(_Friends.new),
+            groupListProvider.overrideWith(_Groups.new),
+            clearSavedPicturesProvider.overrideWithValue(() {
+              clears++;
+              return clearing.future;
+            }),
+            phoneStorageProvider.overrideWith((ref) async {
+              final owner = ref.watch(phoneStorageOwnerProvider);
+              if (owner == 'second') return replacement.future;
+              if (owner == null) {
+                return const PhoneStorage(
+                  pictures: 0,
+                  chat: 0,
+                  stories: 0,
+                  total: 4096,
+                );
+              }
+              return PhoneStorage(
+                pictures: 10240,
+                chat: 10240,
+                stories: 0,
+                chatDocuments: 2048,
+                total: 12288,
+                chats: [
+                  ChatPictureUsage(
+                    ChatPictureIndex.chatKey(owner, 'friend', 'a'),
+                    const {'photo': 10240},
+                    10240,
+                  ),
+                ],
+              );
+            }),
+          ],
+          child: const MaterialApp(home: Scaffold(body: StorageScreen())),
+        ),
+      );
+      Future<void> refresh() async {
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+
+      await refresh();
+      expect(find.text('Chat documents 2 KB'), findsOneWidget);
+      await tester.tap(find.text('Nana'));
+      await tester.pump();
+      expect(find.text('Saved picture'), findsOneWidget);
+      member.change('second');
+      await refresh();
+      expect(find.text('Measuring…'), findsOneWidget);
+      expect(find.text('Chat documents 2 KB'), findsNothing);
+      expect(find.text('Clear 10 KB'), findsNothing);
+      expect(find.text('Nana'), findsNothing);
+      expect(find.text('Saved picture'), findsNothing);
+      await tester.tap(find.text('Clear'));
+      expect(clears, 0);
+      member.change('$me', unconfirmed: true);
+      await refresh();
+      expect(find.text('4 KB on this phone'), findsOneWidget);
+      replacement.complete(
+        const PhoneStorage(pictures: 0, chat: 0, stories: 0, total: 40960),
+      );
+      await refresh();
+      expect(find.text('40 KB on this phone'), findsNothing);
+      expect(find.text('Nana'), findsNothing);
+      member.change('$me');
+      await refresh();
+      expect(find.text('Nana'), findsOneWidget);
+      await tester.tap(find.text('Clear 10 KB'));
+      await tester.pump();
+      expect(clears, 1);
+      member.change(null);
+      await refresh();
+      clearing.complete(10240);
+      await refresh();
+      await refresh();
+      expect(find.text('4 KB on this phone'), findsOneWidget);
+      expect(find.textContaining('Freed'), findsNothing);
+      expect(find.text('Chat documents 2 KB'), findsNothing);
+      expect(find.text('Nana'), findsNothing);
+    },
+  );
+
+  testWidgets(
     'storage uses current membership and offers a private size preview',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
@@ -76,7 +197,7 @@ void main() {
         ProviderScope(
           overrides: [
             themeProvider.overrideWith((ref) => ThemeProvider()),
-            authProvider.overrideWith((ref) => SignedInMember()),
+            authProvider.overrideWith((ref) => _Member()),
             friendProvider.overrideWith((ref) => friends = _Friends(ref)),
             groupListProvider.overrideWith(_Groups.new),
             phoneStorageProvider.overrideWith(

@@ -269,6 +269,29 @@ void main() {
       },
     );
 
+    test('batch withdrawals preserve other rows and a pending send', () async {
+      for (final id in ['a', 'b', 'c']) {
+        await send(alice, id, 'Message $id');
+        await receive(bob, messages.last);
+      }
+      bob.loseAck = true;
+      await expectLater(send(bob, 'reply', 'Waiting'), throwsStateError);
+      final phone = device(bob);
+      Future<void> erase(String chat, Set<String> ids) =>
+          phone.forgetWithdrawn(friendship: chat, peer: 1, ids: ids);
+      await erase('f1', {});
+      await erase('another', {'msg-a'});
+      expect(await cached('msg-a'), 'Message a');
+      await erase('f1', {'msg-a', 'msg-c'});
+      expect(await cached('msg-a'), isNull);
+      expect(await cached('msg-b'), 'Message b');
+      expect(await cached('msg-c'), isNull);
+      expect(await phone.hasPending(friendship: 'f1', peer: 1), isTrue);
+      bob.loseAck = false;
+      expect(await phone.retry(friendship: 'f1', peer: 1), 'msg-reply');
+      expect(await receive(alice, messages.last), 'Waiting');
+    });
+
     test(
       'disappearing or unknown retention never adds to local history',
       () async {

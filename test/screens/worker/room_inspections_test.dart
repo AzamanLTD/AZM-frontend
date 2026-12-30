@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Hotel extends ApiClient {
+  int ahead = 0;
   final row = <String, dynamic>{
     'id': 'a',
     'businessProfileId': 'hotel',
@@ -45,7 +46,16 @@ class _Hotel extends ApiClient {
       jsonEncode({
         'success': true,
         'board': {
-          'completed': [if (requests.isEmpty || conflict) row],
+          'completed': [
+            for (var i = 0; i < ahead; i++)
+              {
+                ...row,
+                'id': 'clean-$i',
+                'roomId': 'room-$i',
+                'room': {'id': 'room-$i', 'roomNumber': '${300 + i}'},
+              },
+            if (requests.isEmpty || conflict) row,
+          ],
         },
       }),
       200,
@@ -85,11 +95,12 @@ final job = StateProvider<String>((ref) => 'hotel');
 Future<_Hotel> _open(
   WidgetTester t, {
   Set<String> rights = const {manage, inspect},
+  int ahead = 0,
 }) async {
   SharedPreferences.setMockInitialValues({});
   await t.binding.setSurfaceSize(const Size(320, 1100));
   addTearDown(() => t.binding.setSurfaceSize(null));
-  final api = _Hotel();
+  final api = _Hotel()..ahead = ahead;
   await t.pumpWidget(
     ProviderScope(
       overrides: [
@@ -116,6 +127,7 @@ Future<_Hotel> _open(
 
 Future<void> tap(WidgetTester t, String label) async {
   await t.ensureVisible(find.text(label));
+  await t.pumpAndSettle();
   await t.tap(find.text(label));
   await t.pumpAndSettle();
 }
@@ -199,6 +211,34 @@ void main() {
     await tap(t, 'Pass inspection');
     expect(api.requests, isEmpty);
     expect(find.text('Review'), findsOneWidget);
+  });
+  testWidgets('older work remains reviewable as more rooms finish', (t) async {
+    final api = await _open(t, ahead: 25);
+    expect(find.text('Room 201'), findsNothing);
+    expect(find.text('Review'), findsNWidgets(20));
+    await tap(t, 'Show more (6 left)');
+    expect(find.text('Room 201'), findsOneWidget);
+    final review = find.descendant(
+      of: find.byKey(const ValueKey('a')),
+      matching: find.text('Review'),
+    );
+    await t.ensureVisible(review);
+    await t.pumpAndSettle();
+    await t.tap(review);
+    await t.pumpAndSettle();
+    api.ahead = 45;
+    await tap(t, 'Pass inspection');
+    expect(api.requests, [
+      {'passed': true, 'expectedCompletedAt': '2026-12-28T13:00:00.000Z'},
+    ]);
+    expect(api.reads, 3);
+    expect(find.text('Inspection passed.'), findsOneWidget);
+    // The success message temporarily covers the bottom of a compact screen.
+    await t.pump(const Duration(seconds: 6));
+    await t.pumpAndSettle();
+    await tap(t, 'Show more (5 left)');
+    expect(find.text('Review'), findsNWidgets(45));
+    expect(find.text('Room 201'), findsNothing);
   });
   testWidgets('changing hotel removes the open review', (t) async {
     final api = await _open(t);

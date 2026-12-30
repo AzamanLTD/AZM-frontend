@@ -606,6 +606,12 @@ class _SentSoundCheckState extends State<_SentSoundCheck> {
   @override
   Widget build(BuildContext context) {
     final hint = switch (widget.enabled ? _result : SoundCheck.disabled) {
+      SoundCheck.silent => 'Your phone is in silent mode.',
+      SoundCheck.vibrate => 'Your phone is set to vibrate.',
+      SoundCheck.muted =>
+        'Notification volume is muted. Turn it up to hear chat sounds.',
+      SoundCheck.interruptions =>
+        'Do Not Disturb is on. It may silence chat sounds.',
       SoundCheck.disabled => 'Turn on sounds to try it.',
       SoundCheck.busy => 'Try again after a call, recording or voice note.',
       SoundCheck.unavailable => 'Could not play the sound. Tap to try again.',

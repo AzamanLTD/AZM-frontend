@@ -10,7 +10,16 @@ import 'foreground_alert.dart';
 
 enum ChatCue { sent, reaction, incoming }
 
-enum SoundCheck { requested, disabled, busy, unavailable }
+enum SoundCheck {
+  requested,
+  disabled,
+  busy,
+  unavailable,
+  silent,
+  vibrate,
+  muted,
+  interruptions,
+}
 
 /// Short feedback for confirmed actions and arrivals. The message is authoritative
 /// even when a platform, a preference or a busy microphone prevents playback.
@@ -91,7 +100,28 @@ abstract final class ChatSounds {
   static Future<SoundCheck> checkSentSound() async {
     if (!AzSensory.soundEnabled) return SoundCheck.disabled;
     if (!_audible) return SoundCheck.busy;
-    return _play(ChatCue.sent, _last[ChatCue.sent]);
+    final result = await _play(ChatCue.sent, _last[ChatCue.sent]);
+    if (result != SoundCheck.requested ||
+        kIsWeb ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return result;
+    }
+    // Never inspect the phone on a real send. The hint is for the person
+    // who tapped the settings preview, and stays on the device.
+    try {
+      final mode = await const MethodChannel('azaman/phone')
+          .invokeMethod<String>('sentSoundHint')
+          .timeout(const Duration(milliseconds: 500));
+      return switch (mode) {
+        'silent' => SoundCheck.silent,
+        'vibrate' => SoundCheck.vibrate,
+        'muted' => SoundCheck.muted,
+        'interruptions' => SoundCheck.interruptions,
+        _ => result,
+      };
+    } on Exception {
+      return result;
+    }
   }
 
   static Future<SoundCheck> _play(ChatCue cue, DateTime? marker) async {

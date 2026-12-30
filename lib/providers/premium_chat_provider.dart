@@ -330,6 +330,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   bool _privateOnly = false;
   bool _privatePending = false;
   bool _deliveringPrivate = false;
+  // Keep the submitted words only for a retry in this session. The durable
+  // outbox holds the sealed packet alone, never a draft or a guessed copy.
+  ({String localId, String text})? _privateAttempt;
+  final _withdrawnPrivate = <String>{};
   bool get privateTextPending => _privatePending;
   bool get encryptionRequired => _direct && _privateOnly;
 
@@ -348,7 +352,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _ref.read(authProvider).user?.id.toString() == _myUserId &&
       state.disappearAfterSeconds == null;
 
-  FriendDevice _privateDevice() {
+  FriendDevice _privateDevice({bool erasing = false}) {
     if (!canReviewEncryption) throw StateError('Chat unavailable');
     final generation = _changes;
     final peer = _verifiedPeer;
@@ -357,7 +361,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       isCurrent: () =>
           mounted &&
           canReviewEncryption &&
-          generation == _changes &&
+          // A second withdrawal must not cancel the first queued erasure.
+          (erasing || generation == _changes) &&
           peer == _verifiedPeer,
       transport: FriendApi(apiClient),
     );
@@ -432,6 +437,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     // The retry keeps its original envelope. This attempt key is only
     // used locally to apply the same visible-chat sound rules.
     final attempt = _uuid.v4();
+    final draft = value == null
+        ? _privateAttempt
+        : (localId: attempt, text: value);
     _deliveringPrivate = true;
     try {
       final device = _privateDevice();
@@ -447,15 +455,36 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             );
       if (!device.isCurrent()) return false;
       _privatePending = false;
+      _privateAttempt = null;
       _soundConfirmed(attempt, id);
+      // A history request started before this receipt cannot verify it.
+      // Let that page finish before fetching the matching confirmed row.
+      while (device.isCurrent() && state.isLoading) {
+        await stream.firstWhere(
+          (s) => !s.isLoading,
+          orElse: () => const PremiumChatState(),
+        );
+      }
+      if (!device.isCurrent()) return false;
       // Only server rows become messages. Never enqueue, unfurl or quote
       // plaintext via the ordinary outbox, even on a timeout.
       await _loadMessages(
-        sent: value == null ? null : (device: device, id: id, text: value),
+        sent: draft == null
+            ? null
+            : (
+                device: device,
+                id: id,
+                localId: draft.localId,
+                text: draft.text,
+              ),
       );
       return true;
     } catch (_) {
+      if (!mounted) return false;
       await _checkPending();
+      if (mounted && canReviewEncryption && _privatePending) {
+        _privateAttempt = draft;
+      }
       return false;
     } finally {
       _audibleSends.remove(attempt);
@@ -463,15 +492,47 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
   }
 
+  Future<void> _erasePrivate(Set<String> ids) async {
+    if (ids.isEmpty || !encryptionRequired || !canReviewEncryption) return;
+    _withdrawnPrivate.addAll(ids);
+    try {
+      await _privateDevice(erasing: true).forgetWithdrawn(
+        friendship: _params.contextId,
+        peer: int.parse(_verifiedPeer!),
+        ids: ids,
+      );
+    } catch (_) {
+      // The tombstone still wins. The next confirmed page retries erasure.
+    }
+  }
+
   Future<void> _openPrivateRows(
     List<ChatMessage> rows,
     Iterable<dynamic> source, {
-    ({FriendDevice device, String id, String text})? sent,
+    ({FriendDevice device, String id, String localId, String text})? sent,
   }) async {
     if (!encryptionRequired || !canReviewEncryption) return;
     final device = sent?.device ?? _privateDevice();
     final peer = int.parse(_verifiedPeer!);
     final friendship = _params.contextId;
+    // Deleted rows no longer have envelope metadata. Only an explicit,
+    // scoped deletion can erase local history, never a missing page.
+    final withdrawn = <String>{
+      for (final raw in source)
+        if (raw is Packet &&
+            raw['id'] is String &&
+            (raw['id'] as String).isNotEmpty &&
+            raw['friendshipId'] == friendship &&
+            ((raw['senderId'] == peer && raw['receiverId'] == device.account) ||
+                (raw['senderId'] == device.account &&
+                    raw['receiverId'] == peer)) &&
+            DateTime.tryParse(raw['deletedAt']?.toString() ?? '') != null)
+          raw['id'] as String,
+    };
+    if (withdrawn.isNotEmpty) {
+      await _erasePrivate(withdrawn);
+      if (!device.isCurrent()) return;
+    }
     final privateRows =
         rows
             .where(
@@ -495,6 +556,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
     for (final row in privateRows) {
       if (!device.isCurrent()) return;
+      if (_withdrawnPrivate.contains(row.id)) continue;
       final original = originals[row.id];
       if (original == null ||
           original['receiverId'] != (row.isMe ? peer : device.account) ||
@@ -516,22 +578,31 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             friendship: friendship,
             peer: peer,
             message: original,
-            confirmedText: sent?.id == row.id ? sent?.text : null,
+            // sentText also checks its live receipt against the exact
+            // envelope. A restored or unrelated retry supplies no draft.
+            confirmedText:
+                sent != null &&
+                    sent.id == row.id &&
+                    original['localId'] == sent.localId
+                ? sent.text
+                : null,
           );
         } else {
+          final cached = await device.cachedIncoming(
+            friendship: friendship,
+            peer: peer,
+            id: row.id,
+          );
+          if (_withdrawnPrivate.contains(row.id)) continue;
           clear =
-              await device.cachedIncoming(
-                friendship: friendship,
-                peer: peer,
-                id: row.id,
-              ) ??
+              cached ??
               await device.receive(
                 friendship: friendship,
                 peer: peer,
                 message: original,
               );
         }
-        if (clear == null) continue;
+        if (clear == null || _withdrawnPrivate.contains(row.id)) continue;
         if (!device.isCurrent()) return;
         _updateMessageById(
           row.id,
@@ -600,6 +671,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
     }
     _verifiedPeer = null;
+    _privateAttempt = null;
     _privatePending = false;
     if (mounted && _privateOnly) {
       state = state.copyWith(
@@ -834,6 +906,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   @override
   void dispose() {
+    _privateAttempt = null;
     _outbox.removeListener(_afterUnlock);
     _keepForNextVisit();
     for (final m in state.messages) {
@@ -876,7 +949,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   Future<void> _loadMessages({
     bool loadMore = false,
-    ({FriendDevice device, String id, String text})? sent,
+    ({FriendDevice device, String id, String localId, String text})? sent,
   }) async {
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
@@ -1197,7 +1270,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final merged = [...held];
     for (final original in rows) {
       final newer = updates[original.id];
-      final row = newer == null
+      final row = _withdrawnPrivate.contains(original.id)
+          ? original.copyWith(isDeleted: true, clearDecryptedText: true)
+          : newer == null
           ? original
           : original.copyWith(reactions: newer);
       final i = merged.indexWhere((m) => _sameMessage(m, row));
@@ -2488,6 +2563,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           initialStatus: MessageStatus.sent,
         );
         if (incoming.id.trim().isEmpty ||
+            _withdrawnPrivate.contains(incoming.id) ||
             state.messages.any((m) => m.id == incoming.id)) {
           return;
         }
@@ -2609,8 +2685,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
     // message_deleted
     _onSocket('message_deleted', (data) {
-      if (data is! Map) return;
-      if (_direct && _params.acceptsTyping(data)) {
+      if (data is! Map || (_direct && !_params.acceptsTyping(data))) return;
+      if (_direct) {
         _changes++;
         unawaited(
           _ref
@@ -2620,15 +2696,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
       final msgId = data['messageId']?.toString() ?? '';
       if (msgId.isNotEmpty && encryptionRequired && canReviewEncryption) {
-        unawaited(
-          _privateDevice()
-              .forgetIncoming(
-                friendship: _params.contextId,
-                peer: int.parse(_verifiedPeer!),
-                id: msgId,
-              )
-              .catchError((_) {}),
-        );
+        unawaited(_erasePrivate({msgId}));
       }
       _updateMessageById(msgId, (m) {
         if (m.isTransactionRecord) return m;

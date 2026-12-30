@@ -138,7 +138,6 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   final _routeToken = Object();
   List<_Message>? _history;
   StreamSubscription<void>? _updates;
-  bool _pendingRefresh = false;
   bool _busy = false;
   bool _check = false;
   String? _error;
@@ -330,7 +329,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       _updates = ref.read(shopReplyEventsProvider).listen((_) {
         if (!_active || _check) return;
         if (_busy) {
-          _pendingRefresh = true;
+          queueCueRefresh(live: _owner == _routeToken);
         } else {
           _request(live: true);
         }
@@ -442,7 +441,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
             confirmed &&
             draft != _uncertainDraft &&
             _owner == _routeToken) {
-          cueConfirmed(window, message.id, message.at);
+          cueConfirmed(window, message.id);
         }
         _uncertainDraft = null;
         _tripNamed = true;
@@ -495,10 +494,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         setState(() {
           _busy = false;
         });
-        if (_pendingRefresh) {
-          _pendingRefresh = false;
-          if (!_check) unawaited(_request());
-        }
+        final queued = takeCueRefresh();
+        if (queued != null && !_check) unawaited(_request(live: queued));
       }
     }
   }

@@ -129,12 +129,30 @@ Future<PhoneStorage> measurePhoneStorage({
   );
 }
 
-final phoneStorageProvider = FutureProvider.autoDispose<PhoneStorage>(
-  (ref) => measurePhoneStorage(
-    owner: ref.watch(authProvider.select((a) => a.user?.id)) ?? '',
-    downloads: ref.watch(chatDocumentDownloadsProvider),
-  ),
-);
+/// Device-wide totals can be measured without an account. Personal references
+/// and the session's document folder require a confirmed account.
+final phoneStorageOwnerProvider = Provider<String?>((ref) {
+  return ref.watch(
+    authProvider.select((auth) {
+      final id = auth.user?.id;
+      if (!auth.isAuthenticated ||
+          auth.sessionUnconfirmed ||
+          id == null ||
+          id.trim().isEmpty) {
+        return null;
+      }
+      return id;
+    }),
+  );
+});
+
+final phoneStorageProvider = FutureProvider.autoDispose<PhoneStorage>((ref) {
+  final owner = ref.watch(phoneStorageOwnerProvider);
+  return measurePhoneStorage(
+    owner: owner ?? '',
+    downloads: owner == null ? null : ref.watch(chatDocumentDownloadsProvider),
+  );
+});
 
 /// "312 MB", "640 KB", "0 KB".
 String sizeWords(int bytes) {

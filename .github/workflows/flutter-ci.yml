@@ -60,6 +60,10 @@ jobs:
         if: matrix.shard == 0
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
+      - name: Check the private text round trip with a test-only flag
+        if: matrix.shard == 1
+        run: flutter test --no-pub --concurrency=1 --dart-define=AZAMAN_FRIEND_TEXT_PILOT=true test/providers/friend_pilot_round_trip_test.dart
+
       - name: Test with coverage
         # Whole files each: --total-shards splits inside every file, so each
         # machine would still compile all of them.

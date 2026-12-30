@@ -199,7 +199,7 @@ class _NextShiftCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final timeStr = '${_fmtTime(shift.startTime)} - ${_fmtTime(shift.endTime)}';
-    final dateStr = _fmtDate(shift.shiftDate);
+    final dateStr = _fmtDate(shift.startTime);
 
     return Container(
       padding: const EdgeInsets.all(16),

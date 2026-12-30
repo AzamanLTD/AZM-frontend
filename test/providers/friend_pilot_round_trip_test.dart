@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
@@ -129,6 +130,10 @@ void main() {
       useSecureStorage(stored);
       final peer = _Peer();
       final requests = <String>[];
+      var loseReceipt = false;
+      var historyStarted = Completer<void>();
+      var releaseHistory = Completer<void>();
+      var holdHistory = false;
       http.runWithClient(
         () => apiClient,
         () => MockClient((request) async {
@@ -160,15 +165,29 @@ void main() {
           } else if (path.endsWith('/f1/messages')) {
             if (request.method == 'GET') {
               response.addAll({
-                'messages': peer.messages,
+                'messages': [...peer.messages],
                 'friend': {'id': friend},
                 'hasMore': false,
                 'encryptionRequired': peer.approvals.length == 2,
                 'disappearAfterSeconds': null,
               });
+              if (holdHistory) {
+                holdHistory = false;
+                historyStarted.complete();
+                await releaseHistory.future;
+              }
             } else {
               expect(body.keys, unorderedEquals(['localId', 'e2ee']));
-              final id = peer.save(me, body['localId'], body['e2ee']);
+              final prior = peer.messages.where(
+                (m) => m['senderId'] == me && m['localId'] == body['localId'],
+              );
+              if (prior.isNotEmpty) {
+                expect(prior.single['metadata']['e2ee'], body['e2ee']);
+              }
+              final id = prior.isEmpty
+                  ? peer.save(me, body['localId'], body['e2ee'])
+                  : prior.single['id'];
+              if (loseReceipt) response['success'] = false;
               response.addAll({
                 'encrypted': true,
                 'friendshipId': 'f1',
@@ -345,6 +364,10 @@ void main() {
       }, null);
       await reopen(original, 'first private text');
 
+      // An older history page lands after a live withdrawal.
+      holdHistory = true;
+      final delayed = container.read(provider.notifier).loadMessages();
+      await historyStarted.future;
       socket.receive('message_deleted', {
         'context': 'friend',
         'contextId': 'f1',
@@ -357,6 +380,16 @@ void main() {
           .singleWhere((m) => m.id == original['id']);
       expect(deleted.isDeleted, isTrue);
       expect(deleted.decryptedText, isNull);
+      releaseHistory.complete();
+      await delayed;
+      expect(
+        container
+            .read(provider)
+            .messages
+            .singleWhere((m) => m.id == original['id'])
+            .isDeleted,
+        isTrue,
+      );
       // Join the device's serialized write queue before disposing the
       // provider. Replaying the original row must not restore erased text.
       final local = FriendDevice(
@@ -367,6 +400,59 @@ void main() {
       expect(await local.hasPending(friendship: 'f1', peer: friend), isFalse);
       await reopen(original, null);
       expect(peer.messages, hasLength(2));
+
+      final active = container.read(provider.notifier);
+      loseReceipt = true;
+      expect(await active.sendPrivateText('retry private text'), isFalse);
+      expect(active.privateTextPending, isTrue);
+      expect(peer.messages, hasLength(3));
+      final retried = peer.messages.last;
+      loseReceipt = false;
+      // An earlier history refresh must not swallow the receipt-bound read.
+      historyStarted = Completer<void>();
+      releaseHistory = Completer<void>();
+      holdHistory = true;
+      final earlier = active.loadMessages();
+      await historyStarted.future;
+      final retry = active.retryPrivateText();
+      await until(() => !active.privateTextPending);
+      releaseHistory.complete();
+      await earlier;
+      expect(await retry, isTrue);
+      expect(active.privateTextPending, isFalse);
+      expect(peer.messages, hasLength(3));
+      expect(
+        container
+            .read(provider)
+            .messages
+            .singleWhere((m) => m.id == retried['id'])
+            .decryptedText,
+        'retry private text',
+      );
+
+      // The server returns only tombstones for withdrawals missed offline.
+      // The other participant and this sender both lose their cached copies.
+      Packet deletedRow(Packet message) =>
+          {...message, 'deletedAt': '2026-12-29T00:00:00Z'}..remove('metadata');
+      peer.messages[1] = deletedRow(received);
+      peer.messages[2] = deletedRow(retried);
+      await active.catchUp();
+      expect(
+        await local.cachedIncoming(
+          friendship: 'f1',
+          peer: friend,
+          id: received['id'],
+        ),
+        isNull,
+      );
+      expect(
+        await local.sentText(friendship: 'f1', peer: friend, message: retried),
+        isNull,
+      );
+      expect(
+        container.read(provider).messages.where((m) => m.isDeleted),
+        hasLength(2),
+      );
       expect(stored.leaked, isFalse);
       final preferences = await SharedPreferences.getInstance();
       for (final visible in [

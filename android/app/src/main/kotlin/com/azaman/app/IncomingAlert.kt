@@ -19,6 +19,30 @@ internal class IncomingAlert(private val activity: Activity) {
         false
     }
 
+    // Only requested by the settings preview. Report the notification stream
+    // used by sent cues without changing volume or any interruption policy.
+    fun sentSoundHint(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
+        return try {
+            val audio = activity.getSystemService(AudioManager::class.java) ?: return null
+            val manager = activity.getSystemService(NotificationManager::class.java)
+            when {
+                audio.ringerMode == AudioManager.RINGER_MODE_SILENT -> "silent"
+                audio.ringerMode == AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                audio.getStreamVolume(AudioManager.STREAM_NOTIFICATION) == 0 ||
+                    audio.isStreamMute(AudioManager.STREAM_NOTIFICATION) -> "muted"
+                manager != null && manager.currentInterruptionFilter in setOf(
+                    NotificationManager.INTERRUPTION_FILTER_NONE,
+                    NotificationManager.INTERRUPTION_FILTER_ALARMS,
+                    NotificationManager.INTERRUPTION_FILTER_PRIORITY
+                ) -> "interruptions"
+                else -> null
+            }
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
     private fun chooseChannel(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val manager = activity.getSystemService(NotificationManager::class.java) ?: return false
