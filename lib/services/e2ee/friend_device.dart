@@ -4,8 +4,11 @@ import 'package:azaman/services/chat_device_storage.dart';
 import 'package:azaman/services/e2ee/e2ee_service.dart';
 import 'package:azaman/services/e2ee/friend_consent.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
+import 'package:crypto/crypto.dart' show sha256;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
+
+part 'friend_history.dart';
 
 abstract interface class DeviceVault {
   Future<String?> read(String key);
@@ -417,6 +420,14 @@ class FriendDevice {
   // A relay acknowledgment alone does not prove retention is permitted.
   ({String id, String scope})? _sentProof;
 
+  // Database JSON can return object members in a different order.
+  Object? _ordered(Object? value) {
+    if (value is! Packet) return value;
+    return {
+      for (final key in value.keys.toList()..sort()) key: _ordered(value[key]),
+    };
+  }
+
   String _sentScope(
     String friendship,
     int peer,
@@ -424,14 +435,6 @@ class FriendDevice {
     String localId,
     Packet envelope,
   ) {
-    // jsonb need not preserve object key order.
-    Object? ordered(Object? value) {
-      if (value is! Packet) return value;
-      return {
-        for (final key in value.keys.toList()..sort()) key: ordered(value[key]),
-      };
-    }
-
     return jsonEncode([
       'sent-v1',
       account,
@@ -439,7 +442,7 @@ class FriendDevice {
       peer,
       id,
       localId,
-      ordered(envelope),
+      _ordered(envelope),
     ]);
   }
 
@@ -460,8 +463,26 @@ class FriendDevice {
     return key;
   }
 
-  List<int> _scope(String friendship, int peer, String id) =>
-      utf8.encode(jsonEncode(['received-v1', account, friendship, peer, id]));
+  List<int> _scope(
+    String friendship,
+    int peer,
+    String id,
+    String? fingerprint,
+  ) => utf8.encode(
+    jsonEncode([
+      fingerprint == null ? 'received-v1' : 'received-v2',
+      account,
+      friendship,
+      peer,
+      id,
+      if (fingerprint != null) fingerprint,
+    ]),
+  );
+
+  // Bind new local copies to the exact envelope, including its recipient.
+  // Older phone-only entries remain readable but are ineligible for transfer.
+  String _fingerprint(Packet envelope) =>
+      sha256.convert(utf8.encode(jsonEncode(_ordered(envelope)))).toString();
 
   Future<void> _remember(
     Packet state,
@@ -470,6 +491,8 @@ class FriendDevice {
     String id,
     String text, {
     String? sentScope,
+    String? receivedFingerprint,
+    bool importing = false,
   }) async {
     final entries = (state['inbox'] ??= <dynamic>[]) as List;
     final key = await _historyKey(create: entries.isEmpty);
@@ -477,7 +500,7 @@ class FriendDevice {
       utf8.encode(text),
       secretKey: key,
       aad: sentScope == null
-          ? _scope(friendship, peer, id)
+          ? _scope(friendship, peer, id, receivedFingerprint)
           : utf8.encode(sentScope),
     );
     entries.removeWhere((e) => e['id'] == id);
@@ -486,9 +509,11 @@ class FriendDevice {
       'friendship': friendship,
       'peer': peer,
       if (sentScope != null) 'sent': true,
+      if (receivedFingerprint != null) 'fingerprint': receivedFingerprint,
       'box': b64(box.concatenation()),
     });
     while (entries.length > 48 || jsonEncode(entries).length > 128 * 1024) {
+      if (importing) throw E2eeException('DEVICE_STORE_FULL');
       entries.removeAt(0);
     }
   }
@@ -499,10 +524,11 @@ class FriendDevice {
     required String friendship,
     required int peer,
     required String id,
+    Packet? envelope,
   }) => _run(() async {
     _validate(friendship, peer);
     final state = await _read();
-    return _cached(state, friendship, peer, id);
+    return _cached(state, friendship, peer, id, envelope: envelope);
   });
 
   // As for received text, the caller verifies current access once per page.
@@ -559,6 +585,7 @@ class FriendDevice {
     int peer,
     String id, {
     String? sentScope,
+    Packet? envelope,
   }) async {
     final entries = state['inbox'] as List? ?? const [];
     for (final entry in entries) {
@@ -567,6 +594,12 @@ class FriendDevice {
           entry['peer'] != peer ||
           entry['friendship'] != friendship) {
         continue;
+      }
+      final fingerprint = entry['fingerprint'] as String?;
+      if (envelope != null &&
+          fingerprint != null &&
+          fingerprint != _fingerprint(envelope)) {
+        throw E2eeException('HISTORY_CHANGED');
       }
       final key = await _historyKey(create: false);
       final bytes = await AesGcm.with256bits().decrypt(
@@ -577,7 +610,7 @@ class FriendDevice {
         ),
         secretKey: key,
         aad: sentScope == null
-            ? _scope(friendship, peer, id)
+            ? _scope(friendship, peer, id, fingerprint)
             : utf8.encode(sentScope),
       );
       _guard();
@@ -716,7 +749,14 @@ class FriendDevice {
         id is String &&
         id.isNotEmpty &&
         id.length <= 128) {
-      await _remember(state, friendship, peer, id, text);
+      await _remember(
+        state,
+        friendship,
+        peer,
+        id,
+        text,
+        receivedFingerprint: _fingerprint(envelope),
+      );
     }
     await _save(state);
     return text;

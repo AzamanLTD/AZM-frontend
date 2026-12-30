@@ -15,7 +15,13 @@ abstract interface class FriendTransport {
   Future<String> relay(String friendship, String localId, Packet envelope);
 }
 
-class FriendApi implements FriendTransport {
+/// A direct, current server read. Kept separate so an offline relay cannot
+/// supply stale cache entries in place of the member's visible history.
+abstract interface class FriendHistorySource {
+  Future<List<Packet>> recentPrivateRows(String friendship, int peer);
+}
+
+class FriendApi implements FriendTransport, FriendHistorySource {
   FriendApi(this.client);
   final ApiClient client;
 
@@ -26,6 +32,28 @@ class FriendApi implements FriendTransport {
       throw E2eeException('CHAT_UNAVAILABLE');
     }
     return response;
+  }
+
+  @override
+  Future<List<Packet>> recentPrivateRows(String friendship, int peer) async {
+    final r = await client.get(
+      '/friends/chat/${Uri.encodeComponent(friendship)}/messages?limit=50',
+    );
+    final page = _body(r.statusCode, r.body);
+    final rows = page['messages'];
+    if (r.statusCode != 200 ||
+        page['friend'] is! Packet ||
+        page['friend']['id'] != peer ||
+        page['encryptionRequired'] != true ||
+        page['encryptionPending'] != false ||
+        !page.containsKey('disappearAfterSeconds') ||
+        page['disappearAfterSeconds'] != null ||
+        rows is! List ||
+        rows.length > 50 ||
+        rows.any((row) => row is! Packet)) {
+      throw E2eeException('HISTORY_UNAVAILABLE');
+    }
+    return rows.cast<Packet>();
   }
 
   @override

@@ -341,6 +341,23 @@ void main() {
             .any((m) => m.decryptedText == 'second private text'),
       );
       expect(heard.where((cue) => cue == ChatCue.sent), hasLength(1));
+      final recovery = await RecentFriendHistory.newRecoveryKey();
+      final archive = await chat.backupRecentPrivateText(recovery);
+      expect(
+        utf8.decode(archive, allowMalformed: true),
+        isNot(contains('private text')),
+      );
+      expect(await chat.restoreRecentPrivateText(recovery, archive), (
+        restored: 0,
+        present: 2,
+        unavailable: 0,
+      ));
+      await until(
+        () => container
+            .read(provider)
+            .messages
+            .every((m) => m.decryptedText != null),
+      );
       final original = peer.messages.first;
       final received = peer.messages.last;
       // The real rows were opened by this conversation. Search only returns
