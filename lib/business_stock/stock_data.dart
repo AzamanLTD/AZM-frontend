@@ -848,11 +848,20 @@ class StockApi extends BusinessApi {
           );
     }
     if (expected is List) {
-      return saved is List &&
-          expected.length == saved.length &&
-          expected.asMap().entries.every(
-            (e) => _confirmedTrace(e.value, saved[e.key]),
-          );
+      if (saved is! List ||
+          saved.length != expected.length ||
+          saved.length > 100) {
+        return false;
+      }
+      // The server can return batch rows in a different order. Consume each
+      // match once, so a repeated size cannot stand in for a missing size.
+      final remaining = List<Object?>.of(saved);
+      for (final row in expected) {
+        final i = remaining.indexWhere((other) => _confirmedTrace(row, other));
+        if (i < 0) return false;
+        remaining.removeAt(i);
+      }
+      return true;
     }
     return expected is int
         ? saved is int && expected == saved
