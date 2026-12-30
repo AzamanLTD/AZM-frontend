@@ -406,6 +406,59 @@ void main() {
     expect(server.said, isEmpty);
   });
 
+  testWidgets('a fresh report cannot be withdrawn with an old button', (
+    tester,
+  ) async {
+    final server = await _show(
+      tester,
+      _mine({
+        ..._done,
+        'problems': [problemJson('p1')],
+      }),
+    );
+    server.orders[0] = _mine({
+      ..._done,
+      'problems': [problemJson('replacement')],
+    });
+    await tapKey(tester, 'my-problem-take-back');
+    expect(server.said, isEmpty);
+    expect(find.text('Taken back.'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('my-problem-replacement')),
+      findsOneWidget,
+    );
+  });
+
+  for (final status in ['OPEN', 'REFUSED', 'wrong-id']) {
+    testWidgets(
+      'withdrawal requires its own receipt with status WITHDRAWN ($status)',
+      (tester) async {
+        final server = await _show(
+          tester,
+          _mine({
+            ..._done,
+            'problems': [problemJson('p1')],
+          }),
+        );
+        server.answer = {
+          'already': true,
+          'order': _mine({
+            ..._done,
+            'problems': [
+              if (status == 'wrong-id')
+                problemJson('other', {'status': 'WITHDRAWN'})
+              else
+                problemJson('p1', {'status': status}),
+            ],
+          }),
+        };
+        await tapKey(tester, 'my-problem-take-back');
+        expect(server.lastWriteQuery, {'problemId': 'p1'});
+        expect(find.text('Taken back.'), findsNothing);
+      },
+    );
+  }
+
   testWidgets('an open request can be taken back', (tester) async {
     final server = await _show(
       tester,
@@ -416,7 +469,18 @@ void main() {
     );
     expect(find.text('The shop has to answer'), findsOneWidget);
     expect(byKey('my-order-problem'), findsNothing);
+    server.answer = {
+      'already': false,
+      'order': _mine({
+        ..._done,
+        'problems': [
+          problemJson('p1', {'status': 'WITHDRAWN'}),
+        ],
+      }),
+    };
     await tapKey(tester, 'my-problem-take-back');
+    expect(server.lastWriteQuery, {'problemId': 'p1'});
+    expect(find.text('Taken back.'), findsOneWidget);
     expect(server.last.method, 'DELETE');
     expect(server.last.path, '/me/shop-orders/a/problem');
   });

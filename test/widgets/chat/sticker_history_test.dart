@@ -9,6 +9,30 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class _Downloads extends StickerDownloads {
+  _Downloads() : super(() {});
+  final choices = <String, StickerStorageInfo>{
+    'boys-club': (enabled: true, bytes: 1025),
+    'resistance-dog': (enabled: true, bytes: 4096),
+  };
+  int checks = 0;
+
+  @override
+  Future<StickerPackStorage> inspectPacks() async => {...choices};
+
+  @override
+  void checkForUpdates() => checks++;
+
+  @override
+  Future<bool> configure(bool allow, {String? packId}) async {
+    for (final id in choices.keys.toList()) {
+      if (packId != null && packId != id) continue;
+      choices[id] = (enabled: allow, bytes: 0);
+    }
+    return true;
+  }
+}
+
 class _Session extends AuthProvider {
   String member = 'one';
 
@@ -170,6 +194,51 @@ void main() {
   });
 
   testWidgets(
+    'manage one download, check for updates and resume independently',
+    (tester) async {
+      final downloads = _Downloads();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            stickerDownloadsProvider.overrideWithValue(downloads),
+            installChatStickersProvider.overrideWith((_) async => true),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(body: SizedBox(width: 320, child: StickerStorage())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sticker downloads · 6 KB'), findsOneWidget);
+      expect(find.text('Boys Club · 2 KB'), findsOneWidget);
+      expect(find.text('Resistance Dog · 4 KB'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sticker-remove-boys-club')));
+      await tester.pumpAndSettle();
+      expect(find.text('Sticker downloads · 4 KB'), findsOneWidget);
+      expect(find.text('Boys Club · 0 KB'), findsOneWidget);
+      expect(find.text('Resistance Dog · 4 KB'), findsOneWidget);
+      await tester.tap(find.text('Check for updates'));
+      await tester.pumpAndSettle();
+      expect(downloads.checks, 1);
+      expect(downloads.choices['boys-club']?.enabled, isFalse);
+      await tester.tap(find.byKey(const ValueKey('sticker-resume-boys-club')));
+      await tester.pumpAndSettle();
+      expect(downloads.choices['boys-club']?.enabled, isTrue);
+      expect(downloads.choices['resistance-dog'], (enabled: true, bytes: 4096));
+      await tester.tap(find.text('Remove downloads'));
+      await tester.pumpAndSettle();
+      expect(find.text('Downloads paused.'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('sticker-resume-resistance-dog')),
+      );
+      await tester.pumpAndSettle();
+      expect(downloads.choices['boys-club']?.enabled, isFalse);
+      expect(downloads.choices['resistance-dog']?.enabled, isTrue);
+      expect(find.text('Check for updates'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
     'storage control keeps the imported packs available without sending',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
@@ -179,6 +248,12 @@ void main() {
           overrides: [
             authProvider.overrideWith((_) => _Session()),
             installChatStickersProvider.overrideWith((_) async => false),
+            stickerPackStorageProvider.overrideWith(
+              (_) async => {
+                'boys-club': (enabled: false, bytes: 0),
+                'resistance-dog': (enabled: false, bytes: 0),
+              },
+            ),
             stickerStorageInfoProvider.overrideWith(
               (_) async => (enabled: false, bytes: 0),
             ),

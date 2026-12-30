@@ -18,6 +18,8 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/services/phone_storage.dart';
+import 'package:azaman/services/sticker_delivery.dart';
+import 'package:azaman/widgets/sticker_sheet.dart' show StickerStorage;
 import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -52,6 +54,52 @@ void main() {
   }
 
   group('the page', () {
+    testWidgets('sticker controls open on demand and close on account change', (
+      tester,
+    ) async {
+      final owner = ValueNotifier<String?>('member-one');
+      addTearDown(owner.dispose);
+      var reads = 0;
+      await pump(tester, const StorageScreen(), [
+        phoneStorageOwnerProvider.overrideWith((ref) {
+          owner.addListener(ref.invalidateSelf);
+          ref.onDispose(() => owner.removeListener(ref.invalidateSelf));
+          return owner.value;
+        }),
+        phoneStorageProvider.overrideWith(
+          (ref) async =>
+              const PhoneStorage(chat: 0, stories: 0, pictures: 0, total: 0),
+        ),
+        installChatStickersProvider.overrideWith((_) async => false),
+        stickerPackStorageProvider.overrideWith(
+          (_) async => {
+            'boys-club': (enabled: false, bytes: 0),
+            'resistance-dog': (enabled: false, bytes: 0),
+          },
+        ),
+        stickerStorageInfoProvider.overrideWith((_) async {
+          reads++;
+          return (enabled: false, bytes: 0);
+        }),
+      ]);
+      final action = find.text('Manage sticker packs');
+      await tester.ensureVisible(action);
+      await tester.pumpAndSettle();
+      expect(reads, 0);
+      await tester.tap(action);
+      await tester.pumpAndSettle();
+      expect(find.byType(StickerStorage), findsOneWidget);
+      expect(find.text('Resume downloads'), findsOneWidget);
+      expect(reads, 1);
+      owner.value = 'member-two';
+      await tester.pumpAndSettle();
+      expect(find.byType(StickerStorage), findsNothing);
+      expect(action, findsOneWidget);
+      owner.value = null;
+      await tester.pumpAndSettle();
+      expect(action, findsNothing);
+    });
+
     testWidgets('shows what was measured and measures again after a clear', (
       tester,
     ) async {

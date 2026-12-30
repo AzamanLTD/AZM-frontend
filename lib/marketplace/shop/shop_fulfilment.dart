@@ -830,25 +830,102 @@ class ShopFulfilmentApi {
   );
 
   Future<void> sayProblem(
-    String orderId, {
+    ShopOrderView order, {
     required ProblemWhat what,
     required bool wantsMoney,
     String? note,
     Map<String, int> lines = const {},
-  }) async => _body(
-    await _client.post('$_mine/${_in(orderId)}/problem', {
+  }) async {
+    final wants = wantsMoney ? 'MONEY_BACK' : 'EXCHANGE';
+    final response = await _client.post('$_mine/${_in(order.id)}/problem', {
       'what': what.wire,
-      'wants': wantsMoney ? 'MONEY_BACK' : 'EXCHANGE',
+      'wants': wants,
       'note': ?note,
       if (lines.isNotEmpty)
         'lines': [
           for (final e in lines.entries) {'itemId': e.key, 'quantity': e.value},
         ],
-    }),
-  );
+    });
+    const unconfirmed = FormatException('The shop request was not confirmed.');
+    final data = _body(response);
+    final saved = data['order'];
+    // An existing request can belong to a different set of items or wish.
+    if (response.statusCode != 200 ||
+        data['success'] != true ||
+        data['already'] != false ||
+        saved is! Map ||
+        saved['id'] != order.id ||
+        (order.supportReference != null &&
+            saved['orderRef'] != order.orderRef) ||
+        saved['store'] is! Map ||
+        saved['store']['id'] != order.storeId ||
+        saved['problems'] is! List) {
+      throw unconfirmed;
+    }
+    final before = order.problems.map((p) => p.id).toSet();
+    final added = (saved['problems'] as List)
+        .whereType<Map>()
+        .where((p) => !before.contains(p['id']))
+        .toList();
+    if (added.length != 1) throw unconfirmed;
+    final request = added.single;
+    if (request['id'] is! String ||
+        _text(request['id']) == null ||
+        request['status'] != 'OPEN' ||
+        request['what'] != what.wire ||
+        request['wants'] != wants ||
+        request['note'] != note ||
+        request['lines'] is! List) {
+      throw unconfirmed;
+    }
+    // An omitted selection means every purchased unit on the server.
+    final pending = lines.isEmpty
+        ? {for (final item in order.lines) item.id: item.quantity}
+        : Map<String, int>.of(lines);
+    for (final line in request['lines'] as List) {
+      if (line is! Map ||
+          line['quantity'] is! int ||
+          pending.remove(line['itemId']) != line['quantity']) {
+        throw unconfirmed;
+      }
+    }
+    if (pending.isNotEmpty) throw unconfirmed;
+  }
 
-  Future<void> takeBackProblem(String orderId) =>
-      _client.delete('$_mine/${_in(orderId)}/problem');
+  Future<void> takeBackProblem(ShopOrderView order, String problemId) async {
+    const unconfirmed = FormatException(
+      'Could not confirm the withdrawal. Check the latest order.',
+    );
+    if (problemId.trim().isEmpty ||
+        order.openProblem?.id != problemId ||
+        order.storeId?.isNotEmpty != true ||
+        order.id.isEmpty) {
+      throw unconfirmed;
+    }
+    final response = await _client.delete(
+      '$_mine/${_in(order.id)}/problem?problemId=${_in(problemId)}',
+    );
+    final data = _body(response);
+    final saved = data['order'];
+    if (response.statusCode != 200 ||
+        data['success'] != true ||
+        data['already'] is! bool ||
+        saved is! Map ||
+        saved['id'] != order.id ||
+        (order.supportReference != null &&
+            saved['orderRef'] != order.orderRef) ||
+        saved['store'] is! Map ||
+        saved['store']['id'] != order.storeId ||
+        saved['problems'] is! List) {
+      throw unconfirmed;
+    }
+    final matching = (saved['problems'] as List).whereType<Map>().where(
+      (p) => p['id'] == problemId,
+    );
+    if (matching.length != 1 || matching.single['status'] != 'WITHDRAWN') {
+      throw unconfirmed;
+    }
+  }
 
   static Map<String, dynamic> _body(dynamic response) {
     final decoded = jsonDecode(response.body as String);

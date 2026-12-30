@@ -68,6 +68,34 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
     setState(() => _busy = false);
   }
 
+  Future<void> _withdraw(ShopOrderView order, ShopProblem problem) async {
+    final member = ref.read(authProvider).user?.id;
+    bool current() =>
+        mounted &&
+        ref.read(authProvider).user?.id == member &&
+        !ref.read(authProvider).sessionUnconfirmed &&
+        _o.id == order.id &&
+        _o.storeId == order.storeId &&
+        _o.openProblem?.id == problem.id;
+    await _do(() async {
+      const changed = FormatException(
+        'Open the order to check its latest request.',
+      );
+      if (!current()) throw changed;
+      final api = ref.read(shopFulfilmentApiProvider);
+      final latest = await api.myOrder(order.id);
+      if (!current() ||
+          latest.id != order.id ||
+          latest.storeId != order.storeId ||
+          latest.orderRef != order.orderRef ||
+          latest.openProblem?.id != problem.id) {
+        throw changed;
+      }
+      await api.takeBackProblem(latest, problem.id);
+      if (!current()) throw changed;
+    }, 'Taken back.');
+  }
+
   Future<void> _answerFee(DeliveryFee fee, bool accept) async {
     final original = _o;
     final userId = ref.read(authProvider).user?.id;
@@ -203,14 +231,7 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
               problem: p,
               tone: tone,
               look: look,
-              onTakeBack: !p.open || _busy
-                  ? null
-                  : () => _do(
-                      () => ref
-                          .read(shopFulfilmentApiProvider)
-                          .takeBackProblem(o.id),
-                      'Taken back.',
-                    ),
+              onTakeBack: !p.open || _busy ? null : () => _withdraw(o, p),
             ),
             const SizedBox(height: 12),
           ],

@@ -20,6 +20,19 @@ const _objects = {
 };
 
 typedef StickerStorageInfo = ({bool? enabled, int? bytes});
+typedef StickerPackStorage = Map<String, StickerStorageInfo>;
+
+StickerStorageInfo _total(StickerPackStorage packs) {
+  final rows = packs.values;
+  return (
+    enabled: rows.any((row) => row.enabled == null)
+        ? null
+        : rows.any((row) => row.enabled == true),
+    bytes: rows.any((row) => row.bytes == null)
+        ? null
+        : rows.fold<int>(0, (sum, row) => sum + row.bytes!),
+  );
+}
 
 final stickerDownloadsProvider = Provider((ref) {
   var disposed = false;
@@ -36,9 +49,13 @@ final stickerDownloadsProvider = Provider((ref) {
 class StickerDownloads {
   StickerDownloads(this._reset);
 
-  static const _preference = 'chat.stickers.downloads.enabled';
+  static const _legacyPreference = 'chat.stickers.downloads.enabled';
+  static const _preference = 'chat.stickers.downloads.packs';
+  static final _ids = _objects.keys.map((key) => key.$1).toSet();
   final void Function() _reset;
-  final _keys = _objects.values.map((path) => path.split('/').last).toSet();
+  Iterable<String> _keys(String? id) => _objects.entries
+      .where((entry) => id == null || entry.key.$1 == id)
+      .map((entry) => entry.value.split('/').last);
   int _version = 0;
   Future<void> _tail = Future.value();
 
@@ -48,29 +65,64 @@ class StickerDownloads {
     return next;
   }
 
-  Future<bool?> enabled() async {
+  // A single persisted choice keeps "remove all" atomic and honours devices
+  // that paused downloads before individual pack controls were introduced.
+  Set<String>? _selected(SharedPreferences prefs) {
+    final saved = prefs.get(_preference);
+    if (saved == null) {
+      final legacy = prefs.get(_legacyPreference);
+      if (legacy != null && legacy is! bool) return null;
+      return legacy == false ? <String>{} : {..._ids};
+    }
+    if (saved is! List || saved.any((item) => item is! String)) return null;
+    return _ids.where(saved.contains).toSet();
+  }
+
+  Future<Set<String>?> _selection() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool(_preference) ?? true;
+      return _selected(await SharedPreferences.getInstance());
     } on Exception {
       return null;
     }
   }
 
-  Future<StickerStorageInfo> inspect() => _serial(() async {
-    return (enabled: await enabled(), bytes: await disk.storedBytes(_keys));
+  Future<bool?> enabled() async => (await _selection())?.isNotEmpty;
+
+  Future<StickerPackStorage> inspectPacks() => _serial(() async {
+    final selected = await _selection();
+    return {
+      for (final id in _ids)
+        id: (
+          enabled: selected?.contains(id),
+          bytes: await disk.storedBytes(_keys(id)),
+        ),
+    };
   });
 
-  Future<bool> configure(bool allow) => _serial(() async {
+  Future<StickerStorageInfo> inspect() async => _total(await inspectPacks());
+
+  void checkForUpdates() {
+    _version++;
+    _reset();
+  }
+
+  Future<bool> configure(bool allow, {String? packId}) => _serial(() async {
+    if (packId != null && !_ids.contains(packId)) return false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!await prefs.setBool(_preference, allow)) {
+      final selected = packId == null ? <String>{} : _selected(prefs);
+      if (selected == null) return false;
+      if (allow) {
+        selected.addAll(packId == null ? _ids : [packId]);
+      } else if (packId != null) {
+        selected.remove(packId);
+      }
+      if (!await prefs.setStringList(_preference, selected.toList())) {
         await prefs.reload();
         return false;
       }
-      _version++;
-      _reset();
-      return allow || await disk.remove(_keys);
+      checkForUpdates();
+      return allow || await disk.remove(_keys(packId));
     } on Exception {
       return false;
     }
@@ -82,7 +134,10 @@ class StickerDownloads {
     http.Client client,
   ) async {
     final version = _version;
-    if (await enabled() != true || version != _version) return false;
+    final selected = await _selection();
+    if (selected?.contains(pack.id) != true || version != _version) {
+      return false;
+    }
     return installStickerObject(
       session,
       pack,
@@ -127,21 +182,28 @@ final installChatStickersProvider = FutureProvider<bool>((ref) async {
     client.close();
     if (identical(files.session, session)) files.session = null;
   });
-  if (await downloads.enabled() != true || stopped) return false;
+  final selected = await downloads._selection();
+  if (selected == null || selected.isEmpty || stopped) return false;
   if (!await session.refresh() || stopped) return false;
   var complete = true;
   files.session = session;
   for (final pack in session.packs) {
     if (stopped) return false;
+    if (!selected.contains(pack.id)) continue;
     if (!await downloads.install(session, pack, client)) complete = false;
   }
   return complete && !stopped;
 });
 
-final stickerStorageInfoProvider =
-    FutureProvider.autoDispose<StickerStorageInfo>((ref) {
+final stickerPackStorageProvider =
+    FutureProvider.autoDispose<StickerPackStorage>((ref) {
       ref.watch(installChatStickersProvider);
-      return ref.watch(stickerDownloadsProvider).inspect();
+      return ref.watch(stickerDownloadsProvider).inspectPacks();
+    });
+
+final stickerStorageInfoProvider =
+    FutureProvider.autoDispose<StickerStorageInfo>((ref) async {
+      return _total(await ref.watch(stickerPackStorageProvider.future));
     });
 
 Future<bool> installStickerObject(

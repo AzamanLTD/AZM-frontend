@@ -482,7 +482,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                                     ),
                                 ],
                               ),
-                          if (storage) const _StickerStorage(),
+                          if (storage) const StickerStorage(),
                         ],
                       ),
                     ),
@@ -497,40 +497,47 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
   }
 }
 
-class _StickerStorage extends ConsumerStatefulWidget {
-  const _StickerStorage();
+class StickerStorage extends ConsumerStatefulWidget {
+  const StickerStorage({super.key, this.inline = false});
+
+  final bool inline;
 
   @override
-  ConsumerState<_StickerStorage> createState() => _StickerStorageState();
+  ConsumerState<StickerStorage> createState() => _StickerStorageState();
 }
 
-class _StickerStorageState extends ConsumerState<_StickerStorage> {
+class _StickerStorageState extends ConsumerState<StickerStorage> {
   bool saving = false;
   bool failed = false;
 
-  Future<void> change(bool allow) async {
+  Future<void> change(bool allow, {String? packId}) async {
     if (saving) return;
     setState(() {
       saving = true;
       failed = false;
     });
-    final ok = await ref.read(stickerDownloadsProvider).configure(allow);
+    final ok = await ref
+        .read(stickerDownloadsProvider)
+        .configure(allow, packId: packId);
     if (!mounted) return;
-    ref.invalidate(stickerStorageInfoProvider);
+    ref.invalidate(stickerPackStorageProvider);
     setState(() {
       saving = false;
       failed = !ok;
     });
   }
 
+  String _size(int? bytes) =>
+      bytes == null ? '—' : '${(bytes / 1024).ceil()} KB';
+
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final state = ref.watch(stickerStorageInfoProvider);
+    final packs = ref.watch(stickerPackStorageProvider);
     final info = state.asData?.value;
     final installed = ref.watch(installChatStickersProvider);
     final bytes = info?.bytes;
-    final size = bytes == null ? '—' : '${(bytes / 1024).ceil()} KB';
     final paused = info?.enabled == false;
     final remove = !paused || bytes != 0;
     final busy = saving || state.isLoading;
@@ -538,40 +545,107 @@ class _StickerStorageState extends ConsumerState<_StickerStorage> {
       foregroundColor: colors.textPrimary,
       minimumSize: const Size(48, 48),
     );
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Text(
-          'Sticker downloads · $size',
-          style: TextStyle(
-            fontWeight: FontWeight.bold,
-            color: colors.textPrimary,
-          ),
+    final children = <Widget>[
+      Text(
+        'Sticker downloads · ${_size(bytes)}',
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          color: colors.textPrimary,
         ),
-        const SizedBox(height: 6),
-        Text(
-          'Both built-in packs work offline. Removing downloads pauses updates '
-          'for everyone on this device. Chats, recents and favourites stay.',
-          style: TextStyle(color: colors.textSecondary),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        'Removing a download pauses its updates for everyone on this device. '
+        'Both packs still work offline. Chats and favourites stay.',
+        style: TextStyle(color: colors.textSecondary),
+      ),
+      if (!busy && (failed || info?.enabled == null || bytes == null))
+        const Text('Could not verify storage. Try again.')
+      else if (!busy && paused)
+        const Text('Downloads paused.')
+      else if (!busy && installed.isLoading)
+        const Text('Checking sticker packs…')
+      else if (!busy && installed.asData?.value != true)
+        const Text('Update incomplete. Your built-in stickers still work.'),
+      for (final entry
+          in (packs.asData?.value ?? const <String, StickerStorageInfo>{})
+              .entries)
+        _packRow(
+          entry.key,
+          entry.value,
+          button,
+          colors.textPrimary,
+          busy || packs.isLoading,
         ),
-        if (!busy && (failed || info?.enabled == null || bytes == null))
-          const Text('Could not verify storage. Try again.')
-        else if (!busy && paused)
-          const Text('Downloads paused.')
-        else if (!busy && installed.isLoading)
-          const Text('Checking sticker packs…')
-        else if (!busy && installed.asData?.value != true)
-          const Text('Update incomplete. Your built-in stickers still work.'),
-        if (remove)
-          TextButton(
-            style: button,
-            onPressed: busy ? null : () => change(false),
-            child: const Text('Remove downloads'),
-          ),
+      if (remove)
         TextButton(
           style: button,
-          onPressed: busy || installed.isLoading ? null : () => change(true),
-          child: Text(paused ? 'Resume downloads' : 'Check for updates'),
+          onPressed: busy ? null : () => change(false),
+          child: const Text('Remove downloads'),
+        ),
+      TextButton(
+        style: button,
+        onPressed: busy || installed.isLoading || info?.enabled == null
+            ? null
+            : paused
+            ? () => change(true)
+            : () {
+                setState(() => failed = false);
+                ref.read(stickerDownloadsProvider).checkForUpdates();
+              },
+        child: Text(paused ? 'Resume downloads' : 'Check for updates'),
+      ),
+    ];
+    const padding = EdgeInsets.all(16);
+    if (!widget.inline) return ListView(padding: padding, children: children);
+    return Padding(
+      padding: padding,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
+      ),
+    );
+  }
+
+  Widget _packRow(
+    String id,
+    StickerStorageInfo info,
+    ButtonStyle button,
+    Color color,
+    bool busy,
+  ) {
+    final name = switch (id) {
+      'boys-club' => 'Boys Club',
+      'resistance-dog' => 'Resistance Dog',
+      _ => id,
+    };
+    Widget action(bool allow) {
+      final label = allow ? 'Resume' : 'Remove';
+      return TextButton(
+        key: ValueKey('sticker-${label.toLowerCase()}-$id'),
+        style: button,
+        onPressed: busy || info.enabled == null
+            ? null
+            : () => change(allow, packId: id),
+        child: Text(label, semanticsLabel: '$label $name download'),
+      );
+    }
+
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '$name · ${_size(info.bytes)}',
+            style: TextStyle(color: color),
+          ),
+        ),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (info.enabled != false || info.bytes != 0) action(false),
+            if (info.enabled == false) action(true),
+          ],
         ),
       ],
     );

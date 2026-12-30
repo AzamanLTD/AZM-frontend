@@ -13,7 +13,9 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/sticker_sheet.dart' show StickerStorage;
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
@@ -28,6 +30,7 @@ import 'package:azaman/screens/settings/settings_controls.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/phone_storage.dart';
+import 'package:azaman/services/sticker_delivery.dart';
 import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
@@ -41,6 +44,7 @@ class StorageScreen extends ConsumerStatefulWidget {
 
 class _StorageScreenState extends ConsumerState<StorageScreen> {
   bool _clearing = false;
+  bool _manageStickers = false;
   int _session = 0;
 
   Future<void> _clear(int session) async {
@@ -65,7 +69,23 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(phoneStorageOwnerProvider, (_, _) => _session++);
+    ref.listen(phoneStorageOwnerProvider, (_, _) {
+      _session++;
+      _manageStickers = false;
+    });
+    final canManageStickers =
+        !kIsWeb &&
+        !AppConfig.demoMode &&
+        ref.watch(phoneStorageOwnerProvider) != null;
+    if (canManageStickers && _manageStickers) {
+      ref.listen(stickerStorageInfoProvider, (before, after) {
+        // The header includes these files in the phone's cache directory.
+        final changed = after.asData?.value;
+        if (changed != null && before?.valueOrNull?.bytes != changed.bytes) {
+          ref.invalidate(phoneStorageProvider);
+        }
+      });
+    }
     final session = _session;
     final storage = ref.watch(phoneStorageProvider);
     // A reload can carry the previous account's measurements.
@@ -116,6 +136,37 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             ),
             if (known != null && known.chats.isNotEmpty && !storage.isLoading)
               _ChatSizes(tone: tone, look: look, usage: known.chats),
+            if (canManageStickers) ...[
+              const SizedBox(height: 12),
+              SettingsCard(
+                tone: tone,
+                children: [
+                  Semantics(
+                    expanded: _manageStickers,
+                    child: SettingsRow(
+                      look: look,
+                      icon: HugeIconsStroke.download01,
+                      trailing: Icon(
+                        _manageStickers
+                            ? HugeIconsStroke.arrowUp01
+                            : HugeIconsStroke.arrowDown01,
+                        size: 18,
+                        color: look.quietInk,
+                      ),
+                      title: _manageStickers
+                          ? 'Hide sticker controls'
+                          : 'Manage sticker packs',
+                      subtitle: _manageStickers
+                          ? null
+                          : 'Check sizes and remove downloaded copies.',
+                      onTap: () =>
+                          setState(() => _manageStickers = !_manageStickers),
+                    ),
+                  ),
+                  if (_manageStickers) const StickerStorage(inline: true),
+                ],
+              ),
+            ],
             SettingsGroupTitle('Mobile data', look: look),
             SettingsCard(
               tone: tone,
