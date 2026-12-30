@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -48,27 +49,28 @@ final clearSavedPicturesProvider = Provider<Future<int> Function()>(
   (ref) => clearSavedPictures,
 );
 
-/// Whether the picture at this address is on the phone already, in any of the
-/// sizes it may have been asked for.
-final pictureSavedProvider = FutureProvider.autoDispose.family<bool, String>((
-  ref,
-  url,
-) async {
-  try {
-    final copies = {
-      url,
-      for (final step in kPictureSteps) ...[
-        sizedPictureUrl(url, step),
-        sizedPictureUrl(url, step, less: true),
-      ],
-    };
-    for (final copy in copies) {
-      if (await DefaultCacheManager().getFileFromCache(copy) != null) {
-        return true;
+/// A cache hit grants access only to the local copy. A network provider for
+/// the original URL could otherwise fetch a different size or revalidate it.
+final cachedChatPictureProvider = FutureProvider.autoDispose
+    .family<ImageProvider?, String>((ref, url) async {
+      if (kIsWeb || url.isEmpty) return null;
+      try {
+        final cache = DefaultCacheManager();
+        final copies = {
+          url,
+          for (final step in kPictureSteps.reversed) ...[
+            sizedPictureUrl(url, step),
+            sizedPictureUrl(url, step * 2, less: true),
+          ],
+        };
+        for (final copy in copies) {
+          final saved = await cache.getFileFromCache(copy);
+          if (saved != null && await saved.file.exists()) {
+            return FileImage(saved.file);
+          }
+        }
+      } catch (_) {
+        // Cache eviction or an unavailable local store never grants a fetch.
       }
-    }
-    return false;
-  } catch (_) {
-    return false;
-  }
-});
+      return null;
+    });
