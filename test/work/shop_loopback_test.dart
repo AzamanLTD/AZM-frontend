@@ -190,5 +190,28 @@ void main() {
     expect(received.lines.single.packs, '2 packs of 6');
     expect(received.lines.single.before, 0);
     expect(received.lines.single.after, 12);
+
+    // Reopen the till after the delivery. A lost checkout response must
+    // not take the same unit twice from the newly replenished shelf.
+    worker = _cashier;
+    final basket = TillCart();
+    addTearDown(basket.dispose);
+    expect(basket.add(product), isTrue);
+    final sale = basket.state;
+    final paid = await till.cash(
+      lines: sale.lines,
+      given: 2000,
+      key: sale.saleKey,
+    );
+    expect(paid.pesewas, 1281);
+    expect(paid.change, 719);
+    expect((await scan()).stock, 11);
+    final again = await till.cash(
+      lines: sale.lines,
+      given: 2000,
+      key: sale.saleKey,
+    );
+    expect(again.orderRef, paid.orderRef);
+    expect((await onShelf()).left, 11);
   }, skip: !_lab || _step != 'restocked');
 }

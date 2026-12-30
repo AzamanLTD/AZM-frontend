@@ -302,6 +302,94 @@ void main() {
     },
   );
 
+  for (final status in [401, 403]) {
+    testWidgets(
+      'a $status on a later page hides every movement until a fresh read',
+      (tester) async {
+        final api = _Api()
+          ..history = (uri, _) => {
+            'success': true,
+            'movements': [_move(uri.queryParameters['cursor'] ?? 'first')],
+            'nextCursor': uri.queryParameters.containsKey('cursor')
+                ? 'c2'
+                : 'c1',
+          };
+        await _pump(tester, api, _access('east', {'retail.view'}));
+        await _openHistory(tester);
+        const more = ValueKey('stock-history-more');
+        await tester.tap(find.byKey(more));
+        await _frames(tester);
+        expect(find.textContaining('POS-first'), findsOneWidget);
+        expect(find.textContaining('POS-c1'), findsOneWidget);
+        api.historyError = ApiException(message: 'Denied', statusCode: status);
+        await tester.tap(find.byKey(more));
+        await _frames(tester);
+        expect(find.textContaining('POS-'), findsNothing);
+        expect(find.byKey(more), findsNothing);
+        expect(
+          find.byKey(const ValueKey('stock-history-problem')),
+          findsOneWidget,
+        );
+        api.historyError = null;
+        await tester.tap(find.byKey(const ValueKey('stock-history-retry')));
+        await _frames(tester);
+        expect(
+          api.historyCalls.last.uri.queryParameters.containsKey('cursor'),
+          isFalse,
+        );
+        expect(find.textContaining('POS-first'), findsOneWidget);
+        expect(find.textContaining('POS-c1'), findsNothing);
+      },
+    );
+  }
+
+  testWidgets('a denied refresh withdraws the visible history', (tester) async {
+    final api = _Api()
+      ..history = (_, _) => {
+        'success': true,
+        'movements': [_move('private')],
+        'nextCursor': 'next',
+      };
+    final access = _access('east', {'retail.view'});
+    await _pump(tester, api, access);
+    await _openHistory(tester);
+    expect(find.textContaining('POS-private'), findsOneWidget);
+    api.historyError = ApiException(message: 'Denied', statusCode: 403);
+    await refreshShopWork(tester.element(find.byType(WorkShopSection)), access);
+    await _frames(tester);
+    expect(find.textContaining('POS-private'), findsNothing);
+    expect(find.byKey(const ValueKey('stock-history-more')), findsNothing);
+    expect(find.byKey(const ValueKey('stock-history-retry')), findsOneWidget);
+  });
+
+  testWidgets(
+    'a transient older page failure keeps confirmed rows and retries the same cursor',
+    (tester) async {
+      final api = _Api()
+        ..history = (uri, _) => {
+          'success': true,
+          'movements': [_move(uri.queryParameters['cursor'] ?? 'first')],
+          'nextCursor': uri.queryParameters.containsKey('cursor') ? null : 'c1',
+        };
+      await _pump(tester, api, _access('east', {'retail.view'}));
+      await _openHistory(tester);
+      const more = ValueKey('stock-history-more');
+      api.historyError = ApiException(message: 'Unavailable', statusCode: 503);
+      await tester.tap(find.byKey(more));
+      await _frames(tester);
+      expect(find.textContaining('POS-first'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('stock-history-more-problem')),
+        findsOneWidget,
+      );
+      api.historyError = null;
+      await tester.tap(find.byKey(more));
+      await _frames(tester);
+      expect(find.textContaining('POS-c1'), findsOneWidget);
+      expect(api.historyCalls.last.uri.queryParameters['cursor'], 'c1');
+    },
+  );
+
   testWidgets('another store starts from its own history', (tester) async {
     final api = _Api()
       ..history = (_, store) => {
