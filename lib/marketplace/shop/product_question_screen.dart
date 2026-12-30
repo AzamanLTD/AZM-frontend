@@ -390,6 +390,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       _busy = true;
       _error = null;
     });
+    final attempt = send ? beginSendCue() : null;
+    String? confirmedId;
     try {
       final api = ref.read(apiClientProvider);
       final id = _businessId;
@@ -437,11 +439,12 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                 message.text.endsWith('\n$text')) ||
             ((_namesTrip || widget.product != null) &&
                 message.text.endsWith(': $text'));
+        confirmedId = '';
         if (fresh &&
             confirmed &&
             draft != _uncertainDraft &&
             _owner == _routeToken) {
-          cueConfirmed(window, message.id);
+          confirmedId = message.id;
         }
         _uncertainDraft = null;
         _tripNamed = true;
@@ -490,6 +493,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
               : 'Could not load messages. Tap refresh to try again.',
       };
     } finally {
+      finishSendCue(window, attempt, confirmedId);
       if (_active) {
         setState(() {
           _busy = false;

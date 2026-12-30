@@ -270,6 +270,17 @@ void main() {
     expect(heard, [ChatCue.sent, ChatCue.reaction, ChatCue.incoming]);
   });
 
+  test('only a repeated request settles a pending sound as repeated', () async {
+    ChatSounds.sent(threadKey: 'friend:a', messageId: '1');
+    await Future<void>.delayed(Duration.zero);
+    final attempt = ChatSounds.waiting(ChatCue.sent);
+    ChatSounds.sent(threadKey: 'friend:a', messageId: '1');
+    expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.waiting);
+    ChatSounds.sent(threadKey: 'friend:a', messageId: '1', attempt: attempt);
+    expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.repeated);
+    expect(heard, [ChatCue.sent]);
+  });
+
   test('delayed notification cannot echo a live message', () async {
     ChatSounds.incoming(threadKey: 'group:g', messageId: '1');
     await Future<void>.delayed(const Duration(milliseconds: 210));

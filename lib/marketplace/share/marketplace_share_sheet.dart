@@ -13,7 +13,11 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
 
 import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -23,6 +27,7 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/chat/conversation_cues.dart';
 
 /// Opens the phone's own share sheet. A provider so tests can stand in for it.
 final marketplaceSystemShareProvider = Provider<Future<void> Function(String)>(
@@ -67,17 +72,42 @@ class MarketplaceShareSheet extends ConsumerStatefulWidget {
       _MarketplaceShareSheetState();
 }
 
-class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
+class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet>
+    with WidgetsBindingObserver, ConversationCues<MarketplaceShareSheet> {
   ShareRecipients? _recipients;
   ShareRecipient? _chosen;
   String _query = '';
   bool _sending = false;
   String? _problem;
+  @override
+  late String cueThread;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  // Use the flags already returned by the recipient list and any newer
+  // in-memory mute. Opening a share must not load another conversation.
+  bool _quiet(ShareRecipient to) {
+    if (to.quiet) return true;
+    if (to.isGroup && ref.exists(groupListProvider)) {
+      final group = ref
+          .read(groupListProvider)
+          .valueOrNull
+          ?.where((g) => g.id == to.id)
+          .firstOrNull;
+      return group != null && (group.muted || group.archived);
+    }
+    return !to.isGroup && quietFriend(to.id);
   }
 
   Future<void> _load() async {
@@ -98,9 +128,45 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet> {
       _sending = true;
       _problem = null;
     });
+    // Use the chat's normal deduplication key, not the share sheet's row key.
+    cueThread = to.isGroup
+        ? OpenConversations.group(to.id)
+        : OpenConversations.friend(to.id);
+    final window = cueWindow;
+    final auth = ref.read(authProvider);
+    final senderId = auth.user?.id;
+    final attempt =
+        auth.isAuthenticated && !auth.sessionUnconfirmed && !_quiet(to)
+        ? beginSendCue()
+        : null;
+    String? confirmedId;
     final result = await ref
         .read(marketplaceShareServiceProvider)
-        .send(widget.share, to);
+        .send(
+          widget.share,
+          to,
+          senderId: senderId,
+          onConfirmed: (id) => confirmedId = id,
+        );
+    final current = mounted ? ref.read(authProvider) : null;
+    if (attempt != null &&
+        current != null &&
+        (current.user?.id != senderId ||
+            !current.isAuthenticated ||
+            current.sessionUnconfirmed ||
+            _quiet(to))) {
+      ChatSounds.finishWaiting(ChatCue.sent, attempt, CueOutcome.quietChat);
+    } else {
+      finishSendCue(window, attempt, confirmedId);
+    }
+    // Never show the previous member's recipient on somebody else's page.
+    if (senderId != null &&
+        (!cueMemberUnchanged || (current ?? auth).user?.id != senderId)) {
+      if (mounted && ModalRoute.isCurrentOf(context) == true) {
+        Navigator.of(context).pop();
+      }
+      return;
+    }
     final outcome = switch (result) {
       ShareSendResult.sent => 'Sent to ${to.name}',
       ShareSendResult.refused =>

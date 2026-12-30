@@ -112,11 +112,13 @@ class StoryActions {
   /// [kStoryReactions]. It becomes a message in the chat of the two people.
   /// Completes only when the server has it. Sending the same [localId] again
   /// after a lost answer is one message.
-  Future<void> reply(
+  Future<({String id, String friendshipId})?> reply(
     String storyId,
     String content, {
     required bool reaction,
     required String localId,
+    required int authorId,
+    required String? senderId,
   }) async {
     try {
       final res = await _api.post('/stories/$storyId/reply', {
@@ -125,7 +127,31 @@ class StoryActions {
       });
       final body = jsonDecode(utf8.decode(res.bodyBytes));
       final message = body is Map ? body['message'] : null;
-      if (message is Map && message['id'] != null) return;
+      if (res.statusCode == 201 &&
+          body is Map &&
+          body['success'] == true &&
+          message is Map &&
+          message['id'] is String &&
+          (message['id'] as String).trim().isNotEmpty) {
+        // Older builds returned just an ID. Preserve that confirmation,
+        // but only cue a reply that matches the current conversation.
+        if (message.length == 1) return null;
+        final link = message['friendshipId'];
+        final metadata = message['metadata'];
+        final reply = metadata is Map ? metadata['storyReply'] : null;
+        if (senderId != null &&
+            message['senderId']?.toString() == senderId &&
+            message['receiverId']?.toString() == authorId.toString() &&
+            message['localId'] == localId &&
+            message['content'] == content &&
+            link is String &&
+            link.trim().isNotEmpty &&
+            reply is Map &&
+            reply['storyId'] == storyId &&
+            reply['reaction'] == reaction) {
+          return (id: message['id'] as String, friendshipId: link);
+        }
+      }
     } on ApiException catch (e) {
       if (e.code != null && e.statusCode < 500) {
         throw StoryActionFailure(e.message);

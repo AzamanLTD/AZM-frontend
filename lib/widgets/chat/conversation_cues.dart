@@ -1,5 +1,6 @@
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/services/chat_sounds.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ mixin ConversationCues<T extends ConsumerStatefulWidget>
   DateTime? _latest;
   int _window = 0;
   int get cueWindow => _window;
+  bool get cueMemberUnchanged => _member != null;
 
   @override
   void initState() {
@@ -103,10 +105,54 @@ mixin ConversationCues<T extends ConsumerStatefulWidget>
     _baseline = true;
   }
 
-  // A send receipt confirms one message, not all earlier arrivals. Only
-  // a history response can advance the time of the last complete read.
-  void cueConfirmed(int window, String id) {
-    if (!_current(window) || id.trim().isEmpty) return;
-    ChatSounds.sent(threadKey: cueThread, messageId: id);
+  // Consult cached friendship preferences without fetching the inbox.
+  bool quietFriend(String friendshipId) {
+    if (!ref.exists(friendProvider)) return false;
+    for (final row in ref.read(friendProvider).friends) {
+      if ((row['friendshipId'] ?? row['id'])?.toString() == friendshipId) {
+        return row['muted'] == true ||
+            row['archived'] == true ||
+            row['blockedByMe'] == true;
+      }
+    }
+    return false;
+  }
+
+  DateTime? beginSendCue({bool reaction = false}) =>
+      _member == null || AppConfig.demoMode
+      ? null
+      : ChatSounds.waiting(reaction ? ChatCue.reaction : ChatCue.sent);
+
+  // Only a history read can advance the last complete read time. A receipt
+  // settles one attempt, including a rejected or interrupted one. Null
+  // means no matching confirmation. An empty ID means an existing message
+  // was returned and the new action must not replay its sound.
+  void finishSendCue(
+    int window,
+    DateTime? attempt,
+    String? id, {
+    bool reaction = false,
+    bool quiet = false,
+  }) {
+    final cue = reaction ? ChatCue.reaction : ChatCue.sent;
+    if (attempt == null) return;
+    if (quiet || !_current(window)) {
+      ChatSounds.finishWaiting(cue, attempt, CueOutcome.quietChat);
+    } else if (id == null) {
+      ChatSounds.unconfirmed(cue, attempt);
+    } else if (id.trim().isEmpty) {
+      ChatSounds.finishWaiting(cue, attempt, CueOutcome.repeated);
+    } else if (DateTime.now().difference(attempt).abs() >=
+        const Duration(seconds: 30)) {
+      ChatSounds.finishWaiting(cue, attempt, CueOutcome.delayed);
+    } else if (reaction) {
+      ChatSounds.reaction(
+        threadKey: cueThread,
+        messageId: id,
+        attempt: attempt,
+      );
+    } else {
+      ChatSounds.sent(threadKey: cueThread, messageId: id, attempt: attempt);
+    }
   }
 }

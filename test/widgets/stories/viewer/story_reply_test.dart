@@ -13,6 +13,7 @@ import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
@@ -227,6 +228,87 @@ void main() {
     await settle(tester);
     expect(find.text('For the first'), findsOneWidget);
   });
+
+  for (final scenario in [
+    'reaction',
+    'text',
+    'another story',
+    'background',
+    'retry',
+  ]) {
+    testWidgets('story confirmation sound for $scenario', (tester) async {
+      final reaction = scenario != 'text';
+      final heard = <ChatCue>[];
+      ChatSounds.resetForTesting();
+      addTearDown(ChatSounds.resetForTesting);
+      ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final pending = Completer<http.Response>();
+      api.answer = () => pending.future;
+      await open(tester, [_story('1')]);
+      if (reaction) {
+        await tester.tap(field);
+        await settle(tester);
+      } else {
+        await write(tester, 'Lovely');
+      }
+      final button = reaction
+          ? find.byKey(const ValueKey('story-react-fire'))
+          : send;
+      await tester.tap(button);
+      await settle(tester);
+      expect(heard, isEmpty);
+      final id = api.sent.single.$2['localId'];
+      final receipt = _json({
+        'success': true,
+        'message': {
+          'id': 'saved',
+          'senderId': me,
+          'receiverId': friend,
+          'friendshipId': 'friendship',
+          'localId': id,
+          'content': reaction ? '🔥' : 'Lovely',
+          'metadata': {
+            'storyReply': {
+              'storyId': scenario == 'another story' ? '2' : '1',
+              'reaction': reaction,
+            },
+          },
+        },
+      });
+      if (scenario == 'background') {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      if (scenario == 'retry') {
+        pending.completeError(TimeoutException('No answer'));
+        await settle(tester);
+        expect(heard, isEmpty);
+        api.answer = () => receipt;
+        await tester.tap(button);
+      } else {
+        pending.complete(receipt);
+      }
+      await settle(tester);
+      expect(heard, switch (scenario) {
+        'text' => [ChatCue.sent],
+        'reaction' => [ChatCue.reaction],
+        _ => <ChatCue>[],
+      });
+      if (scenario == 'another story') {
+        expect(problem, findsOneWidget);
+        expect(find.text('Reaction sent'), findsNothing);
+      }
+      if (scenario == 'retry') {
+        expect(api.sent.last.$2['localId'], id);
+        expect(find.text('Reaction sent'), findsOneWidget);
+      }
+    });
+  }
 
   testWidgets('a quick reaction is one tap', (tester) async {
     await open(tester, [_story('1')]);

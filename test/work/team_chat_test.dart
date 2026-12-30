@@ -305,6 +305,10 @@ void main() {
         await tester.tap(find.byTooltip('Send message'));
         await tester.pumpAndSettle();
         expect(cues, [ChatCue.sent]);
+        expect(
+          ChatSounds.lastOutcome(ChatCue.sent),
+          draft == 'Hello' ? CueOutcome.requested : CueOutcome.repeated,
+        );
       }
       await tester.pumpWidget(const SizedBox());
     },

@@ -13,6 +13,7 @@ enum ChatCue { sent, reaction, incoming }
 enum CueOutcome {
   waiting('Waiting for confirmation.'),
   unconfirmed('The server did not confirm this action.'),
+  repeated('No new message was confirmed.'),
   quietChat('The conversation was muted or no longer open.'),
   disabled('Sounds were off.'),
   background('The app was in the background.'),
@@ -71,9 +72,14 @@ abstract final class ChatSounds {
     return marker;
   }
 
-  static void unconfirmed(ChatCue cue, DateTime? marker) {
+  static void unconfirmed(ChatCue cue, DateTime? marker) =>
+      finishWaiting(cue, marker, CueOutcome.unconfirmed);
+
+  // A late receipt must not replace a newer Settings diagnostic or a
+  // different account's result.
+  static void finishWaiting(ChatCue cue, DateTime? marker, CueOutcome outcome) {
     if (marker != null && identical(_outcomes[cue]?.$1, marker)) {
-      note(cue, CueOutcome.unconfirmed);
+      note(cue, outcome);
     }
   }
 
@@ -95,14 +101,24 @@ abstract final class ChatSounds {
   @visibleForTesting
   static Future<void> Function(ChatCue cue)? debugPlayer;
 
-  static void sent({required String threadKey, required String messageId}) {
-    if (messageId.trim().isNotEmpty) _cue(ChatCue.sent, threadKey, messageId);
+  static void sent({
+    required String threadKey,
+    required String messageId,
+    DateTime? attempt,
+  }) {
+    if (messageId.trim().isNotEmpty) {
+      _cue(ChatCue.sent, threadKey, messageId, attempt: attempt);
+    }
   }
 
   static void incoming({String? messageId, String? threadKey}) =>
       _cue(ChatCue.incoming, threadKey, messageId);
 
-  static void reaction() => _cue(ChatCue.reaction, null, null);
+  static void reaction({
+    String? threadKey,
+    String? messageId,
+    DateTime? attempt,
+  }) => _cue(ChatCue.reaction, threadKey, messageId, attempt: attempt);
 
   static void setBusy(Object owner, bool busy) {
     if (busy) {
@@ -123,7 +139,12 @@ abstract final class ChatSounds {
         (state == null || state == AppLifecycleState.resumed);
   }
 
-  static void _cue(ChatCue cue, String? thread, String? id) {
+  static void _cue(
+    ChatCue cue,
+    String? thread,
+    String? id, {
+    DateTime? attempt,
+  }) {
     final now = DateTime.now();
     if (id != null && id.trim().isNotEmpty) {
       // A push and a socket event can arrive in either order. Record a
@@ -132,7 +153,12 @@ abstract final class ChatSounds {
       _recent.removeWhere(
         (_, time) => now.difference(time).abs() > const Duration(minutes: 5),
       );
-      if (_recent.containsKey(key)) return;
+      if (_recent.containsKey(key)) {
+        // A bare echo is silent. A second attempt that receives an old
+        // receipt must also stop reporting that it is still waiting.
+        finishWaiting(cue, attempt, CueOutcome.repeated);
+        return;
+      }
       if (_recent.length >= 256) _recent.remove(_recent.keys.first);
       _recent[key] = now;
     }

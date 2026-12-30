@@ -455,13 +455,16 @@ class _ConversationState extends ConsumerState<_Conversation>
       busy = true;
       pendingText = text;
     });
+    final attempt = beginSendCue();
+    String? confirmedId;
     try {
       final sent = await chat.send(widget.person.id, text, requestId!);
       if (!active || messages == null) return;
+      confirmedId = '';
       if (firstTry &&
           revision == current &&
           !messages!.any((m) => m.id == sent.id)) {
-        cueConfirmed(window, sent.id);
+        confirmedId = sent.id;
       }
       setState(() {
         if (!messages!.any((m) => m.id == sent.id)) {
@@ -476,6 +479,7 @@ class _ConversationState extends ConsumerState<_Conversation>
       if (active && denied(e)) setState(() => revoke(e));
       if (e is ApiException && e.statusCode == 409) requestId = null;
     } finally {
+      finishSendCue(window, attempt, confirmedId);
       if (mounted) {
         setState(() {
           busy = false;
