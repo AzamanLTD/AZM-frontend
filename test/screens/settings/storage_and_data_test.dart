@@ -3,6 +3,7 @@
 // back.
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -15,6 +16,7 @@ import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
+import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/services/phone_storage.dart';
 import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/utils/picture_size.dart';
@@ -266,6 +268,11 @@ void main() {
   });
 
   group('pictures in chats', () {
+    final copy = MemoryImage(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      ),
+    );
     const photo = ChatMediaPayload(
       type: 'IMAGE',
       url: 'https://cdn.example.com/a.jpg',
@@ -289,7 +296,9 @@ void main() {
         ),
         [
           network(now),
-          pictureSavedProvider.overrideWith((ref, url) async => saved),
+          cachedChatPictureProvider.overrideWith(
+            (ref, url) async => saved ? copy : null,
+          ),
         ],
       );
     }
@@ -328,7 +337,116 @@ void main() {
 
     testWidgets('one that is on the phone already is shown', (tester) async {
       await show(tester, ChatPictures.off, _mobile, saved: true);
-      expect(picture, findsOneWidget);
+      final local = find.byKey(const ValueKey('chat_photo_saved'));
+      expect(local, findsOneWidget);
+      final image = tester.widget<Image>(local).image as ResizeImage;
+      expect(image.imageProvider, same(copy));
+      expect(waiting, findsNothing);
+      expect(picture, findsNothing);
     });
+
+    testWidgets(
+      'Wi-Fi only waits for a known connection even on the first frame',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          ChatPicturesNotifier.kKey: ChatPictures.wifiOnly.name,
+        });
+        final stream = StreamController<List<ConnectivityResult>>();
+        final scope = ProviderContainer(
+          overrides: [networkKindProvider.overrideWith((_) => stream.stream)],
+        );
+        addTearDown(() async {
+          scope.dispose();
+          await stream.close();
+        });
+        expect(scope.read(chatPicturesLoadProvider), isFalse);
+        await tester.pump();
+        expect(scope.read(chatPicturesProvider), ChatPictures.wifiOnly);
+        expect(scope.read(chatPicturesLoadProvider), isFalse);
+        for (final kind in [
+          ConnectivityResult.none,
+          ConnectivityResult.mobile,
+          ConnectivityResult.other,
+        ]) {
+          stream.add([kind]);
+          await tester.pump();
+          expect(scope.read(chatPicturesLoadProvider), isFalse);
+        }
+        stream.add(_wifi);
+        await tester.pump();
+        expect(scope.read(chatPicturesLoadProvider), isTrue);
+        stream.add(_mobile);
+        await tester.pump();
+        expect(scope.read(chatPicturesLoadProvider), isFalse);
+        // Flush the standalone container's pending dependency refresh.
+        await tester.pump(Duration.zero);
+      },
+    );
+
+    testWidgets('a first install still loads pictures by default', (
+      tester,
+    ) async {
+      final scope = ProviderContainer();
+      addTearDown(scope.dispose);
+      expect(scope.read(chatPicturesLoadProvider), isFalse);
+      await tester.pump();
+      expect(scope.read(chatPicturesLoadProvider), isTrue);
+      await tester.pump(Duration.zero);
+    });
+
+    testWidgets(
+      'saved link preview and unsized photo never fall back to network after a clear',
+      (tester) async {
+        SharedPreferences.setMockInitialValues({
+          ChatPicturesNotifier.kKey: ChatPictures.off.name,
+        });
+        const url =
+            'https://res.cloudinary.com/test/image/upload/v1/chat/test.png';
+        var cleared = false;
+        await pump(
+          tester,
+          const Scaffold(
+            body: Column(
+              children: [
+                ChatMediaBubble(
+                  isMe: false,
+                  payload: ChatMediaPayload(type: 'IMAGE', url: url),
+                ),
+                ChatMediaBubble(
+                  isMe: false,
+                  payload: ChatMediaPayload(
+                    type: 'LINK',
+                    url: 'https://example.com',
+                    linkPreview: LinkPreview(
+                      url: 'https://example.com',
+                      image: url,
+                      title: 'Menu',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          [
+            cachedChatPictureProvider.overrideWith(
+              (ref, key) async => cleared ? null : copy,
+            ),
+          ],
+        );
+        expect(find.byKey(const ValueKey('chat_link_saved')), findsOneWidget);
+        expect(find.byKey(const ValueKey('chat_photo_saved')), findsOneWidget);
+        expect(picture, findsNothing);
+        cleared = true;
+        ProviderScope.containerOf(
+          tester.element(find.byType(Scaffold)),
+          listen: false,
+        ).invalidate(cachedChatPictureProvider);
+        await tester.pump();
+        await tester.pump();
+        expect(find.byKey(const ValueKey('chat_link_saved')), findsNothing);
+        expect(waiting, findsOneWidget);
+        expect(picture, findsNothing);
+      },
+    );
   });
 }

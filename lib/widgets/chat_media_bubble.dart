@@ -319,27 +319,29 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
       _probe?.cancel();
       _probe = null;
     }
-    if (p.url != old.payload.url) _asked = false;
+    if (p.url != old.payload.url || p.messageId != old.payload.messageId) {
+      _asked = false;
+    }
   }
 
   // An older message names no size: read it from the picture once it
   // loads (the same cached download the bubble draws).
-  void _probeIfUnknown() {
-    if (!mounted || _probe != null) return;
-    final url = widget.payload.url;
+  void _probeIfUnknown(
+    ChatMediaPayload expected,
+    ImageProvider? local,
+    int width,
+  ) {
+    if (!mounted || _probe != null || expected != widget.payload) return;
+    final url = expected.url;
     if (_w != null && _h != null || url == null || isArtUrl(url)) return;
+    if (local == null && !_asked && !ref.read(chatPicturesLoadProvider)) return;
     _probe = ChatPhotoSizeProbe(
-      sizedPictureProvider(
-        _resolveMediaUrl(url),
-        kChatPhotoMaxWidth *
-            WidgetsBinding
-                .instance
-                .platformDispatcher
-                .views
-                .first
-                .devicePixelRatio,
-        less: ref.read(fetchLessProvider),
-      ),
+      local ??
+          sizedPictureProvider(
+            _resolveMediaUrl(url),
+            width,
+            less: ref.read(fetchLessProvider),
+          ),
       (w, h) {
         if (!mounted) return;
         setState(() {
@@ -369,25 +371,30 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
     );
     final own = payload.file;
     final url = payload.url == null ? '' : _resolveMediaUrl(payload.url!);
-    // Pictures may wait for a tap (Settings, Storage and data). One that is
-    // on the phone already costs nothing and is shown.
-    final waits =
-        !_asked &&
-        own == null &&
-        !isArtUrl(url) &&
-        !ref.watch(chatPicturesLoadProvider) &&
-        ref.watch(pictureSavedProvider(url)).valueOrNull != true;
-    if (waits) {
-      return _WaitingPhoto(
-        colors: widget.colors,
-        box: box,
-        size: _formatBytes(payload.size),
-        rounded: !widget.bare,
-        onTap: () => setState(() => _asked = true),
-      );
-    }
+    final allowNetwork =
+        _asked || isArtUrl(url) || ref.watch(chatPicturesLoadProvider);
+    final width = (kChatPhotoMaxWidth * MediaQuery.devicePixelRatioOf(context))
+        .round();
+    final cached = allowNetwork || own != null
+        ? null
+        : ref.watch(cachedChatPictureProvider(url)).asData?.value;
+    final local = cached == null
+        ? null
+        : ResizeImage.resizeIfNeeded(width, null, cached);
+
+    Widget waiting() => _WaitingPhoto(
+      colors: widget.colors,
+      box: box,
+      size: _formatBytes(payload.size),
+      rounded: !widget.bare,
+      onTap: () => setState(() => _asked = true),
+    );
+
+    if (!allowNetwork && own == null && local == null) return waiting();
     if ((_w == null || _h == null) && _probe == null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _probeIfUnknown());
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _probeIfUnknown(payload, local, width),
+      );
     }
     final reduce = MediaQuery.disableAnimationsOf(context);
     final missing = _ErrorTile(
@@ -413,7 +420,17 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
     );
     // The phone's own copy is drawn while it has one, so the picture does not
     // blink when the upload ends.
-    final image = own == null
+    final image = local != null
+        ? Image(
+            key: const ValueKey('chat_photo_saved'),
+            image: local,
+            fit: BoxFit.cover,
+            width: box.width,
+            height: box.height,
+            semanticLabel: label,
+            errorBuilder: (_, __, ___) => waiting(),
+          )
+        : own == null
         ? fromServer()
         : ColoredBox(
             color: widget.colors.card,
@@ -423,9 +440,7 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
               fit: BoxFit.cover,
               width: box.width,
               height: box.height,
-              cacheWidth:
-                  (kChatPhotoMaxWidth * MediaQuery.devicePixelRatioOf(context))
-                      .round(),
+              cacheWidth: width,
               gaplessPlayback: true,
               semanticLabel: label,
               errorBuilder: (_, __, ___) => url.isEmpty
@@ -437,7 +452,9 @@ class _ImageBubbleState extends ConsumerState<_ImageBubble> {
                         color: widget.colors.textTertiary,
                       ),
                     )
-                  : fromServer(),
+                  : allowNetwork
+                  ? fromServer()
+                  : waiting(),
             ),
           );
     return Semantics(
@@ -1518,6 +1535,14 @@ class _LinkBubble extends ConsumerWidget {
       );
     }
 
+    final photo = preview.image;
+    final autoLoad = photo != null && ref.watch(chatPicturesLoadProvider);
+    final saved = photo == null || autoLoad
+        ? null
+        : ref
+              .watch(cachedChatPictureProvider(_resolveMediaUrl(photo)))
+              .asData
+              ?.value;
     return GestureDetector(
       onTap: open,
       child: Container(
@@ -1532,23 +1557,27 @@ class _LinkBubble extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (preview.image != null &&
-                (ref.watch(chatPicturesLoadProvider) ||
-                    ref
-                            .watch(
-                              pictureSavedProvider(
-                                _resolveMediaUrl(preview.image!),
-                              ),
-                            )
-                            .valueOrNull ==
-                        true))
+            if (photo != null && (autoLoad || saved != null))
               AspectRatio(
                 aspectRatio: 16 / 9,
-                child: AzamanNetworkImage(
-                  imageUrl: preview.image!,
-                  fit: BoxFit.cover,
-                  errorWidget: (_, __, ___) => Container(color: colors.surface),
-                ),
+                child: saved != null
+                    ? Image(
+                        key: const ValueKey('chat_link_saved'),
+                        image: ResizeImage.resizeIfNeeded(
+                          (280 * MediaQuery.devicePixelRatioOf(context))
+                              .round(),
+                          null,
+                          saved,
+                        ),
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      )
+                    : AzamanNetworkImage(
+                        imageUrl: photo,
+                        fit: BoxFit.cover,
+                        errorWidget: (_, __, ___) =>
+                            Container(color: colors.surface),
+                      ),
               ),
             Padding(
               padding: const EdgeInsets.all(10),

@@ -5,8 +5,8 @@
 //   * Pictures in chats: always, on Wi-Fi only, or only when tapped.
 //
 // Both are kept on the phone. The network is looked at only once one of them
-// asks for it, and when the kind of network is not known pictures load as they
-// always did.
+// asks for it. Wi-Fi-only chat pictures wait until a suitable connection
+// is known.
 // =============================================================================
 
 import 'dart:async';
@@ -86,20 +86,26 @@ class ChatPicturesNotifier extends Notifier<ChatPictures> {
   @override
   ChatPictures build() {
     _load();
-    return ChatPictures.always;
+    // Never start a download on the first frame before reading the choice.
+    return ChatPictures.off;
   }
 
   Future<void> _load() async {
+    var active = true;
+    ref.onDispose(() => active = false);
+    ChatPictures choice;
     try {
       final prefs = await SharedPreferences.getInstance();
       final stored = prefs.getString(kKey);
-      if (_chosen) return;
-      for (final v in ChatPictures.values) {
-        if (v.name == stored && v != state) state = v;
-      }
+      choice = ChatPictures.values.firstWhere(
+        (v) => v.name == stored,
+        orElse: () => ChatPictures.always,
+      );
     } catch (_) {
-      // Not readable: pictures load as they always did.
+      // Leave automatic downloads paused if the preference cannot be read.
+      return;
     }
+    if (active && !_chosen && state != choice) state = choice;
   }
 
   Future<void> set(ChatPictures value) async {
@@ -119,7 +125,17 @@ final chatPicturesProvider =
 final chatPicturesLoadProvider = Provider<bool>(
   (ref) => switch (ref.watch(chatPicturesProvider)) {
     ChatPictures.always => true,
-    ChatPictures.wifiOnly => !ref.watch(onMobileDataProvider),
+    ChatPictures.wifiOnly =>
+      ref
+              .watch(networkKindProvider)
+              .asData
+              ?.value
+              .any(
+                (kind) =>
+                    kind == ConnectivityResult.wifi ||
+                    kind == ConnectivityResult.ethernet,
+              ) ==
+          true,
     ChatPictures.off => false,
   },
 );

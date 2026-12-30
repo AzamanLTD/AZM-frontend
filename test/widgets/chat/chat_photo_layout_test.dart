@@ -5,6 +5,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -160,6 +161,8 @@ void main() {
   });
 
   group('the bubble', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
     testWidgets(
       'a photo with no caption has no fill and its time on the picture',
       (t) async {
