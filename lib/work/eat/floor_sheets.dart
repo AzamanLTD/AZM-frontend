@@ -541,8 +541,8 @@ class _FloorTableSheetState extends ConsumerState<FloorTableSheet>
                       ),
                     ),
                   if (l.estimatedReadyAt case final time?)
-                    Text(
-                      'Estimated ready · ${TimeOfDay.fromDateTime(time.toLocal()).format(context)}',
+                    FloorEstimateText(
+                      readyBy: time,
                       style: TextStyle(
                         color: colors.textSecondary,
                         fontSize: 13,

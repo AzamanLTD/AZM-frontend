@@ -57,6 +57,7 @@ Future<void> _pump(
   String job = 'eat',
   bool active = true,
   VoidCallback? chime,
+  DateTime Function()? clock,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -70,6 +71,7 @@ Future<void> _pump(
             workplaceId: job,
             active: active,
             tone: WorkTone.of(null),
+            clock: clock ?? () => DateTime.utc(2026, 12, 23, 12),
           ),
         ),
       ),
@@ -207,6 +209,90 @@ void main() {
       FloorAttention.fromJson({...board(lines), 'onDuty': false}).alerts,
       isEmpty,
     );
+  });
+
+  testWidgets('service calls precede the oldest missed kitchen time', (
+    tester,
+  ) async {
+    Map<String, dynamic> estimate(String id, int minute) => {
+      'tabId': id,
+      'tableName': id,
+      'ticketId': 'ticket-$id',
+      'readyBy': DateTime.utc(2026, 12, 23, 12, minute).toIso8601String(),
+    };
+    final server = _Server()
+      ..body = {
+        ..._body([_alert('bill', 'BILL', table: 'Patio')]),
+        'estimates': [
+          estimate('Later', 20),
+          estimate('Recent', 9),
+          estimate('Oldest', 1),
+        ],
+      };
+    var rings = 0;
+    await _pump(
+      tester,
+      server,
+      clock: () => DateTime.utc(2026, 12, 23, 12, 10),
+      chime: () => rings++,
+    );
+    for (final label in [
+      'Patio · Bill requested',
+      'Oldest · Estimate passed',
+      'Recent · Estimate passed',
+      'Later · Estimated ready',
+    ]) {
+      expect(find.textContaining(label), findsOneWidget);
+      await tester.tap(_dismiss);
+      await tester.pump();
+    }
+    await _tick(tester);
+    expect(_open, findsNothing);
+    expect(rings, 0);
+  });
+
+  testWidgets('crossing the estimate never rings or reopens a dismissal', (
+    tester,
+  ) async {
+    final due = DateTime.utc(2026, 12, 23, 12, 10);
+    var now = due.subtract(kFloorAttentionEvery);
+    var rings = 0;
+    Map<String, dynamic> board(DateTime time) => {
+      ..._body([]),
+      'estimates': [
+        {
+          'tabId': 't',
+          'tableName': 'T4',
+          'ticketId': 'k',
+          'readyBy': time.toIso8601String(),
+        },
+      ],
+    };
+    final server = _Server()..body = board(due);
+    await _pump(tester, server, clock: () => now, chime: () => rings++);
+    expect(find.textContaining('T4 · Estimated ready'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('floor-alert-sound')));
+    await tester.pump();
+    expect(rings, 1);
+    now = due;
+    await _tick(tester);
+    expect(find.textContaining('T4 · Estimate passed'), findsOneWidget);
+    expect(find.textContaining('Ready to serve'), findsNothing);
+    expect(rings, 1);
+    final revised = due.add(const Duration(minutes: 5));
+    server.body = board(revised);
+    await _tick(tester);
+    expect(find.textContaining('T4 · Estimated ready'), findsOneWidget);
+    expect(rings, 2);
+    await tester.tap(_dismiss);
+    now = revised;
+    await _tick(tester);
+    expect(_open, findsNothing);
+    expect(rings, 2);
+    server.body = _body([_alert('t', 'READY', table: 'T4', mine: true)]);
+    await _tick(tester);
+    expect(find.text('T4 · Ready to serve'), findsOneWidget);
+    expect(rings, 3);
   });
 
   testWidgets('each revised estimate and each ready dish alerts once', (

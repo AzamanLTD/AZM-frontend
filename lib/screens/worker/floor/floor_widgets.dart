@@ -6,6 +6,8 @@
 // and the action bar) or the lower colours (the floor itself).
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -81,6 +83,82 @@ Widget floorSheetTitle(AzamanColors c, String text, {String? sub}) => Column(
     ],
   ],
 );
+
+/// A time passing is never evidence that the kitchen has finished a dish.
+String floorEstimateLabel(
+  BuildContext context,
+  DateTime readyBy,
+  DateTime now,
+) {
+  final status = readyBy.isAfter(now) ? 'Estimated ready' : 'Estimate passed';
+  return '$status · ${TimeOfDay.fromDateTime(readyBy.toLocal()).format(context)}';
+}
+
+/// An open table can outlast its estimate without another kitchen event.
+/// Only the time label needs to rebuild, once, when the deadline passes.
+class FloorEstimateText extends StatefulWidget {
+  const FloorEstimateText({
+    super.key,
+    required this.readyBy,
+    this.prefix,
+    this.clock,
+    this.style,
+  });
+
+  final DateTime readyBy;
+  final String? prefix;
+  final DateTime Function()? clock;
+  final TextStyle? style;
+
+  @override
+  State<FloorEstimateText> createState() => _FloorEstimateTextState();
+}
+
+class _FloorEstimateTextState extends State<FloorEstimateText> {
+  Timer? _deadline;
+
+  DateTime get _now => (widget.clock ?? DateTime.now)();
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didUpdateWidget(FloorEstimateText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.readyBy != oldWidget.readyBy ||
+        widget.clock != oldWidget.clock) {
+      _schedule();
+    }
+  }
+
+  void _schedule() {
+    _deadline?.cancel();
+    final remaining = widget.readyBy.difference(_now);
+    if (remaining <= Duration.zero) return;
+    // Timer truncates fractional milliseconds. Round up to avoid waking
+    // while the estimate is still ahead of the clock.
+    final millis = (remaining.inMicroseconds + 999) ~/ 1000;
+    _deadline = Timer(Duration(milliseconds: millis), () => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _deadline?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(
+    [
+      if (widget.prefix case final prefix?) prefix,
+      floorEstimateLabel(context, widget.readyBy, _now),
+    ].join(' · '),
+    style: widget.style,
+  );
+}
 
 Color floorToneColor(AzamanColors c, KitchenTone? tone) => switch (tone) {
   KitchenTone.waiting => c.warning,
