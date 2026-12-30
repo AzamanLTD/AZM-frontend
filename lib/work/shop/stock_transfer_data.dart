@@ -18,6 +18,32 @@ int _count(Object? value) {
   return value;
 }
 
+List<String> transferSerialLines(String text) => text
+    .split(RegExp(r'\r\n?|\n'))
+    .map((s) => s.replaceAll(RegExp(r'^ +| +$'), ''))
+    .where((s) => s.isNotEmpty)
+    .toList();
+
+String? transferSerialError(List<String> serials, int quantity) {
+  if (quantity < 1 || quantity > 100 || serials.length != quantity) {
+    return 'Enter one serial per unit, up to 100 units.';
+  }
+  final seen = <String>{};
+  for (final serial in serials) {
+    if (serial.isEmpty ||
+        serial.length > 64 ||
+        serial.startsWith(' ') ||
+        serial.endsWith(' ') ||
+        RegExp(r'[^\x20-\x7e]').hasMatch(serial)) {
+      return 'Use 1 to 64 printable ASCII characters per serial.';
+    }
+    if (!seen.add(serial.toUpperCase())) {
+      return 'A serial appears more than once.';
+    }
+  }
+  return null;
+}
+
 class BranchStock {
   BranchStock._(
     this.id,
@@ -29,6 +55,7 @@ class BranchStock {
     this.stock,
     this.group,
     this.sizes,
+    this.serialsAllowed,
   );
 
   final String id, name, sku, barcode, locationId, location;
@@ -36,7 +63,9 @@ class BranchStock {
   final String? group;
   final Map<String, int> sizes;
 
-  factory BranchStock.read(TransferJson row) {
+  final bool serialsAllowed;
+
+  factory BranchStock.read(TransferJson row, {bool serialsAllowed = false}) {
     final sizes = <String, int>{};
     final variants = row['sizes'];
     final group = row['sizeGroup'];
@@ -60,6 +89,7 @@ class BranchStock {
       _count(row['stockQty']),
       group == null ? null : _text(group),
       Map.unmodifiable(sizes),
+      serialsAllowed && sizes.isEmpty,
     );
   }
 
@@ -91,6 +121,7 @@ class BranchTransfer {
     this.returned,
     this.remaining,
     this.created,
+    this.serialsRequired,
     this._identity,
   );
 
@@ -98,6 +129,7 @@ class BranchTransfer {
   final String? size;
   final int sent, received, returned, remaining;
   final DateTime created;
+  final bool serialsRequired;
   final TransferJson _identity;
 
   String get fromId => _identity['fromLocationId'] as String;
@@ -128,7 +160,10 @@ class BranchTransfer {
     final remaining = _count(row['remainingQty']);
     final created = DateTime.tryParse(_text(row['createdAt']));
     final updated = DateTime.tryParse(_text(row['updatedAt']));
-    if (sent == 0 ||
+    final requiredSerials = row['serialsRequired'];
+    if ((requiredSerials != null && requiredSerials is! bool) ||
+        (requiredSerials == true && (row['size'] != null || sent > 100)) ||
+        sent == 0 ||
         sent > 1000000 ||
         received > sent ||
         returned > sent - received ||
@@ -167,6 +202,7 @@ class BranchTransfer {
       returned,
       remaining,
       created.toLocal(),
+      requiredSerials == true,
       identity,
     );
   }
@@ -197,7 +233,18 @@ class TransferOrder {
     this._identity,
     this.prior, {
     String? requestId,
-  }) : requestId = requestId ?? const Uuid().v4();
+    List<String> serialNumbers = const [],
+  }) : serialNumbers = List.unmodifiable(serialNumbers),
+       requestId = requestId ?? const Uuid().v4() {
+    if ((prior != null && prior!.serialsRequired != serialNumbers.isNotEmpty) ||
+        (serialNumbers.isNotEmpty &&
+            (_identity['size'] != null ||
+                transferSerialError(serialNumbers, quantity) != null))) {
+      throw _invalid;
+    }
+  }
+
+  final List<String> serialNumbers;
 
   final TransferAction action;
   final int quantity;
@@ -211,6 +258,7 @@ class TransferOrder {
     BranchStock destination, {
     required int quantity,
     String? size,
+    List<String> serialNumbers = const [],
   }) {
     if (!source.matches(destination) ||
         quantity <= 0 ||
@@ -218,7 +266,13 @@ class TransferOrder {
         quantity > source.available(size)) {
       throw _invalid;
     }
-    return TransferOrder._dispatch(source, destination, quantity, size);
+    return TransferOrder._dispatch(
+      source,
+      destination,
+      quantity,
+      size,
+      serialNumbers: serialNumbers,
+    );
   }
 
   factory TransferOrder._dispatch(
@@ -227,7 +281,12 @@ class TransferOrder {
     int quantity,
     String? size, {
     String? requestId,
+    List<String> serialNumbers = const [],
   }) {
+    if (serialNumbers.isNotEmpty &&
+        (!source.serialsAllowed || !destination.serialsAllowed)) {
+      throw _invalid;
+    }
     return TransferOrder._(
       TransferAction.dispatch,
       quantity,
@@ -246,14 +305,16 @@ class TransferOrder {
       },
       null,
       requestId: requestId,
+      serialNumbers: serialNumbers,
     );
   }
 
   factory TransferOrder.action(
     BranchTransfer transfer,
     TransferAction action,
-    int quantity,
-  ) {
+    int quantity, {
+    List<String> serialNumbers = const [],
+  }) {
     if (action == TransferAction.dispatch ||
         quantity < 1 ||
         quantity > transfer.remaining) {
@@ -266,6 +327,7 @@ class TransferOrder {
       '${transfer.from} (${transfer.fromSku}) → ${transfer.to} (${transfer.toSku})',
       transfer._identity,
       transfer,
+      serialNumbers: serialNumbers,
     );
   }
 
@@ -277,10 +339,12 @@ class TransferOrder {
       'expectedRemaining': prior!.remaining,
     },
     'quantity': quantity,
+    if (serialNumbers.isNotEmpty) 'serialNumbers': serialNumbers,
     'requestId': requestId,
   };
 
-  // Save only identifiers and counts. Derive labels, barcodes and SKUs from
+  // Keep the exact physical identifiers in the scoped secure journal until
+  // the result is known. Derive labels, barcodes and SKUs from
   // a matching authorized board. A different product must never inherit an ID.
   TransferJson get recoveryRecord {
     final before = prior;
@@ -291,6 +355,7 @@ class TransferOrder {
       'from': _identity['fromProductId'],
       'to': _identity['toProductId'],
       'size': _identity['size'],
+      if (serialNumbers.isNotEmpty) 'serials': jsonEncode(serialNumbers),
       'match': sha256
           .convert(
             utf8.encode(
@@ -311,6 +376,7 @@ class TransferOrder {
                 _identity['fromLocationId'],
                 _identity['toLocationId'],
                 _identity['sizeGroup'],
+                if (serialNumbers.isNotEmpty) serialNumbers,
               ]),
             ),
           )
@@ -343,6 +409,13 @@ class TransferOrder {
         quantity > 1000000) {
       throw _invalid;
     }
+    final numbers = <String>[];
+    if (record.containsKey('serials')) {
+      final saved = jsonDecode(_text(record['serials']));
+      if (saved is! List || saved.any((s) => s is! String)) throw _invalid;
+      numbers.addAll(saved.cast<String>());
+      if (transferSerialError(numbers, quantity) != null) throw _invalid;
+    }
     final TransferOrder order;
     if (action == TransferAction.dispatch) {
       BranchStock? product(String key) =>
@@ -351,6 +424,8 @@ class TransferOrder {
       if (from == null ||
           to == null ||
           !from.matches(to) ||
+          (numbers.isNotEmpty &&
+              (!from.serialsAllowed || !to.serialsAllowed)) ||
           (branch != null && from.locationId != branch)) {
         return null;
       }
@@ -361,12 +436,14 @@ class TransferOrder {
         quantity,
         record['size'] as String?,
         requestId: requestId,
+        serialNumbers: numbers,
       );
     } else {
       final row = board.transfers
           .where((t) => t.id == record['transfer'])
           .firstOrNull;
       if (row == null ||
+          row.serialsRequired != numbers.isNotEmpty ||
           (branch != null &&
               branch !=
                   (action == TransferAction.receive ? row.toId : row.fromId))) {
@@ -393,6 +470,7 @@ class TransferOrder {
         returned,
         remaining,
         row.created,
+        row.serialsRequired,
         row._identity,
       );
       order = TransferOrder._(
@@ -403,6 +481,7 @@ class TransferOrder {
         row._identity,
         before,
         requestId: requestId,
+        serialNumbers: numbers,
       );
     }
     final rebuilt = order.recoveryRecord;
@@ -431,6 +510,7 @@ class TransferOrder {
             row.id == before.id &&
             row.sent == before.sent &&
             row.created == before.created &&
+            row.serialsRequired == before.serialsRequired &&
             _matchesTransfer(row),
       );
     }
@@ -441,6 +521,7 @@ class TransferOrder {
         product.locationId == _identity['${side}LocationId'] &&
         product.sku == _identity['${side}Sku'] &&
         product.barcode == _identity['barcode'] &&
+        (serialNumbers.isEmpty || product.serialsAllowed) &&
         product.group == _identity['sizeGroup'] &&
         (product.group == null || product.sizes.containsKey(_identity['size']));
     return board.products.any((p) => matches(p, 'from')) &&
@@ -448,7 +529,10 @@ class TransferOrder {
   }
 
   bool confirms(BranchTransfer saved, bool replayed) {
-    if (!_matchesTransfer(saved)) return false;
+    if (!_matchesTransfer(saved) ||
+        saved.serialsRequired != serialNumbers.isNotEmpty) {
+      return false;
+    }
     final before = prior;
     if (before == null) {
       return saved.sent == quantity &&
@@ -488,7 +572,11 @@ class StockTransferApi {
     final body = _read(response.bodyBytes);
     final products = body['products'], transfers = body['transfers'];
     if (products is! List || transfers is! List) throw _invalid;
-    final items = products.cast<TransferJson>().map(BranchStock.read).toList();
+    final allowed = body['serialsAllowed'] == true;
+    final items = products
+        .cast<TransferJson>()
+        .map((row) => BranchStock.read(row, serialsAllowed: allowed))
+        .toList();
     final history = transfers
         .cast<TransferJson>()
         .map(BranchTransfer.read)

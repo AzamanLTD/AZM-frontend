@@ -8,6 +8,7 @@
 // their age. Where the station said nothing, that is what the page says.
 // =============================================================================
 
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -370,13 +371,47 @@ class _StationHeader extends SliverPersistentHeaderDelegate {
       old.controller != controller;
 }
 
-class _StationPageState extends ConsumerState<StationPage> {
+class _StationPageState extends ConsumerState<StationPage>
+    with WidgetsBindingObserver {
+  Timer? _clockTimer;
+
+  // The selected outlet and the other branches share this clock. Recheck
+  // at minute boundaries without fetching again or resetting the selection.
+  void _scheduleMinute() {
+    _clockTimer?.cancel();
+    final now = widget.clock().toUtc();
+    final next = DateTime.utc(
+      now.year,
+      now.month,
+      now.day,
+      now.hour,
+      now.minute + 1,
+    );
+    _clockTimer = Timer(next.difference(now), () {
+      if (!mounted) return;
+      setState(() {});
+      _scheduleMinute();
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      setState(() {});
+      _scheduleMinute();
+    } else {
+      _clockTimer?.cancel();
+    }
+  }
+
   String? _at;
   bool _week = false;
   final _scroll = ScrollController();
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _clockTimer?.cancel();
     _scroll.dispose();
     super.dispose();
   }
@@ -404,6 +439,8 @@ class _StationPageState extends ConsumerState<StationPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleMinute();
     _selectInitial();
   }
 
@@ -430,7 +467,7 @@ class _StationPageState extends ConsumerState<StationPage> {
 
   /// Whether it is open, in words, and only what is known.
   String _status(StationDetails s) {
-    final says = s.statusAt(widget.clock());
+    final says = s.statusAt(widget.clock(), current: !widget.failed);
     return says.text.endsWith('—')
         ? 'They have not said their hours'
         : says.text;
@@ -505,7 +542,7 @@ class _StationPageState extends ConsumerState<StationPage> {
   }
 
   Widget _top(AzTwoTone tone, SettingsLook look, StationDetails s) {
-    final open = s.statusAt(widget.clock()).open;
+    final open = s.statusAt(widget.clock(), current: !widget.failed).open;
     final ink = tone.upper.textPrimary;
     final quiet = look.upperQuietInk;
     final directions = s.place.directionsUrl;

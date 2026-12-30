@@ -40,6 +40,24 @@ Map<String, dynamic> _page({
 };
 
 class _Api extends ApiClient {
+  final posts = <String>[];
+  Future<Map<String, dynamic>> Function(String) lookup = (_) async => {};
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) async {
+    final number = body['serialNumber'] as String;
+    posts.add('$endpoint:${headers?['x-azaman-business']}:$number');
+    return http.Response.bytes(
+      utf8.encode(jsonEncode(await lookup(number))),
+      200,
+    );
+  }
+
   final calls = <({Uri uri, String? shop})>[];
   Future<Map<String, dynamic>> Function(Uri) reply = (_) async => _page();
 
@@ -146,6 +164,66 @@ ProviderContainer _root(WidgetTester tester) => ProviderScope.containerOf(
 );
 
 void main() {
+  testWidgets(
+    'serial lookup keeps receipt evidence tied to the query and workplace',
+    (tester) async {
+      final api = _Api();
+      final pending = Completer<Map<String, dynamic>>();
+      Map<String, dynamic> receipt(String number, String store) => {
+        'success': true,
+        'businessProfileId': store,
+        'receipt': {
+          'serialNumber': number,
+          'productId': 'p',
+          'productName': 'Mixer',
+          'locationId': 'l',
+          'locationName': 'Osu',
+          'poNumber': 'PO-98',
+          'receivedAt': '2026-12-19T18:00:00Z',
+        },
+      };
+      api.lookup = (n) async => n == 'OLD'
+          ? pending.future
+          : receipt(
+              n == 'wrong' ? 'another' : n.toUpperCase(),
+              n == 'foreign' ? 'other' : 'shop',
+            );
+      await _pump(tester, api);
+      await _tap(tester, 'All stock');
+      await _tap(tester, 'Find a serial number');
+      Future<void> search(String input) async {
+        await tester.enterText(
+          find.byKey(const ValueKey('stock-serial-search')),
+          input,
+        );
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await _frames(tester);
+      }
+
+      await search('X-9\t');
+      expect(find.textContaining('Enter one serial'), findsOneWidget);
+      expect(api.posts, isEmpty);
+      await search('OLD');
+      await search('a-02');
+      pending.complete(receipt('OLD', 'shop'));
+      await _frames(tester);
+      expect(find.textContaining('Mixer · A-02'), findsOneWidget);
+      expect(find.textContaining('PO-98'), findsOneWidget);
+      expect(api.posts.last, '/business-os/retail/serials/lookup:shop:a-02');
+      expect(api.calls, hasLength(1));
+      for (final value in ['wrong', 'foreign']) {
+        await search(value);
+        expect(find.textContaining('Could not verify'), findsOneWidget);
+        expect(find.textContaining('PO-98'), findsNothing);
+      }
+      await search('A-04');
+      _root(tester).read(_branch.notifier).state = 'airport';
+      await _frames(tester);
+      expect(find.textContaining('PO-98'), findsNothing);
+      expect(find.byKey(const ValueKey('stock-serial-search')), findsNothing);
+    },
+  );
+
   test('shelf total needs both known counts and ignores incoming units', () {
     expect(StockOverviewItem.fromJson(_item).onShelf, 5);
     for (final field in ['reservedQty', 'stockQty']) {

@@ -118,6 +118,23 @@ Future<void> _openHistory(WidgetTester tester) async {
 }
 
 void main() {
+  test('unit receipt labels must account for every unit exactly once', () {
+    List<String> notes(int units, List<String> numbers) =>
+        StockMovementLine.fromJson(
+          _line({
+            'change': units,
+            'receiptTrace': {'locationName': 'Tema', 'serialNumbers': numbers},
+          }),
+        ).batchNotes;
+
+    expect(notes(1, ['00-x']), ['Tema', 'Serial 00-x']);
+    expect(notes(2, ['a1', 'a2']), ['Tema', '2 serials recorded']);
+    expect(notes(2, ['a1']), isEmpty);
+    expect(notes(2, ['a1', 'A1']), isEmpty);
+    expect(notes(1, [' 00-x']), isEmpty);
+    expect(notes(-1, ['00-x']), isEmpty);
+  });
+
   test('old or inconsistent receipts do not invent a batch', () {
     expect(StockMovementLine.fromJson(_line({})).batchNotes, isEmpty);
     expect(
