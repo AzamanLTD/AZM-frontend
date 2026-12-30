@@ -394,6 +394,9 @@ class _MovementCard extends ConsumerWidget {
                       ),
                       if (m.kind == 'RECEIPT' && l.packs != null)
                         Text(l.packs!, style: muted),
+                      if (m.kind == 'RECEIPT')
+                        for (final detail in l.batchNotes)
+                          Text(detail, style: muted),
                       if (stockNote(l) case final note?)
                         Text(note, style: muted),
                     ],
