@@ -64,7 +64,12 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
     try {
       await ref
           .read(staffShopApiProvider(store))
-          .moveStage(o.id, next, expectedCourier: o.courier);
+          .moveStage(
+            o.id,
+            next,
+            reviewedFee: o.deliveryFee,
+            expectedCourier: o.courier,
+          );
     } catch (e) {
       if (mounted) _problems[o.id] = handoverRefusal(e);
     } finally {

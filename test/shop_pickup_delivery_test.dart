@@ -119,6 +119,7 @@ class _FakeApi extends ShopFulfilmentApi {
     String orderId,
     String stage, {
     ShopCourier? expectedCourier,
+    DeliveryFee? reviewedFee,
   }) async {
     moves.add('$orderId:$stage');
     return orders.firstWhere((o) => o.id == orderId);
@@ -171,6 +172,8 @@ void main() {
       final qr = readPickupInput('azaman-pickup:v1:o-1:246810');
       expect(qr?.orderId, 'o-1');
       expect(readPickupInput('12345'), isNull);
+      expect(readPickupInput('azaman-pickup:v1:'), isNull);
+      expect(readPickupInput('azaman-pickup:v1:246810'), isNull);
       expect(readPickupInput('azaman-pickup:v1:o-1:12ab56'), isNull);
     });
 

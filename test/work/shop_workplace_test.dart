@@ -42,6 +42,7 @@ Map<String, dynamic> _order(String store) => {
 
 /// Answers for the store the request names, as the server does.
 class _Stores extends ApiClient {
+  Map<String, dynamic>? handoverReply;
   bool cashAvailable = true;
   List? rules = const [];
   bool incomplete = false;
@@ -113,7 +114,27 @@ class _Stores extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
     String? idempotencyKey,
-  }) async => _answer('POST', endpoint, headers);
+  }) async {
+    final reply = _answer('POST', endpoint, headers);
+    if (!endpoint.endsWith('/handover')) return reply;
+    final orderId = endpoint.endsWith('/orders/handover')
+        ? readPickupInput(body['code'] as String)?.orderId
+        : endpoint.split('/').reversed.elementAt(1);
+    return http.Response(
+      jsonEncode(
+        handoverReply ??
+            {
+              'success': true,
+              'order': {
+                ..._order('staff'),
+                'id': orderId,
+                'stage': 'HANDED_OVER',
+              },
+            },
+      ),
+      200,
+    );
+  }
 
   @override
   Future<http.Response> patch(
@@ -233,6 +254,37 @@ void main() {
         throwsFormatException,
       );
     });
+    test('handover checks the scanned order and the server receipt', () async {
+      final api = _Stores();
+      final orders = ShopFulfilmentApi(api, workplaceId: 'east');
+      await expectLater(
+        orders.handOver(
+          orderId: 'o-east',
+          code: 'azaman-pickup:v1:o-west:246810',
+        ),
+        throwsFormatException,
+      );
+      expect(api.calls, isEmpty);
+      for (final reply in [
+        {
+          'success': true,
+          'order': {..._order('west'), 'stage': 'HANDED_OVER'},
+        },
+        {'success': true, 'order': _order('east')},
+        {
+          'success': false,
+          'order': {..._order('east'), 'stage': 'HANDED_OVER'},
+        },
+      ]) {
+        api.handoverReply = reply;
+        await expectLater(
+          orders.handOver(orderId: 'o-east', code: '246810'),
+          throwsFormatException,
+        );
+      }
+      expect(api.calls, hasLength(3));
+    });
+
     test('every staff call names its store', () async {
       final api = _Stores();
       final scope = ProviderContainer(

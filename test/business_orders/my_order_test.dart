@@ -36,6 +36,19 @@ Future<ShopServer> _show(
 
 const _done = {'stage': 'HANDED_OVER', 'status': 'COMPLETED'};
 
+class _DeniedOrder extends ShopServer {
+  _DeniedOrder(Json order) : super(orders: [order]);
+  bool denied = false;
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    if (denied && path == '/me/shop-orders/a') {
+      return (200, {'success': false, 'order': orders.single});
+    }
+    return super.read(path, query);
+  }
+}
+
 class _Questions extends ShopServer {
   _Questions(Json order) : super(orders: [order]);
 
@@ -191,6 +204,91 @@ void main() {
       expect(byKey('delivery-fee-accept'), findsNothing);
     },
   );
+
+  const pendingOffer = {
+    'amountGhs': '8.50',
+    'version': 3,
+    'courier': {'kind': 'IN_HOUSE'},
+    'status': 'PENDING',
+    'expiresAt': '2040-12-30T10:00:00Z',
+  };
+  Json delivery([Json more = const {}]) =>
+      _mine({'fulfilment': 'DELIVERY', 'deliveryFee': pendingOffer, ...more});
+
+  for (final change in <String, Json>{
+    'the parcel was dispatched': {'stage': 'OUT_FOR_DELIVERY'},
+    'the shop still has to accept': {'awaitingShop': true},
+    'the payment mode changed': {'payment': 'WAITING'},
+    'the assigned rider changed': {
+      'courier': {'kind': 'COURIER', 'name': 'Rider Two'},
+    },
+  }.entries) {
+    testWidgets('no fee decision when ${change.key}', (t) async {
+      final server = await _show(t, delivery(change.value));
+      expect(byKey('delivery-fee-accept'), findsNothing);
+      expect(byKey('delivery-fee-decline'), findsNothing);
+      expect(find.textContaining('Review by'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+  }
+
+  for (final accept in [true, false]) {
+    testWidgets('decision $accept checks for a missed rider change', (t) async {
+      final server = await _show(t, delivery());
+      await tapKey(t, accept ? 'delivery-fee-accept' : 'delivery-fee-decline');
+      // The server changed the order without a socket event.
+      const other = {'kind': 'COURIER', 'name': 'Rider Two'};
+      server.orders = [
+        delivery({
+          'courier': other,
+          'deliveryFee': {...pendingOffer, 'courier': other, 'version': 4},
+        }),
+      ];
+      await tapKey(t, 'delivery-fee-confirm');
+      expect(server.said, isEmpty);
+      expect(find.textContaining('Rider Two'), findsOneWidget);
+      expect(byKey('delivery-fee-accept'), findsOneWidget);
+    });
+  }
+
+  testWidgets('a refused recheck cannot use an echoed order to approve a fee', (
+    t,
+  ) async {
+    final server = _DeniedOrder(delivery());
+    await showPage(t, server, const ShopOrderScreen(orderId: 'a'));
+    await tapKey(t, 'delivery-fee-accept');
+    server.denied = true;
+    await tapKey(t, 'delivery-fee-confirm');
+    expect(server.said, isEmpty);
+    expect(byKey('delivery-fee-accept'), findsNothing);
+  });
+
+  testWidgets('an unavailable recheck cannot approve the cached fee', (
+    t,
+  ) async {
+    final server = await _show(t, delivery());
+    await tapKey(t, 'delivery-fee-accept');
+    server.down = true;
+    await tapKey(t, 'delivery-fee-confirm');
+    expect(server.said, isEmpty);
+    expect(find.text('Delivery fee accepted.'), findsNothing);
+    expect(byKey('delivery-fee-accept'), findsNothing);
+  });
+
+  testWidgets('store chat does not prompt for a locally expired fee', (
+    t,
+  ) async {
+    final server = _Questions(
+      delivery({
+        'deliveryFee': {...pendingOffer, 'expiresAt': '2020-12-30T10:00:00Z'},
+      }),
+    );
+    await showPage(t, server, const ShopOrderScreen(orderId: 'a'));
+    await tapKey(t, 'my-order-message');
+    expect(find.textContaining('ORD-a · Delivery fee expired'), findsOneWidget);
+    expect(find.textContaining('Review delivery fee'), findsNothing);
+    expect(server.said, isEmpty);
+  });
 
   testWidgets('an expired delivery offer cannot be accepted', (tester) async {
     await _show(

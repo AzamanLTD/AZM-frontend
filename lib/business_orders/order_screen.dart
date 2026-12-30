@@ -289,6 +289,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               () => _api.moveStage(
                 o.id,
                 o.nextStage!,
+                reviewedFee: o.deliveryFee,
                 expectedCourier: o.courier,
               ),
             ),
