@@ -1047,6 +1047,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       stillValid: allowed,
     );
     if (accepted && mounted && _sameSession) {
+      // The person sent this from the banner while another page was in
+      // front. The durable write is not a delivery. Wait for the same server
+      // confirmation as a send from the conversation.
+      _rememberSend(localId, preview: true);
       // A chat that was already open has finished its normal restore.
       _mergeUnsent();
       unawaited(_maybeFetchLinkPreview(localId, value));
@@ -1290,14 +1294,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       ? Future.value()
       : _outbox.save(_myUserId, unsent);
 
-  final _audibleSends = <String, DateTime>{};
+  final _audibleSends = <String, ({DateTime at, bool preview})>{};
 
-  bool get _canCue {
-    if (!mounted ||
-        _denied ||
-        !_sameSession ||
-        !OpenConversations.isInFront(_chatKey) ||
-        _ref.read(authProvider).user?.id.toString() != _myUserId) {
+  bool get _canCue => _cueAllowed(preview: false);
+
+  bool _cueAllowed({required bool preview}) {
+    if (!mounted || _denied || !_sameSession || state.noLongerMember) {
+      return false;
+    }
+    final auth = _ref.read(authProvider);
+    if (auth.user?.id != _myUserId ||
+        (preview && (!auth.isAuthenticated || auth.sessionUnconfirmed)) ||
+        (!preview && !OpenConversations.isInFront(_chatKey))) {
       return false;
     }
     if (_direct && _ref.exists(friendProvider)) {
@@ -1323,15 +1331,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   // Do not play a burst for a restored outbox or a late reconnect.
-  void _rememberSend(String localId) {
-    if (_canCue) _audibleSends[localId] = DateTime.now();
+  void _rememberSend(String localId, {bool preview = false}) {
+    if (_cueAllowed(preview: preview)) {
+      _audibleSends[localId] = (at: DateTime.now(), preview: preview);
+    }
   }
 
   void _soundConfirmed(String localId, String id) {
-    final since = _audibleSends.remove(localId);
-    if (since != null &&
-        DateTime.now().difference(since).abs() < const Duration(seconds: 30) &&
-        _canCue) {
+    final sent = _audibleSends.remove(localId);
+    if (sent != null &&
+        DateTime.now().difference(sent.at).abs() <
+            const Duration(seconds: 30) &&
+        _cueAllowed(preview: sent.preview)) {
       ChatSounds.sent(threadKey: _chatKey, messageId: id);
     }
   }

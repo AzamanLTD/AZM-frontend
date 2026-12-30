@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 import '../providers/sensory_provider.dart';
 import 'foreground_alert.dart';
 
 enum ChatCue { sent, reaction, incoming }
+
+enum SoundCheck { requested, disabled, busy, unavailable }
 
 /// Short feedback for confirmed actions and arrivals. The message is authoritative
 /// even when a platform, a preference or a busy microphone prevents playback.
@@ -81,23 +85,77 @@ abstract final class ChatSounds {
     unawaited(_play(cue, now));
   }
 
-  static Future<void> _play(ChatCue cue, DateTime at) async {
+  /// Preview the same clip and volume policy without creating a message or
+  /// consuming a chat's deduplication key. A player can confirm a request,
+  /// but only the listener can tell whether the device produced sound.
+  static Future<SoundCheck> checkSentSound() async {
+    if (!AzSensory.soundEnabled) return SoundCheck.disabled;
+    if (!_audible) return SoundCheck.busy;
+    return _play(ChatCue.sent, _last[ChatCue.sent]);
+  }
+
+  static Future<SoundCheck> _play(ChatCue cue, DateTime? marker) async {
+    bool current() => _audible && _last[cue] == marker;
     try {
       final override = debugPlayer;
       if (override != null) {
         await override(cue);
-        return;
+        return SoundCheck.requested;
       }
       if (cue == ChatCue.incoming && await ForegroundAlert.handledByPhone()) {
-        return;
+        return SoundCheck.requested;
       }
-      if (!_audible || _last[cue] != at) return;
-      final player = _players.putIfAbsent(cue, AudioPlayer.new);
-      await player.play(AssetSource('audio/${cue.name}.wav'), ctx: _context);
-      if (!_audible) await player.stop();
+      if (!current()) return SoundCheck.busy;
+      final path = 'audio/${cue.name}.wav';
+      final started = Stopwatch()..start();
+      try {
+        await _playSource(cue, AssetSource(path));
+      } catch (_) {
+        // Android's asset player uses a temporary file. If its cached path
+        // failed, try the bundled bytes once with a fresh player and the
+        // same notification policy. Never retry a delayed or silenced cue.
+        if (kIsWeb ||
+            defaultTargetPlatform != TargetPlatform.android ||
+            cue == ChatCue.incoming ||
+            !current() ||
+            started.elapsedMilliseconds > 800) {
+          return SoundCheck.unavailable;
+        }
+        final bytes = await rootBundle.load('assets/$path');
+        if (!current() || started.elapsedMilliseconds > 800) {
+          return SoundCheck.unavailable;
+        }
+        await _playSource(cue, BytesSource(Uint8List.sublistView(bytes)));
+      }
+      return SoundCheck.requested;
     } catch (_) {
       // Sound must never cancel, retry or delay the user's action.
+      return SoundCheck.unavailable;
     }
+  }
+
+  static Future<void> _playSource(ChatCue cue, Source source) async {
+    final player = _players.putIfAbsent(cue, _newPlayer);
+    try {
+      await player.play(source, ctx: _context);
+      if (!_audible) await player.stop();
+    } catch (_) {
+      // A failed native player must not silence every subsequent message.
+      if (identical(_players[cue], player)) {
+        _players.remove(cue);
+        try {
+          await player.dispose();
+        } catch (_) {}
+      }
+      rethrow;
+    }
+  }
+
+  static AudioPlayer Function() _newPlayer = AudioPlayer.new;
+
+  @visibleForTesting
+  static void setFactoryForTesting(AudioPlayer Function() create) {
+    _newPlayer = create;
   }
 
   @visibleForTesting
@@ -108,6 +166,7 @@ abstract final class ChatSounds {
   @visibleForTesting
   static void resetForTesting() {
     debugPlayer = null;
+    _newPlayer = AudioPlayer.new;
     _players.clear();
     _last.clear();
     _recent.clear();

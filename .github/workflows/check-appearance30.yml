@@ -1,0 +1,25 @@
+name: Check Appearance sound setting
+on:
+  push:
+    branches: [fix/sound-follow30]
+permissions:
+  contents: read
+jobs:
+  appearance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test --no-pub --concurrency=1 --update-goldens --plain-name 'appearance ' test/goldens/settings/settings_goldens_test.dart
+      - run: flutter test --no-pub --concurrency=1 --plain-name 'appearance ' test/goldens/settings/settings_goldens_test.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appearance-sound
+          if-no-files-found: error
+          path: test/goldens/settings/appearance_*.png
