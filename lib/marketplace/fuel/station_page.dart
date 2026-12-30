@@ -8,11 +8,19 @@
 // their age. Where the station said nothing, that is what the page says.
 // =============================================================================
 
+import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/business_kit/picture_row.dart' show OnePicture;
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show StoreIdentityPill, StoreWaterline;
+import 'package:azaman/theme/merchant_identity.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
+import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/fuel_board.dart';
@@ -48,11 +56,17 @@ class StationPage extends ConsumerStatefulWidget {
     required this.onReport,
     required this.onRetry,
     this.failed = false,
+    this.logoLeft = false,
+    this.landingKey,
+    this.hideMark,
     this.stationId,
     this.clock = DateTime.now,
   });
 
   final BusinessProfile business;
+  final bool logoLeft;
+  final GlobalKey? landingKey;
+  final ValueListenable<bool>? hideMark;
   final List<StationDetails> stations;
 
   /// The stations did not come, which is not the same as having none.
@@ -74,9 +88,298 @@ class StationPage extends ConsumerStatefulWidget {
   ConsumerState<StationPage> createState() => _StationPageState();
 }
 
+/// The selected station supplies the photo. The business mark keeps its
+/// identity as the station controls scroll underneath it.
+class _StationHeader extends SliverPersistentHeaderDelegate {
+  const _StationHeader({
+    required this.page,
+    required this.station,
+    required this.controller,
+    required this.tier,
+    required this.top,
+    required this.width,
+  });
+
+  final StationPage page;
+  final StationDetails? station;
+  final ScrollController controller;
+  final AzTier tier;
+  final double top, width;
+
+  @override
+  double get minExtent => top + 56;
+  @override
+  double get maxExtent => top + (width * .62).clamp(226.0, 274.0) + 24;
+
+  Widget _banner() {
+    final business = page.business;
+    final picture =
+        station?.place.galleryUrls
+            .where((u) => u.trim().isNotEmpty)
+            .firstOrNull ??
+        business.coverImageUrl;
+    final local = AzVerticalArt(
+      vertical: portholeVerticalForWire('FUEL'),
+      seed: artSeedOf(business.bizId) % 6,
+      livery: business.storefrontAccent,
+    );
+    return picture == null ||
+            picture.trim().isEmpty ||
+            picture == business.logoUrl ||
+            isArtUrl(picture)
+        ? local
+        : AzamanNetworkImage(
+            imageUrl: picture,
+            fit: BoxFit.cover,
+            placeholder: (_, _) => local,
+            errorWidget: (_, _, _) => local,
+          );
+  }
+
+  Widget _mark(AzTwoTone tone, double size) {
+    final business = page.business;
+    final surface = business.storefrontAccent ?? tone.upper.card;
+    final url = business.logoUrl?.trim() ?? '';
+    final fallback = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        storefrontInitials(business.businessName),
+        style: TextStyle(
+          color: merchantInk(surface),
+          fontSize: size * .4,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+    final face = AzSquircle(
+      side: size,
+      color: surface,
+      child: url.isEmpty
+          ? fallback
+          : AzamanNetworkImage(
+              imageUrl: url,
+              fit: BoxFit.contain,
+              width: size,
+              height: size,
+              placeholder: (_, _) => fallback,
+              errorWidget: (_, _, _) => fallback,
+            ),
+    );
+    final hidden = page.hideMark;
+    return IgnorePointer(
+      child: ExcludeSemantics(
+        child: RepaintBoundary(
+          key: page.landingKey,
+          child: KeyedSubtree(
+            key: const ValueKey('business-header-mark'),
+            child: hidden == null
+                ? face
+                : ValueListenableBuilder<bool>(
+                    valueListenable: hidden,
+                    child: face,
+                    builder: (_, hide, child) =>
+                        Opacity(opacity: hide ? 0 : 1, child: child),
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(
+    BuildContext context,
+    double shrinkOffset,
+    bool overlapsContent,
+  ) {
+    final tone = AzTwoToneScope.maybeOf(context)!;
+    final business = page.business;
+    final c = (shrinkOffset / (maxExtent - minExtent)).clamp(0.0, 1.0);
+    final full = tier == AzTier.full;
+    final pin = tier == AzTier.still
+        ? (c < .62 ? 0.0 : 1.0)
+        : Curves.easeInOut.transform(c);
+    final pill = tier == AzTier.still
+        ? pin
+        : Curves.easeInOut.transform(((c - .62) / .33).clamp(0.0, 1.0));
+    final side = (width * .2).clamp(64.0, 78.0);
+    final size = side + (36 - side) * pin;
+    final startX = page.logoLeft ? 25.0 : (width - side) / 2;
+    final pillWidth = math.min(212.0, width - 160);
+    final pillLeft = (width - 48 - pillWidth) / 2;
+    final city = station?.place.city?.trim();
+    return ColoredBox(
+      color: tone.upperFill,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (pill < 1) ...[
+            Positioned(
+              left: 0,
+              right: 0,
+              top: full ? -shrinkOffset * .26 : 0,
+              height: maxExtent,
+              child: ExcludeSemantics(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _banner(),
+                    const ColoredBox(color: Color(0x93000000)),
+                  ],
+                ),
+              ),
+            ),
+            if ((tier == AzTier.still ? pin : c) < .62)
+              Positioned(
+                left: 25,
+                right: 25,
+                top: top + 70 + side - (full ? shrinkOffset * .6 : 0),
+                child: Opacity(
+                  opacity: tier == AzTier.still
+                      ? 1
+                      : 1 -
+                            Curves.easeInOut.transform(
+                              (c / .62).clamp(0.0, 1.0),
+                            ),
+                  child: Column(
+                    crossAxisAlignment: page.logoLeft
+                        ? CrossAxisAlignment.start
+                        : CrossAxisAlignment.center,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: SizedBox(
+                          height: 42,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              business.businessName,
+                              style: const TextStyle(
+                                fontFamily: 'DMSerifDisplay',
+                                fontSize: 36,
+                                color: Colors.white,
+                                height: 1.05,
+                                letterSpacing: -1.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (city != null &&
+                          city.isNotEmpty &&
+                          city != business.businessName)
+                        Text(
+                          city.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            letterSpacing: 1.35,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 44,
+              child: CustomPaint(
+                key: const ValueKey('station-water'),
+                painter: StoreWaterline(
+                  front: tone.upperFill,
+                  rear: Color.lerp(
+                    tone.upperFill,
+                    business.storefrontAccent ?? tone.upper.textSecondary,
+                    .24,
+                  )!,
+                  swell: full ? math.sin(c * math.pi) : 0,
+                ),
+              ),
+            ),
+          ],
+          if (pill > 0)
+            ColoredBox(color: tone.upperFill.withValues(alpha: pill)),
+          if (pill > 0)
+            Positioned(
+              left: pillLeft,
+              width: pillWidth,
+              top: top + 4,
+              height: 48,
+              child: Opacity(
+                opacity: pill,
+                child: StoreIdentityPill(
+                  reservePortrait: true,
+                  business: business,
+                  colors: tone.upper,
+                  controller: controller,
+                ),
+              ),
+            ),
+          Positioned(
+            left: 8,
+            right: 8,
+            top: top + 4,
+            child: Row(
+              children: [
+                if (ModalRoute.of(context)?.canPop ?? false)
+                  AzFrameIconButton(
+                    key: const ValueKey('two_tone_back'),
+                    icon: HugeIconsStroke.arrowLeft01,
+                    label: 'Back',
+                    onTap: () => Navigator.of(context).maybePop(),
+                  ),
+                const Spacer(),
+                AzFrameIconButton(
+                  icon: HugeIconsStroke.share01,
+                  label: 'Share station',
+                  onTap: page.onShare,
+                ),
+                AzFrameIconButton(
+                  icon: HugeIconsStroke.flag01,
+                  label: 'Report station',
+                  onTap: page.onReport,
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            key: const ValueKey('station-mark-position'),
+            left: startX + (pillLeft + 7 - startX) * pin,
+            top: top + 56 - 46 * pin,
+            width: size,
+            height: size,
+            child: _mark(tone, size),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(_StationHeader old) =>
+      old.page != page ||
+      old.station != station ||
+      old.tier != tier ||
+      old.top != top ||
+      old.width != width ||
+      old.controller != controller;
+}
+
 class _StationPageState extends ConsumerState<StationPage> {
   String? _at;
   bool _week = false;
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   List<StationDetails> get _all => [
     for (final s in widget.stations)
@@ -143,56 +446,61 @@ class _StationPageState extends ConsumerState<StationPage> {
   Widget build(BuildContext context) {
     final business = widget.business;
     final station = _station;
-    return AzTwoToneFrame(
-      title: business.businessName,
-      doodles: DoodlePage.marketplace,
-      onRefresh: widget.onRetry,
-      actions: [
-        AzFrameIconButton(
-          icon: HugeIconsStroke.share01,
-          label: 'Share station',
-          onTap: widget.onShare,
-        ),
-        AzFrameIconButton(
-          icon: HugeIconsStroke.flag01,
-          label: 'Report station',
-          onTap: widget.onReport,
-        ),
-      ],
-      upper: (context, tone) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
-        child: station == null
-            ? const SizedBox(width: double.infinity)
-            : _top(tone, SettingsLook.of(tone), station),
-      ),
-      lower: (context, tone) {
-        final look = SettingsLook.of(tone);
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: station == null
-                ? [
-                    widget.failed
-                        ? SettingsProblem(
-                            tone: tone,
-                            text: 'The station did not load.',
-                            onRetry: widget.onRetry,
-                          )
-                        : SettingsNote(
-                            _at == null
-                                ? 'They have not said where they are yet.'
-                                : 'This station is no longer available.',
-                            look: look,
-                          ),
-                    if (!widget.failed) ..._otherStations(tone, look, _all),
-                    const SizedBox(height: 12),
-                    SettingsCard(tone: tone, children: [_reviews(look)]),
-                  ]
-                : _below(tone, look, station),
+    final tier = MediaQuery.disableAnimationsOf(context)
+        ? AzTier.still
+        : azTierOf(context, ref);
+    return PrimaryScrollController(
+      controller: _scroll,
+      child: AzTwoToneFrame(
+        title: business.businessName,
+        doodles: DoodlePage.marketplace,
+        onRefresh: widget.onRetry,
+        headerSliver: SliverPersistentHeader(
+          pinned: true,
+          delegate: _StationHeader(
+            page: widget,
+            station: station,
+            controller: _scroll,
+            tier: tier,
+            top: MediaQuery.paddingOf(context).top,
+            width: MediaQuery.sizeOf(context).width,
           ),
-        );
-      },
+        ),
+        upper: (context, tone) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+          child: station == null
+              ? const SizedBox(width: double.infinity)
+              : _top(tone, SettingsLook.of(tone), station),
+        ),
+        lower: (context, tone) {
+          final look = SettingsLook.of(tone);
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: station == null
+                  ? [
+                      widget.failed
+                          ? SettingsProblem(
+                              tone: tone,
+                              text: 'The station did not load.',
+                              onRetry: widget.onRetry,
+                            )
+                          : SettingsNote(
+                              _at == null
+                                  ? 'They have not said where they are yet.'
+                                  : 'This station is no longer available.',
+                              look: look,
+                            ),
+                      if (!widget.failed) ..._otherStations(tone, look, _all),
+                      const SizedBox(height: 12),
+                      SettingsCard(tone: tone, children: [_reviews(look)]),
+                    ]
+                  : _below(tone, look, station),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -202,54 +510,37 @@ class _StationPageState extends ConsumerState<StationPage> {
     final quiet = look.upperQuietInk;
     final directions = s.place.directionsUrl;
     final dial = s.dial?.toString();
-    final picture =
-        s.place.galleryUrls.where((u) => u.trim().isNotEmpty).firstOrNull ??
-        widget.business.coverImageUrl;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ExcludeSemantics(
-              child: OnePicture(
-                url: (picture ?? '').isEmpty ? null : picture,
-                look: look,
-                side: 72,
-                icon: HugeIconsStroke.fuelStation,
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: MergeSemantics(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (widget.business.isTesting) const TestingTag(),
-                    Text(
-                      _status(s),
-                      key: const ValueKey('station-status'),
-                      style: TextStyle(
-                        color: open == false ? look.danger : ink,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.3,
-                        height: 1.2,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      [
-                        if (s.place.label.trim().isNotEmpty) _name(s),
-                        if (s.address.isNotEmpty) s.address,
-                      ].join(', '),
-                      style: TextStyle(color: quiet, fontSize: 14.5),
-                    ),
-                  ],
+        MergeSemantics(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (widget.business.isTesting) const TestingTag(),
+              Text(
+                _status(s),
+                key: const ValueKey('station-status'),
+                style: TextStyle(
+                  color: open == false ? look.danger : ink,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                  height: 1.2,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (s.place.label.trim().isNotEmpty &&
+                      _name(s) != widget.business.businessName)
+                    _name(s),
+                  if (s.address.isNotEmpty) s.address,
+                ].join(', '),
+                style: TextStyle(color: quiet, fontSize: 14.5),
+              ),
+            ],
+          ),
         ),
         if (directions != null || dial != null) ...[
           const SizedBox(height: 16),

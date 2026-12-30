@@ -301,6 +301,7 @@ class AzTwoToneFrame extends ConsumerWidget {
     this.underTitle,
     this.doodles,
     this.headerBackdrop,
+    this.headerSliver,
     this.plainChips = false,
   });
 
@@ -313,6 +314,10 @@ class AzTwoToneFrame extends ConsumerWidget {
   /// Drawn behind the header only, when the page's cards leave the header as
   /// the one open part of the upper tone. Not used together with [doodles].
   final Widget? headerBackdrop;
+
+  /// Optional first sliver for a page with its own collapsing title and
+  /// controls. The rest of the page still shares one pull-to-refresh scroll.
+  final Widget? headerSliver;
 
   /// See [AzTwoTone.withPlainChips].
   final bool plainChips;
@@ -381,8 +386,12 @@ class AzTwoToneFrame extends ConsumerWidget {
         available >= 380 * MediaQuery.textScalerOf(context).scale(1);
     Widget scroll = CustomScrollView(
       key: scrollKey,
+      controller: headerSliver == null
+          ? null
+          : PrimaryScrollController.maybeOf(context),
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
+        ?headerSliver,
         if (!fixed)
           SliverToBoxAdapter(
             child: ColoredBox(
@@ -477,43 +486,44 @@ class AzTwoToneFrame extends ConsumerWidget {
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ColoredBox(
-                      color: tone.upperFill,
-                      child: _HeaderHeight.measure(
-                        child: Stack(
-                          children: [
-                            if (headerBackdrop != null)
-                              Positioned.fill(child: headerBackdrop!),
-                            if (doodles != null)
-                              Positioned.fill(
-                                child: AzDoodleWallpaper(
-                                  page: doodles!,
-                                  ink: tone.upper.textPrimary,
+                    if (headerSliver == null)
+                      ColoredBox(
+                        color: tone.upperFill,
+                        child: _HeaderHeight.measure(
+                          child: Stack(
+                            children: [
+                              if (headerBackdrop != null)
+                                Positioned.fill(child: headerBackdrop!),
+                              if (doodles != null)
+                                Positioned.fill(
+                                  child: AzDoodleWallpaper(
+                                    page: doodles!,
+                                    ink: tone.upper.textPrimary,
+                                  ),
+                                ),
+                              SafeArea(
+                                bottom: false,
+                                child: _onUpper(
+                                  tone,
+                                  Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _Header(
+                                        title: title,
+                                        titleKey: titleKey,
+                                        actions: actions,
+                                        showBack: canBack,
+                                        onBack: onBack,
+                                      ),
+                                      ?underTitle,
+                                    ],
+                                  ),
                                 ),
                               ),
-                            SafeArea(
-                              bottom: false,
-                              child: _onUpper(
-                                tone,
-                                Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _Header(
-                                      title: title,
-                                      titleKey: titleKey,
-                                      actions: actions,
-                                      showBack: canBack,
-                                      onBack: onBack,
-                                    ),
-                                    ?underTitle,
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
-                    ),
                     if (fixed)
                       ColoredBox(
                         key: const ValueKey('two_tone_upper'),
@@ -536,26 +546,27 @@ class AzTwoToneFrame extends ConsumerWidget {
                           Positioned.fill(child: scroll),
                           // Content scrolling up eases under the header
                           // instead of meeting it at a hard edge.
-                          Positioned(
-                            top: 0,
-                            left: 0,
-                            right: 0,
-                            height: 14,
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topCenter,
-                                    end: Alignment.bottomCenter,
-                                    colors: [
-                                      tone.upperFill,
-                                      tone.upperFill.withValues(alpha: 0),
-                                    ],
+                          if (headerSliver == null)
+                            Positioned(
+                              top: 0,
+                              left: 0,
+                              right: 0,
+                              height: 14,
+                              child: IgnorePointer(
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        tone.upperFill,
+                                        tone.upperFill.withValues(alpha: 0),
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
                         ],
                       ),
                     ),

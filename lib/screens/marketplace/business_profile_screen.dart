@@ -61,6 +61,8 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
     show storeFulfilmentOptionsProvider;
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart'
+    show eatOptionsFor;
 import 'package:azaman/marketplace/browse/store_interests.dart';
 import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/widgets/marketplace/discovery/store_suggestions.dart';
@@ -83,6 +85,7 @@ import 'package:azaman/storefront/models/store_welcome.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/storefront/widgets/store_arrival.dart';
+import 'package:azaman/storefront/widgets/business_tide.dart';
 import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/widgets/marketplace/discovery/stay_events.dart'
     show StayEvents;
@@ -181,6 +184,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   StoreWelcome? _arrival;
   bool _arrived = false;
   bool _showTransition = false;
+  bool _logoLeft = false;
+  final _welcomeSource = GlobalKey();
+  final _landing = GlobalKey();
+  final _businessTide = GlobalKey<BusinessTideState>();
+  final _hideMark = ValueNotifier(false);
   bool _eventsFirst = false;
   String? _firstBasketMode;
 
@@ -212,6 +220,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         welcome = StoreWelcome.fromExperience(await ref.read(source.future));
       }
       if (welcome == null || !mounted) return null;
+      _logoLeft = welcome.logoLeft;
       final live = await experience;
       if (!mounted || live == null || live.pausedByOwner != false) return null;
       final category = (live.vertical ?? b.category).toUpperCase();
@@ -256,9 +265,44 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       _arrived = true;
       _eventsFirst = action == ArrivalAction.events;
     });
+    final enteredAs = ref.read(authProvider).user?.id;
+    void continueService() {
+      if (!mounted ||
+          _business?.id != b.id ||
+          ref.read(authProvider).user?.id != enteredAs ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      switch (action) {
+        case ArrivalAction.dineIn:
+          if (b.selfServiceDineIn) unawaited(_scanTable());
+        case ArrivalAction.seats:
+        case ArrivalAction.parcel:
+          pushWithHorizontalTransition<void>(
+            context,
+            RideSearchScreen(
+              businessProfileId: b.id,
+              initialParcel: action == ArrivalAction.parcel,
+            ),
+          );
+        case ArrivalAction.request:
+          final choices = arrivalStations(b, _stations);
+          if (choices.length == 1 &&
+              choices.single.statusAt(DateTime.now()).open != false) {
+            _openPump(b, choices.single);
+          }
+        default:
+          break;
+      }
+    }
+
+    final tide = _businessTide.currentState;
+    if (tide != null) {
+      tide.depart(continueService);
+    } else {
+      continueService();
+    }
     switch (action) {
-      case ArrivalAction.dineIn:
-        if (b.selfServiceDineIn) unawaited(_scanTable());
       case ArrivalAction.pickup:
       case ArrivalAction.delivery:
         final mode = action == ArrivalAction.pickup
@@ -273,19 +317,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         }
       case ArrivalAction.seats:
       case ArrivalAction.parcel:
-        pushWithHorizontalTransition<void>(
-          context,
-          RideSearchScreen(
-            businessProfileId: b.id,
-            initialParcel: action == ArrivalAction.parcel,
-          ),
-        );
       case ArrivalAction.request:
-        final choices = arrivalStations(b, _stations);
-        if (choices.length == 1 &&
-            choices.single.statusAt(DateTime.now()).open != false) {
-          _openPump(b, choices.single);
-        }
+      case ArrivalAction.dineIn:
       case ArrivalAction.rooms:
       case ArrivalAction.station:
       case ArrivalAction.events:
@@ -361,6 +394,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     _menuLifecycle = AppLifecycleListener(
       onResume: () {
         final business = _business;
+        if (business != null && !widget.asPreview) {
+          ref.invalidate(storeFulfilmentOptionsProvider(business.id));
+          ref.invalidate(arrivalOptionsProvider(business.id));
+        }
         if (business == null ||
             _menuLoading ||
             !const {
@@ -407,6 +444,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   @override
   void dispose() {
+    _hideMark.dispose();
     _menuLifecycle.dispose();
     _eatMenu.dispose();
     // Leaving the store hands search scope back to its world (or the whole
@@ -484,6 +522,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       if (!mounted) return;
       setState(() {
         _arrival = _arrived ? null : arrival;
+        _logoLeft =
+            widget.publishedWelcome?.logoLeft ?? arrival?.logoLeft ?? _logoLeft;
         _arrived = _arrival == null;
         _showTransition = _arrival != null;
         _business = business;
@@ -1023,7 +1063,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
   }
 
-  // ── Banner priority: showcase → coverImageUrl → logo → gradient ────────────
+  // ── Banner priority: showcase → coverImageUrl → fallback ────────────
   String? get _bannerUrl {
     final business = _business;
     if (business == null) return null;
@@ -1031,7 +1071,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final showcase = _showcaseSlides.isNotEmpty
         ? clean(_showcaseSlides.first['mediaUrl'] as String?)
         : null;
-    return showcase ?? clean(business.coverImageUrl) ?? clean(business.logoUrl);
+    return showcase ?? clean(business.coverImageUrl);
   }
 
   bool get _hasCatalog =>
@@ -1152,12 +1192,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
     );
     final selected = _menuMode(business.id, tab != null);
-    final service = widget.asPreview
-        ? null
-        : ref.watch(storeFulfilmentOptionsProvider(business.id)).valueOrNull;
-    final pickup = service?.pickup ?? true;
-    final delivery = service?.delivery ?? true;
+    final status = widget.asPreview ? null : ref.watch(eatOptionsFor(business));
+    final service = status?.isLoading == true ? null : status?.asData?.value;
+    final pickup = service?.pickup ?? widget.asPreview;
+    final delivery = service?.delivery ?? widget.asPreview;
     final mode = switch (selected) {
+      _ when !pickup && !delivery => RestaurantOrderMode.dineIn,
       RestaurantOrderMode.takeaway when !pickup && delivery =>
         RestaurantOrderMode.delivery,
       RestaurantOrderMode.delivery when !delivery && pickup =>
@@ -1175,6 +1215,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         mode: mode,
         colors: colors,
         tab: tab,
+        checkServices: !widget.asPreview,
       ),
       mode: mode,
       pickup: pickup,
@@ -2216,7 +2257,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       s.isEmpty ? s : '${s[0].toUpperCase()}${s.substring(1)}';
 
   /// The photos a hotel page swipes through: the showcase slides, then the
-  /// cover and the logo, with no repeats. Never empty-string entries.
+  /// cover with no repeats. The logo is displayed separately. Never empty-string entries.
   List<String> _stayPhotos(BusinessProfile business) {
     final out = <String>[];
     void add(String? u) {
@@ -2247,6 +2288,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
 
     return StayHotelPage(
+      logoLeft: _logoLeft,
+      landingKey: _landing,
+      hideMark: _hideMark,
       beforeRooms: _eventsFirst ? StayEvents.rail(hotels: [business]) : null,
       publishedDesign: widget.publishedDesign,
       onOpenSections: widget.onOpenSections,
@@ -2280,43 +2324,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   Widget build(BuildContext context) {
     final page = _page(context);
     if (!_showTransition) return page;
-    return AzTierBuilder(
-      builder: (context, tier) {
-        if (tier == AzTier.still ||
-            !AzMotion.of(context).travel ||
-            MediaQuery.disableAnimationsOf(context)) {
-          return page;
-        }
-        final full = tier == AzTier.full;
-        return AnimatedSwitcher(
-          duration: Duration(milliseconds: full ? 380 : 190),
-          switchInCurve: Curves.easeOutCubic,
-          switchOutCurve: Curves.easeInCubic,
-          transitionBuilder: (child, value) {
-            final leaving = child.key == const ValueKey('arrival');
-            final move = Tween<Offset>(
-              begin: Offset(0, leaving ? -.075 : .035),
-              end: Offset.zero,
-            );
-            return IgnorePointer(
-              ignoring: leaving && _arrived,
-              child: FadeTransition(
-                opacity: value,
-                child: full
-                    ? SlideTransition(
-                        position: move.animate(value),
-                        child: child,
-                      )
-                    : child,
-              ),
-            );
-          },
-          child: KeyedSubtree(
-            key: ValueKey(_arrival == null ? 'store' : 'arrival'),
-            child: page,
-          ),
-        );
-      },
+    final tier =
+        AzMotion.of(context).travel && !MediaQuery.disableAnimationsOf(context)
+        ? azTierOf(context, ref)
+        : AzTier.still;
+    return BusinessTide(
+      key: _businessTide,
+      source: _welcomeSource,
+      destination: _landing,
+      hideMark: _hideMark,
+      tier: tier,
+      child: page,
     );
   }
 
@@ -2434,6 +2452,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
     if (_arrival case final config?) {
       return StoreArrival(
+        source: _welcomeSource,
         config: config,
         business: _experienceBusiness,
         stations: _stations,
@@ -2456,6 +2475,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
     if (business.category.toUpperCase() == 'FUEL' && !business.isSuspended) {
       return StationPage(
+        logoLeft: _logoLeft,
+        landingKey: _landing,
+        hideMark: _hideMark,
         business: business,
         // They were asked for by this business, so every one is its own.
         stations: _stations,
@@ -2590,7 +2612,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ordering: ordering,
         componentBrand: business.storefrontAccent,
         branch: _locations.length == 1 ? _locations.single.label : null,
-        onCart: showStoreCart && !page.ordering.atTable
+        onCart:
+            showStoreCart &&
+                !page.ordering.atTable &&
+                page.ordering.serviceIssue == null
             ? () => openStoreBag(context)
             : null,
         actionFor: (dish) => Consumer(
@@ -2600,6 +2625,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               cartProvider.select((cart) => order.countInBasket(cart, dish.id)),
             );
             final price = double.tryParse(dish.priceGhs ?? '');
+            if (order.serviceIssue != null) return const SizedBox.shrink();
             if (order.atTable ||
                 order.hasOptions(dish) ||
                 dish.hasOptions ||
@@ -2623,7 +2649,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         },
         unavailable: {
           for (final entry in menu.entries)
-            if (entry.value.$1.unavailableReason(entry.value.$2)
+            if ((entry.value.$1.unavailableReason(entry.value.$2) ??
+                    page.ordering.serviceIssue)
                 case final reason?)
               entry.key: reason,
         },
@@ -2649,6 +2676,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
 
+    final serviceFailed =
+        isEat &&
+        !widget.asPreview &&
+        ref.watch(eatOptionsFor(_experienceBusiness)).hasError;
     Widget retryMenu() => Semantics(
       liveRegion: true,
       child: Padding(
@@ -2659,6 +2690,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               child: Text(
                 _menuLoading
                     ? 'Checking availability...'
+                    : serviceFailed && !_menuFailed
+                    ? 'Could not confirm pickup and delivery.'
                     : _hasCatalog
                     ? 'Prices and availability may be out of date.'
                     : isEat || category == 'FOOD_BEVERAGE'
@@ -2668,7 +2701,14 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             ),
             TextButton(
               style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: _menuLoading ? null : () => _loadMenu(business.bizId),
+              onPressed: _menuLoading
+                  ? null
+                  : () {
+                      if (serviceFailed) {
+                        ref.invalidate(eatOptionsFor(_experienceBusiness));
+                      }
+                      if (_menuFailed) unawaited(_loadMenu(business.bizId));
+                    },
               child: const Text('Try again'),
             ),
           ],
@@ -2708,6 +2748,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
                 _ => null,
               };
     final frame = StorefrontFrame(
+      logoLeft: _logoLeft,
+      landingKey: _landing,
+      hideMark: _hideMark,
       compactCover: design != null,
       headerBackground: headerFill,
       namesStore:
@@ -2724,7 +2767,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       sliverBodyBuilder: isEat
           ? (context, colors) => [
               SliverToBoxAdapter(
-                child: _menuFailed ? retryMenu() : const SizedBox.shrink(),
+                child: _menuFailed || serviceFailed
+                    ? retryMenu()
+                    : const SizedBox.shrink(),
               ),
               if (!_menuFailed || _hasCatalog)
                 ...eatMenuSlivers(
@@ -2755,7 +2800,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               controller: _eatMenu,
               colors: colors,
               fill: eatTones.lowerFill,
-              backdrop: eatTones.upperFill,
+              // The frame paints an opaque backing that follows the waterline.
+              backdrop: Colors.transparent,
               onOpenMenuBook: _openMenuBook,
             )
           : null,

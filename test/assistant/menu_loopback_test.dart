@@ -1,4 +1,5 @@
 import 'package:azaman/assistant/menu_lookup.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -11,6 +12,31 @@ void main() {
   final network = lab ? http.Client() : null;
   TestWidgetsFlutterBinding.ensureInitialized();
   tearDownAll(() => network?.close());
+  test(
+    'restaurant service choices follow the owner independently of stock',
+    () async {
+      expect(step, isIn(['soldout', 'restore']));
+      const path = '/api/storefront/menu-lab/fulfilment-options';
+      final api = ApiClient(
+        client: MockClient((req) async {
+          expect(req.method, 'GET');
+          expect(req.url.path, path);
+          expect(req.headers.containsKey('Authorization'), isFalse);
+          expect(req.headers.containsKey('x-azaman-business'), isFalse);
+          final request = http.Request(
+            'GET',
+            Uri.parse('http://127.0.0.1:53128$path'),
+          )..followRedirects = false;
+          return http.Response.fromStream(await network!.send(request));
+        }),
+      );
+      final options = await ShopFulfilmentApi(api).confirmedOptions('menu-lab');
+      expect(options.pickup, step == 'restore');
+      expect(options.delivery, isFalse);
+    },
+    skip: !lab,
+  );
+
   test('the public menu follows the kitchen at both scopes', () async {
     expect(step, isIn(['soldout', 'restore']));
     final api = ApiClient(

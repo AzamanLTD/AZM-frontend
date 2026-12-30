@@ -24,6 +24,7 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_renders.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_section_icons.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -702,7 +703,11 @@ class _PrintedDish extends ConsumerWidget {
         (cart) => config.ordering.countInBasket(cart, product.id),
       ),
     );
-    final reason = section.unavailableReason(item);
+    if (config.ordering.checkServices) {
+      ref.watch(eatOptionsFor(config.business));
+    }
+    final reason =
+        section.unavailableReason(item) ?? config.ordering.serviceIssue;
     final price = StorePrice.of(product);
     final priceText = cataloguePriceLabel(product);
     final strong = MediaQuery.highContrastOf(context);

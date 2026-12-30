@@ -913,7 +913,8 @@ class EatDishListRow extends ConsumerWidget {
         (cart) => config.ordering.countInBasket(cart, product.id),
       ),
     );
-    final reason = section.unavailableReason(item);
+    final reason =
+        section.unavailableReason(item) ?? config.ordering.serviceIssue;
     final price = cataloguePriceLabel(product);
     final description = product.description?.trim();
     return Semantics(
@@ -1083,7 +1084,8 @@ class EatDishTile extends ConsumerWidget {
         (cart) => config.ordering.countInBasket(cart, product.id),
       ),
     );
-    final reason = section.unavailableReason(item);
+    final reason =
+        section.unavailableReason(item) ?? config.ordering.serviceIssue;
     final price = cataloguePriceLabel(product);
     return Semantics(
       button: reason == null,

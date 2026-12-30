@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_item_sheet.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
@@ -44,6 +45,7 @@ class EatOrdering {
     required this.mode,
     required this.colors,
     this.tab,
+    this.checkServices = false,
   });
 
   final WidgetRef ref;
@@ -59,6 +61,34 @@ class EatOrdering {
   final DineInTab? tab;
 
   bool get atTable => mode == RestaurantOrderMode.dineIn && tab != null;
+
+  /// A dish sheet can outlive the menu's original service selection.
+  /// A confirmed table bill never needs pickup or delivery.
+  final bool checkServices;
+  String? get serviceIssue {
+    if (!checkServices || atTable) return null;
+    final state = ref.read(eatOptionsFor(business));
+    if (state.isLoading) return 'Checking availability…';
+    final options = state.asData?.value;
+    if (options == null) return 'Availability could not be confirmed';
+    if (!options.pickup && !options.delivery) {
+      return business.selfServiceDineIn
+          ? 'Scan your table code to order'
+          : 'Pickup and delivery unavailable';
+    }
+    if (mode == RestaurantOrderMode.delivery && !options.delivery ||
+        mode == RestaurantOrderMode.takeaway && !options.pickup) {
+      return 'Choose an available service on the menu';
+    }
+    return null;
+  }
+
+  bool _blocked(BuildContext context) {
+    final issue = serviceIssue;
+    if (issue == null) return false;
+    _say(context, issue);
+    return true;
+  }
 
   /// Whether a tap must open the dish's options before it can be added.
   bool needsChoice(BusinessProduct product) {
@@ -97,7 +127,7 @@ class EatOrdering {
       AzamanHaptics.warn();
       return;
     }
-    if (_missingChoices(context, product)) return;
+    if (_blocked(context) || _missingChoices(context, product)) return;
     if (needsChoice(product)) {
       chooseOptions(context, product);
       return;
@@ -127,7 +157,7 @@ class EatOrdering {
         icon: icon,
         colors: colors,
         scrollController: scrollController,
-        unavailableReason: unavailableReason,
+        unavailableReason: unavailableReason ?? serviceIssue,
         unavailableTag: unavailableTag,
         atTable: atTable,
         onAdd: (selections, quantity, note) {
@@ -150,7 +180,11 @@ class EatOrdering {
     int quantity, {
     String? note,
   }) async {
-    if (!product.orderable || _missingChoices(context, product)) return;
+    if (!product.orderable ||
+        _blocked(context) ||
+        _missingChoices(context, product)) {
+      return;
+    }
     final dish = dishes[product.id];
     final unitPrice = dish == null
         ? product.knownPriceUsdc
@@ -235,7 +269,7 @@ class EatOrdering {
       showDragHandle: true,
       builder: (sheetContext) => _ConflictSheet(other: other, colors: colors),
     );
-    if (choice == null || !context.mounted) return;
+    if (choice == null || !context.mounted || _blocked(context)) return;
     final cart = ref.read(cartProvider.notifier);
     if (choice == _Conflict.saveAndStart) {
       saveCartForLater(ref);

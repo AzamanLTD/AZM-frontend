@@ -41,6 +41,9 @@ import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/services/storefront_service.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
+import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/marketplace/shop/shop_storefront_render.dart';
 import 'package:azaman/router/pending_deep_link.dart';
@@ -80,6 +83,7 @@ class _Client extends ApiClient {
   /// map: an older server's menu with no priceGhs key.
   final Map<String, String?>? menuGhs;
   final requested = <String>[];
+  Map<String, bool>? options;
   List<Map<String, dynamic>>? shelves;
 
   /// The `GET /business/:bizId/experience` answer (AZM-backend #448); null
@@ -114,6 +118,9 @@ class _Client extends ApiClient {
     bool requireAuth = true,
   }) async {
     requested.add(endpoint);
+    if (endpoint == '/storefront/biz-1/fulfilment-options' && options != null) {
+      return _json(200, {'success': true, 'options': options});
+    }
     if (endpoint == '/storefront/biz-1/shelves' && shelves != null) {
       return _json(200, {
         'success': true,
@@ -176,8 +183,10 @@ class _Client extends ApiClient {
 }
 
 class _Service extends BusinessService {
-  _Service(this.category, ApiClient client) : super(apiClient: client);
+  _Service(this.category, ApiClient client, this.selfServiceDineIn)
+    : super(apiClient: client);
   final String category;
+  final bool selfServiceDineIn;
 
   @override
   Future<BusinessProfile?> getBusinessByBizId(String bizId) async =>
@@ -186,6 +195,7 @@ class _Service extends BusinessService {
         'bizId': 'BIZ-TEST01',
         'businessName': 'Asanka Kitchen',
         'category': category,
+        'selfServiceDineIn': selfServiceDineIn,
         'isVerified': true,
         'isSuspended': false,
         'kybStatus': 'VERIFIED',
@@ -208,6 +218,7 @@ class _Service extends BusinessService {
 Future<ProviderContainer> _pump(
   WidgetTester tester, {
   required String category,
+  bool selfServiceDineIn = false,
   StorePresentation? publishedDesign,
   String? sharedProduct,
   List<Map<String, dynamic>>? menu,
@@ -241,7 +252,7 @@ Future<ProviderContainer> _pump(
           bizId: 'BIZ-TEST01',
           initialProductId: sharedProduct,
           publishedDesign: publishedDesign,
-          service: _Service(category, client),
+          service: _Service(category, client, selfServiceDineIn),
         ),
       ),
     ),
@@ -255,6 +266,111 @@ Future<ProviderContainer> _pump(
 }
 
 void main() {
+  testWidgets(
+    'QR ordering stays available on a failed service read and retry restores only confirmed modes',
+    (tester) async {
+      late _Client api;
+      await _pump(
+        tester,
+        category: 'FOOD_BEVERAGE',
+        selfServiceDineIn: true,
+        menuGhs: {'p1': '35.00'},
+        onClient: (client) => api = client,
+      );
+      EatModeSwitch modes() =>
+          tester.widget<EatModeSwitch>(find.byType(EatModeSwitch));
+      expect(modes().pickup, isFalse);
+      expect(modes().delivery, isFalse);
+      expect(find.text('Scan'), findsOneWidget);
+      expect(
+        find.text('Could not confirm pickup and delivery.'),
+        findsOneWidget,
+      );
+      api.options = {'pickup': false, 'delivery': true};
+      final retry = find.text('Try again');
+      await tester.ensureVisible(retry);
+      await tester.pumpAndSettle();
+      await tester.tap(retry);
+      await tester.pumpAndSettle();
+      expect(retry, findsNothing);
+      expect(modes().pickup, isFalse);
+      expect(modes().delivery, isTrue);
+      expect(modes().mode, RestaurantOrderMode.delivery);
+    },
+  );
+
+  for (final (pickup, delivery, expected) in [
+    (false, false, RestaurantOrderMode.dineIn),
+    (false, true, RestaurantOrderMode.delivery),
+    (true, false, RestaurantOrderMode.takeaway),
+  ]) {
+    testWidgets(
+      'the public menu respects the available services for $expected',
+      (tester) async {
+        final container = await _pump(
+          tester,
+          category: 'FOOD_BEVERAGE',
+          selfServiceDineIn: true,
+          menuGhs: {'p1': '35.00'},
+          onClient: (api) =>
+              api.options = {'pickup': pickup, 'delivery': delivery},
+        );
+        final modes = tester.widget<EatModeSwitch>(find.byType(EatModeSwitch));
+        expect(modes.mode, expected);
+        expect(modes.pickup, pickup);
+        expect(modes.delivery, delivery);
+        if (!pickup && !delivery) {
+          expect(find.byKey(const Key('eat-scan-row')), findsOneWidget);
+          expect(find.text('Scan'), findsOneWidget);
+        }
+        final row = find.byKey(const Key('eat-dish-p1')).first;
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        await tester.tap(row);
+        await tester.pump();
+        expect(
+          container.read(cartProvider).itemCount,
+          pickup || delivery ? 1 : 0,
+        );
+        if (pickup || delivery) {
+          expect(
+            container.read(cartProvider).fulfilment,
+            expected.basketChoice,
+          );
+          container.read(cartProvider.notifier).clearCart();
+        }
+      },
+    );
+  }
+
+  testWidgets(
+    'a shared dish cannot use the old tray action after the restaurant goes table-only',
+    (tester) async {
+      late _Client api;
+      final container = await _pump(
+        tester,
+        category: 'FOOD_BEVERAGE',
+        selfServiceDineIn: true,
+        sharedProduct: 'p1',
+        menuGhs: {'p1': '35.00'},
+        onClient: (client) {
+          api = client;
+          client.options = {'pickup': true, 'delivery': false};
+        },
+      );
+      final put = find.byKey(const Key('serve-put'));
+      final old = tester.widget<FilledButton>(put).onPressed!;
+      api.options = {'pickup': false, 'delivery': false};
+      container.invalidate(arrivalOptionsProvider('biz-1'));
+      await tester.pump();
+      await tester.pump();
+      expect(tester.widget<FilledButton>(put).onPressed, isNull);
+      old();
+      await tester.pump();
+      expect(container.read(cartProvider).items, isEmpty);
+    },
+  );
+
   testWidgets(
     'a hotel follow refreshes the rail only after the server confirms it',
     (tester) async {

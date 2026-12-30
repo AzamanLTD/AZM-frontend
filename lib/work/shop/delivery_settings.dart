@@ -4,6 +4,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:flutter/material.dart';
@@ -11,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 bool canSetDelivery(StaffAccess access) =>
-    access.business.category == 'RETAIL' &&
+    const {'RETAIL', 'FOOD_BEVERAGE'}.contains(access.business.category) &&
     access.canAny(const ['retail.manage', 'storefront.manage']);
 
 const _path = '/business-os/shop/fulfilment-settings';
@@ -19,13 +20,19 @@ const _path = '/business-os/shop/fulfilment-settings';
 typedef _Plan = ({bool own, String primary, String backup});
 typedef _Options = ({bool pickup, bool delivery, _Plan? plan});
 
-String? _problem(_Options options) {
-  if (!options.pickup && !options.delivery) {
+String? _problem(
+  _Options options, {
+  required bool restaurant,
+  required bool tableOrdering,
+}) {
+  if (!options.pickup && !options.delivery && !tableOrdering) {
     return 'Keep pickup or delivery on.';
   }
   final plan = options.plan;
   if (plan == null) {
-    return options.delivery ? 'Choose a rider or a courier.' : null;
+    return options.delivery && !restaurant
+        ? 'Choose a rider or a courier.'
+        : null;
   }
   if (plan.primary.isEmpty && plan.backup.isNotEmpty) {
     return 'Enter the primary service first.';
@@ -47,7 +54,7 @@ String? _problem(_Options options) {
 }
 
 // Private responses must be complete. Never replace an unreadable plan with defaults.
-_Options _read(Json response) {
+_Options _read(Json response, {required bool restaurant}) {
   final values = readMap(response['options']);
   final raw = values['deliveryPlan'];
   _Plan? plan;
@@ -68,9 +75,16 @@ _Options _read(Json response) {
     delivery: values['delivery'] as bool,
     plan: plan,
   );
-  // A shop may not yet have set up its delivery team.
-  if ((!options.pickup && !options.delivery) ||
-      (plan != null && _problem(options) != null)) {
+  // A restaurant may need to restore a service after QR ordering was
+  // switched off. Read the saved values even when they can no longer be set.
+  if ((!restaurant && !options.pickup && !options.delivery) ||
+      (plan != null &&
+          _problem(
+                options,
+                restaurant: restaurant,
+                tableOrdering: restaurant,
+              ) !=
+              null)) {
     throw const FormatException();
   }
   return options;
@@ -99,21 +113,36 @@ class DeliverySettings extends ConsumerWidget {
                 text: 'Check access to this shop.',
                 onRetry: () => ref.invalidate(staffAccessProvider),
               )
-            : SettingsNote('Open a shop you can manage in Work.', look: look),
+            : SettingsNote(
+                'Open a shop or restaurant you can manage in Work.',
+                look: look,
+              ),
       );
     }
     return _Editor(
       key: ValueKey(businessId),
       business: access.business.businessName,
+      restaurant: access.business.category == 'FOOD_BEVERAGE',
+      tableOrdering:
+          access.business.category == 'FOOD_BEVERAGE' &&
+          access.business.selfServiceDineIn,
       id: businessId,
     );
   }
 }
 
 class _Editor extends ConsumerStatefulWidget {
-  const _Editor({super.key, required this.id, required this.business});
+  const _Editor({
+    super.key,
+    required this.id,
+    required this.business,
+    required this.restaurant,
+    required this.tableOrdering,
+  });
   final String id;
   final String business;
+  final bool restaurant;
+  final bool tableOrdering;
 
   @override
   ConsumerState<_Editor> createState() => _EditorState();
@@ -149,7 +178,10 @@ class _EditorState extends ConsumerState<_Editor> {
       notice = null;
     });
     try {
-      final values = _read(await api.read(_path));
+      final values = _read(
+        await api.read(_path),
+        restaurant: widget.restaurant,
+      );
       if (!mounted) return;
       current = values;
       pickup = values.pickup;
@@ -158,7 +190,7 @@ class _EditorState extends ConsumerState<_Editor> {
       primary.text = values.plan?.primary ?? '';
       backup.text = values.plan?.backup ?? '';
     } catch (_) {
-      notice = 'Could not read the delivery settings for this shop.';
+      notice = 'Could not read the delivery settings for this business.';
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -177,7 +209,11 @@ class _EditorState extends ConsumerState<_Editor> {
   Future<void> _save() async {
     if (busy || current == null) return;
     final wanted = draft;
-    final error = _problem(wanted);
+    final error = _problem(
+      wanted,
+      restaurant: widget.restaurant,
+      tableOrdering: widget.tableOrdering,
+    );
     if (error != null) {
       setState(() => notice = error);
       return;
@@ -201,12 +237,15 @@ class _EditorState extends ConsumerState<_Editor> {
       notice = null;
     });
     try {
-      final saved = _read(await api.patch(_path, body));
+      final saved = _read(
+        await api.patch(_path, body),
+        restaurant: widget.restaurant,
+      );
       if (!mounted) return;
       ref.invalidate(storeFulfilmentOptionsProvider(widget.id));
+      ref.invalidate(arrivalOptionsProvider(widget.id));
       if (saved != wanted) {
-        notice =
-            'The shop settings changed. Reload to check the latest options.';
+        notice = 'These settings changed. Reload to check the latest options.';
       } else {
         current = saved;
         notice = 'Delivery settings saved.';
@@ -318,7 +357,9 @@ class _EditorState extends ConsumerState<_Editor> {
               option(
                 HugeIconsStroke.store01,
                 'Pickup',
-                'Collect at the shop',
+                widget.restaurant
+                    ? 'Collect at the restaurant'
+                    : 'Collect at the shop',
                 pickup,
                 (v) => pickup = v,
               ),
@@ -331,6 +372,13 @@ class _EditorState extends ConsumerState<_Editor> {
               ),
             ],
           ),
+          if (widget.restaurant)
+            SettingsNote(
+              widget.tableOrdering
+                  ? 'Turn off both services to take orders only at a table. Customers can scan the table code.'
+                  : 'Keep pickup or delivery on unless table QR ordering is enabled.',
+              look: look,
+            ),
           if (delivery) ...[
             SettingsGroupTitle('Who delivers?', look: look),
             SettingsCard(

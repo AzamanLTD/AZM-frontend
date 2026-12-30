@@ -1,9 +1,10 @@
 /// Versioned Studio input. Availability is never granted by this document.
 class StoreWelcome {
-  const StoreWelcome._(this.template, this.palette, this.motion);
+  const StoreWelcome._(this.template, this.palette, this.motion, this.logoLeft);
   final String template;
   final String palette;
   final String motion;
+  final bool logoLeft;
 
   static StoreWelcome? fromExperience(Object? data) {
     if (data is! Map ||
@@ -23,6 +24,7 @@ class StoreWelcome {
       raw['template'] as String,
       raw['palette'] as String,
       raw['motion'] as String,
+      data['welcomePlacement'] == 'left',
     );
   }
 }

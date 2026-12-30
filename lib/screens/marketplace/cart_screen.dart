@@ -375,8 +375,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
   }
 
+  late final AppLifecycleListener _services;
+
+  @override
+  void initState() {
+    super.initState();
+    _services = AppLifecycleListener(
+      onResume: () {
+        final id = ref.read(cartProvider).businessProfileId;
+        if (id != null) ref.invalidate(storeFulfilmentOptionsProvider(id));
+      },
+    );
+  }
+
   @override
   void dispose() {
+    _services.dispose();
     _answerPayment(false);
     _deliveryAddressCtrl.dispose();
     _orderNotesCtrl.dispose();
@@ -546,10 +560,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
+  bool _serviceAvailable(CartState cart) {
+    final id = cart.businessProfileId;
+    if (id == null) return false;
+    final state = ref.read(storeFulfilmentOptionsProvider(id));
+    if (state.isLoading) return false;
+    final options = state.asData?.value;
+    if (options == null) return false;
+    return cart.fulfilment == 'DELIVERY' ? options.delivery : options.pickup;
+  }
+
   /// Whether the basket can be sent; says what is missing when it cannot.
   bool _readyToSend() {
     final cart = ref.read(cartProvider);
     if (cart.isEmpty || cart.businessProfileId == null) return false;
+    if (!_serviceAvailable(cart)) return false;
     if (widget.external && cart.checkoutCurrency != 'GHS') return false;
     if (cart.fulfilment == 'DELIVERY' && _addressId == null) {
       AzamanHaptics.warn();
@@ -853,6 +878,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         // outcome must never be worded as "the order definitely failed",
         // and an identity-bearing retry stays armed with the same key.
         final failure = StorefrontService.classifyStorefrontFailure(e);
+        if (e is ApiException &&
+            const {
+              'PICKUP_UNAVAILABLE',
+              'DELIVERY_UNAVAILABLE',
+            }.contains(e.code)) {
+          ref.invalidate(
+            storeFulfilmentOptionsProvider(cart.businessProfileId!),
+          );
+        }
         // Refusals the server says plainly were made before anything was
         // written: cedi payment not switched on, the shop closed today.
         final plain = _plainRefusal(e);
@@ -1821,7 +1855,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               const SizedBox(height: 12),
             ],
           ],
-          if (cart.fulfilment == 'DELIVERY') ...[
+          if (cart.fulfilment == 'DELIVERY' && _serviceAvailable(cart)) ...[
             Container(
               decoration: BoxDecoration(
                 color: colors.surface,
@@ -2109,7 +2143,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               Expanded(
                 child: FilledButton(
                   key: const ValueKey('cart-send-direct'),
-                  onPressed: _displayTotal(cart) == null
+                  onPressed:
+                      _displayTotal(cart) == null || !_serviceAvailable(cart)
                       ? null
                       : () => _placeOrder(receipt, direct: true),
                   style: FilledButton.styleFrom(
@@ -2141,6 +2176,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     Map<String, String>? forms, {
     required bool reviewing,
   }) {
+    if (cart.businessProfileId case final id?) {
+      ref.watch(storeFulfilmentOptionsProvider(id));
+    }
     final duration = MotionTokens.accessibleDuration(
       context,
       MotionTokens.control,
@@ -2172,6 +2210,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                   onPressed:
                       _isPlacingOrder ||
                           cart.isCheckingOut ||
+                          !_serviceAvailable(cart) ||
                           _waitsForCount ||
                           _displayTotal(cart) == null
                       ? null

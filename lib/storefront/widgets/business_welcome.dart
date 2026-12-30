@@ -1,4 +1,6 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:azaman/storefront/widgets/business_tide.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/theme/az_motion.dart';
@@ -29,6 +31,7 @@ class BusinessWelcome extends StatelessWidget {
   const BusinessWelcome({
     super.key,
     required this.name,
+    this.source,
     this.location,
     this.logoUrl,
     required this.brand,
@@ -42,6 +45,7 @@ class BusinessWelcome extends StatelessWidget {
   });
 
   final String name;
+  final GlobalKey? source;
   final String? location;
   final String? logoUrl;
   final Color brand;
@@ -82,42 +86,84 @@ class BusinessWelcome extends StatelessWidget {
               final inset = bounds.maxWidth < 360 ? 20.0 : 26.0;
               final side = bounds.maxWidth < 360 ? 88.0 : 106.0;
 
-              return SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Stack(
+              return ClipRect(
+                child: TweenAnimationBuilder<double>(
+                  duration: duration,
+                  tween: Tween(
+                    begin: tier == AzTier.still ? 1.0 : 0.0,
+                    end: 1.0,
+                  ),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        _identity(
+                          height,
+                          inset,
+                          side,
+                          palette,
+                          safe,
+                          full,
+                          title,
+                          place,
+                        ),
                         TweenAnimationBuilder<double>(
+                          duration: duration,
                           tween: Tween(
                             begin: tier == AzTier.still ? 1.0 : 0.0,
                             end: 1.0,
                           ),
-                          duration: duration,
-                          builder: (context, progress, child) => Opacity(
-                            opacity: tier == AzTier.lite
-                                ? .4 + .6 * Curves.easeOut.transform(progress)
-                                : 1,
-                            child: CustomPaint(
-                              painter: _Wash(
-                                palette.ink,
-                                full ? progress : 1,
-                                template == 'curtain',
+                          child: _body(palette, safe, inset),
+                          builder: (context, t, child) {
+                            final shown = full
+                                ? const Interval(
+                                    .60,
+                                    .98,
+                                    curve: Curves.easeOut,
+                                  ).transform(t)
+                                : t;
+                            return Opacity(
+                              alwaysIncludeSemantics: true,
+                              opacity: shown,
+                              child: Transform.translate(
+                                offset: Offset(0, full ? 10 * (1 - shown) : 0),
+                                child: child,
                               ),
-                              child: child,
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  builder: (context, t, content) {
+                    final rise = full
+                        ? const Interval(
+                            0,
+                            .73,
+                            curve: Curves.easeInOutCubic,
+                          ).transform(t)
+                        : 1.0;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (full && rise < 1)
+                          ColoredBox(
+                            color: palette.ink,
+                            child: CustomPaint(
+                              key: const Key('welcome-fill'),
+                              painter: BusinessWater(
+                                level:
+                                    (template == 'curtain' ? .76 : .56) *
+                                        (1 - rise) -
+                                    .07 * rise,
+                                ink: palette.ink,
+                                paper: palette.paper,
+                                phase: t,
+                                energy: math.sin(math.pi * rise),
+                              ),
                             ),
                           ),
-                          child: _identity(
-                            height,
-                            inset,
-                            side,
-                            palette,
-                            safe,
-                            full,
-                            title,
-                            place,
-                          ),
-                        ),
+                        content!,
                         PositionedDirectional(
                           top: safe.top + 4,
                           start: safe.left + 10,
@@ -130,7 +176,7 @@ class BusinessWelcome extends StatelessWidget {
                               width: 48,
                               height: 48,
                             ),
-                            color: palette.paper,
+                            color: rise < .84 ? palette.paper : palette.ink,
                             icon: const Icon(
                               HugeIconsStroke.arrowLeft01,
                               size: 25,
@@ -138,29 +184,8 @@ class BusinessWelcome extends StatelessWidget {
                           ),
                         ),
                       ],
-                    ),
-                    TweenAnimationBuilder<double>(
-                      duration: full
-                          ? const Duration(milliseconds: 440)
-                          : duration,
-                      tween: Tween(
-                        begin: tier == AzTier.still ? 1.0 : 0.0,
-                        end: 1.0,
-                      ),
-                      curve: Curves.easeOut,
-                      builder: (context, t, body) {
-                        if (tier == AzTier.still) return body!;
-                        return Opacity(
-                          opacity: .4 + .6 * t,
-                          child: Transform.translate(
-                            offset: Offset(0, full ? (1 - t) * 10 : 0),
-                            child: body,
-                          ),
-                        );
-                      },
-                      child: _body(palette, safe, inset),
-                    ),
-                  ],
+                    );
+                  },
                 ),
               );
             },
@@ -189,40 +214,67 @@ class BusinessWelcome extends StatelessWidget {
         48,
       ),
       child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _mark(full, _logo(title, palette, side)),
-            const SizedBox(height: 13),
-            Semantics(
-              header: true,
-              child: Text(
-                title,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'DMSerifDisplay',
-                  fontSize: side == 106 ? 46 : 38,
-                  letterSpacing: -1.6,
-                  height: 1.04,
-                  color: palette.paper,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: full ? 0.0 : 1.0, end: 1.0),
+          duration: full ? const Duration(milliseconds: 940) : Duration.zero,
+          builder: (context, t, child) {
+            final shown = const Interval(
+              .37,
+              .83,
+              curve: Curves.easeOutCubic,
+            ).transform(t);
+            return Opacity(
+              alwaysIncludeSemantics: true,
+              opacity: shown,
+              child: Transform.translate(
+                offset: Offset(0, (1 - shown) * 16),
+                child: child,
+              ),
+            );
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _mark(
+                full,
+                WelcomeMark(
+                  key: source,
+                  paper: palette.paper,
+                  ink: palette.ink,
+                  child: _logo(title, palette, side),
                 ),
               ),
-            ),
-            if (place.isNotEmpty) ...[
-              const SizedBox(height: 15),
-              Text(
-                place.toUpperCase(),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontFamily: 'Inter',
-                  color: palette.paper,
-                  fontSize: 11,
-                  letterSpacing: 1.4,
-                  fontWeight: FontWeight.w800,
+              const SizedBox(height: 13),
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'DMSerifDisplay',
+                    fontSize: side == 106 ? 46 : 38,
+                    letterSpacing: -1.6,
+                    height: 1.04,
+                    color: palette.ink,
+                  ),
                 ),
               ),
+              if (place.isNotEmpty) ...[
+                const SizedBox(height: 15),
+                Text(
+                  place.toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: 'Inter',
+                    color: palette.ink,
+                    fontSize: 11,
+                    letterSpacing: 1.4,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     ),
@@ -283,13 +335,15 @@ class BusinessWelcome extends StatelessWidget {
   );
 
   Widget _mark(bool full, Widget logo) => TweenAnimationBuilder<double>(
-    duration: full
-        ? Duration(milliseconds: motion == 'reveal' ? 650 : 680)
-        : Duration.zero,
+    duration: full ? const Duration(milliseconds: 940) : Duration.zero,
     tween: Tween(begin: full ? 0.0 : 1.0, end: 1.0),
-    curve: motion == 'reveal'
-        ? const Cubic(.2, .7, .1, 1)
-        : const Cubic(.26, .79, .3, 1),
+    curve: Interval(
+      .33,
+      .87,
+      curve: motion == 'reveal'
+          ? const Cubic(.2, .7, .1, 1)
+          : const Cubic(.26, .79, .3, 1),
+    ),
     builder: (context, t, mark) {
       if (!full || t == 1) return mark!;
       if (motion == 'reveal') {
@@ -309,7 +363,7 @@ class BusinessWelcome extends StatelessWidget {
 
   Widget _logo(String title, _Colors palette, double side) {
     final url = logoUrl?.trim() ?? '';
-    final initials = merchantInitials(title.replaceAll(' & ', ' '));
+    final initials = storefrontInitials(title);
     final fallback = Center(
       child: FittedBox(
         fit: BoxFit.scaleDown,
@@ -317,7 +371,7 @@ class BusinessWelcome extends StatelessWidget {
           initials,
           style: TextStyle(
             fontFamily: 'DMSerifDisplay',
-            color: palette.ink,
+            color: palette.paper,
             fontSize: side * .45,
             height: 1,
           ),
@@ -327,7 +381,7 @@ class BusinessWelcome extends StatelessWidget {
     return ExcludeSemantics(
       child: AzSquircle(
         side: side,
-        color: palette.paper,
+        color: palette.ink,
         child: Padding(
           padding: const EdgeInsets.all(8),
           child: url.isEmpty
@@ -458,54 +512,4 @@ class _Reveal extends CustomClipper<Rect> {
       Rect.fromLTWH(0, 0, size.width * progress, size.height);
   @override
   bool shouldReclip(_Reveal old) => old.progress != progress;
-}
-
-/// The two paths share the top edge and move together as the colour settles.
-class _Wash extends CustomPainter {
-  const _Wash(this.ink, this.progress, this.curtain);
-  final Color ink;
-  final double progress;
-  final bool curtain;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final t = progress;
-    final rise = const Cubic(
-      .27,
-      .82,
-      .17,
-      1,
-    ).transform((t / .72).clamp(0.0, 1.0));
-    final depth = curtain ? .32 + .68 * rise : 1.0;
-    final wave = t < .58
-        ? .3 + .9 * t / .58
-        : t < .85
-        ? 1.2 - .28 * (t - .58) / .27
-        : .92 + .08 * (t - .85) / .15;
-    final base = (size.height - 18) * depth;
-    canvas.save();
-    canvas.scale(size.width / 390, 1);
-    canvas.translate(0, base);
-    canvas.scale(1, wave);
-    final top = -base / wave;
-    final shadow = Path()
-      ..moveTo(0, top)
-      ..lineTo(390, top)
-      ..lineTo(390, 26)
-      ..cubicTo(261, -10, 178, 55, 0, 18)
-      ..close();
-    final front = Path()
-      ..moveTo(0, top)
-      ..lineTo(390, top)
-      ..lineTo(390, 14)
-      ..cubicTo(244, 47, 158, -5, 0, 23)
-      ..close();
-    canvas.drawPath(shadow, Paint()..color = ink.withValues(alpha: .25));
-    canvas.drawPath(front, Paint()..color = ink);
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_Wash old) =>
-      old.ink != ink || old.progress != progress || old.curtain != curtain;
 }

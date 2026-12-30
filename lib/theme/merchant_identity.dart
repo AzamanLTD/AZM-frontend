@@ -13,3 +13,12 @@ String merchantInitials(String name) => name
     .take(2)
     .map((word) => word.characters.first.toUpperCase())
     .join();
+
+/// Keep the same letters from the welcome through the collapsed masthead.
+/// In a name such as Palm & Pepper the ampersand is not an initial.
+String storefrontInitials(String name) {
+  final letters = merchantInitials(
+    name.split(RegExp(r'\s+')).where((part) => part != '&').join(' '),
+  );
+  return letters.isEmpty ? '—' : letters;
+}
