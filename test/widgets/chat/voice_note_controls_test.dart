@@ -42,6 +42,9 @@ class _Player extends Fake implements AudioPlayer {
   bool failSeek = false;
   bool failPause = false;
   bool failRelease = false;
+  bool failCleanup = false;
+  @override
+  PlayerState state = PlayerState.stopped;
   int stops = 0;
   int resumes = 0;
   int pauses = 0;
@@ -89,7 +92,9 @@ class _Player extends Fake implements AudioPlayer {
   @override
   Future<void> stop() async {
     stops++;
-    if (failRelease) throw StateError('Cannot stop');
+    if (failRelease || state == PlayerState.disposed) {
+      throw StateError('Cannot stop');
+    }
     states.add(PlayerState.stopped);
   }
 
@@ -98,7 +103,9 @@ class _Player extends Fake implements AudioPlayer {
     disposals++;
     if (failRelease) throw StateError('Cannot dispose');
     if (disposing != null) await disposing!.future;
+    state = PlayerState.disposed;
     await Future.wait([states.close(), positions.close()]);
+    if (failCleanup) throw StateError('Listener cleanup failed');
   }
 }
 
@@ -514,6 +521,23 @@ void main() {
       expect(players.last.resumes, 1);
     },
   );
+
+  testWidgets('listener cleanup after release never blocks subsequent notes', (
+    tester,
+  ) async {
+    rows = [note(2), note(1)];
+    await thread(tester);
+    await tester.tap(inNote(1, play));
+    await tester.pumpAndSettle();
+    final old = players.single
+      ..failPause = true
+      ..failCleanup = true;
+    await tester.tap(inNote(2, play));
+    await tester.pumpAndSettle();
+    expect(old.state, PlayerState.disposed);
+    expect(old.stops, 0);
+    expect(players.last.resumes, 1);
+  });
 
   for (final clear in [false, true]) {
     testWidgets('pre-play cue survives row recycling (cleared: $clear)', (

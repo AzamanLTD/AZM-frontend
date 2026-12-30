@@ -777,9 +777,10 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
       await player.dispose();
       _unreleased.remove(player);
     } catch (_) {
-      // Never assume silence after an unsuccessful platform call.
+      // The native player can be released before listener cleanup fails.
+      // Stopping an already disposed instance would fail on every retry.
       try {
-        await player.stop();
+        if (player.state != PlayerState.disposed) await player.stop();
         _unreleased.remove(player);
       } catch (_) {
         _unreleased.add(player);
