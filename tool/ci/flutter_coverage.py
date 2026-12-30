@@ -10,7 +10,7 @@ import tempfile
 
 
 def attempt(files, report):
-    cmd = [shutil.which("flutter") or "flutter", "test", "--coverage", "--concurrency=1",
+    cmd = [shutil.which("flutter") or "flutter", "test", "--no-pub", "--coverage", "--concurrency=1",
            "--coverage-path=" + str(report), "--reporter=github", *files]
     saw_segfault = False
     other_failure = False
@@ -46,8 +46,14 @@ def run(files, output):
     output.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         reports = []
-        for start in range(0, len(files), 80):
-            batch = files[start:start + 80]
+        # Reproduce the Linux engine shutdown failure in a fresh process,
+        # without losing diagnostics or skipping the suite or its coverage.
+        labs = "test/labs/settings_labs_entry_test.dart"
+        separate = [labs] if labs in files else []
+        remaining = [path for path in files if path != labs]
+        batches = [separate] if separate else []
+        batches.extend(remaining[i:i + 80] for i in range(0, len(remaining), 80))
+        for start, batch in enumerate(batches):
             report = Path(folder) / f"{start}.info"
             outcome = attempt(batch, report)
             if outcome == "teardown":

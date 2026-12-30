@@ -16,7 +16,7 @@ import 'package:azaman/screens/support_screen.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  Future<ProviderContainer> pump(
+  Future<void> pump(
     WidgetTester tester, {
     Map<String, Object> prefs = const {},
   }) async {
@@ -29,20 +29,23 @@ void main() {
       }
       return p;
     }))!;
-    final container = ProviderContainer(
-      overrides: [
-        themeProvider.overrideWith((ref) => tp),
-        currentUserProvider.overrideWith((ref) => Stream.value(null)),
-      ],
-    );
-    addTearDown(container.dispose);
     await tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
+      ProviderScope(
+        overrides: [
+          themeProvider.overrideWith((ref) => tp),
+          currentUserProvider.overrideWith((ref) => Stream.value(null)),
+        ],
         child: const MaterialApp(home: SupportScreen()),
       ),
     );
-    return container;
+  }
+
+  // Finish the route, dispose the scope while the tester is still alive
+  // and drain work left by the page before the coverage collector takes over.
+  Future<void> closePages(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   }
 
   Future<void> reveal(WidgetTester tester, Finder f) async {
@@ -65,6 +68,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await reveal(tester, find.text('Early features'));
     expect(find.text('None on'), findsOneWidget);
+    await closePages(tester);
   });
 
   testWidgets('entry counts flags that are on', (tester) async {
@@ -72,6 +76,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     await reveal(tester, find.text('Early features'));
     expect(find.text('1 on'), findsOneWidget);
+    await closePages(tester);
   });
 
   testWidgets('tapping the entry opens the Labs screen', (tester) async {
@@ -82,5 +87,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(LabsScreen), findsOneWidget);
+    await closePages(tester);
   });
 }

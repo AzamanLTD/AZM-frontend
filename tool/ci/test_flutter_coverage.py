@@ -26,6 +26,16 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(seen, files)
         self.assertEqual(self.output.read_text().count("end_of_record"), 3)
 
+    def test_isolated_file_retains_tests_and_coverage(self):
+        files = ["first", "test/labs/settings_labs_entry_test.dart", "last"]
+        def collect(batch, report):
+            report.write_text("\n".join(batch))
+            return "passed"
+        with patch.object(runner, "attempt", side_effect=collect) as attempt:
+            runner.run(files, self.output)
+        self.assertEqual(attempt.call_count, 2)
+        self.assertCountEqual(self.output.read_text().splitlines(), files)
+
     def test_failure_is_not_retried_and_stale_report_is_removed(self):
         self.output.write_text("old")
         with patch.object(runner, "attempt", return_value="failed") as attempt:
