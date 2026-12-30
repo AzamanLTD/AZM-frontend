@@ -278,8 +278,8 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
                 onPressed: () => Navigator.pop(context),
                 child: const Text('Close'),
               ),
-              if (valid && !_busy && !full)
-                if (status == null)
+              if (valid && !_busy)
+                if (status == null || (full && !closed))
                   TextButton(
                     onPressed: () => _check(),
                     child: const Text('Check status'),
@@ -293,7 +293,7 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
                           : 'Check or replace code',
                     ),
                   )
-                else if (!closed)
+                else if (!closed && !full)
                   FilledButton(
                     onPressed: () => _check(!status.going),
                     child: Text(

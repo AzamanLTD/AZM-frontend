@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:crypto/crypto.dart';
 import 'package:uuid/uuid.dart';
 
 typedef TransferJson = Map<String, dynamic>;
@@ -194,15 +195,16 @@ class TransferOrder {
     this.title,
     this.route,
     this._identity,
-    this.prior,
-  );
+    this.prior, {
+    String? requestId,
+  }) : requestId = requestId ?? const Uuid().v4();
 
   final TransferAction action;
   final int quantity;
   final String title, route;
   final TransferJson _identity;
   final BranchTransfer? prior;
-  final String requestId = const Uuid().v4();
+  final String requestId;
 
   factory TransferOrder.dispatch(
     BranchStock source,
@@ -216,6 +218,16 @@ class TransferOrder {
         quantity > source.available(size)) {
       throw _invalid;
     }
+    return TransferOrder._dispatch(source, destination, quantity, size);
+  }
+
+  factory TransferOrder._dispatch(
+    BranchStock source,
+    BranchStock destination,
+    int quantity,
+    String? size, {
+    String? requestId,
+  }) {
     return TransferOrder._(
       TransferAction.dispatch,
       quantity,
@@ -233,6 +245,7 @@ class TransferOrder {
         'sizeGroup': source.group,
       },
       null,
+      requestId: requestId,
     );
   }
 
@@ -267,10 +280,175 @@ class TransferOrder {
     'requestId': requestId,
   };
 
-  bool confirms(BranchTransfer saved, bool replayed) {
-    if (_identity.entries.any((e) => saved._identity[e.key] != e.value)) {
-      return false;
+  // Save only identifiers and counts. Derive labels, barcodes and SKUs from
+  // a matching authorized board. A different product must never inherit an ID.
+  TransferJson get recoveryRecord {
+    final before = prior;
+    return {
+      'requestId': requestId,
+      'action': action.name,
+      'quantity': quantity,
+      'from': _identity['fromProductId'],
+      'to': _identity['toProductId'],
+      'size': _identity['size'],
+      'match': sha256
+          .convert(
+            utf8.encode(
+              jsonEncode([
+                requestId,
+                action.name,
+                quantity,
+                _identity['fromProductId'],
+                _identity['toProductId'],
+                _identity['size'],
+                before?.id,
+                before?.sent,
+                before?.received,
+                before?.returned,
+                _identity['fromSku'],
+                _identity['toSku'],
+                _identity['barcode'],
+                _identity['fromLocationId'],
+                _identity['toLocationId'],
+                _identity['sizeGroup'],
+              ]),
+            ),
+          )
+          .toString(),
+      if (before != null) ...{
+        'transfer': before.id,
+        'created': before.created.toUtc().toIso8601String(),
+        'sent': before.sent,
+        'received': before.received,
+        'returned': before.returned,
+      },
+    };
+  }
+
+  static TransferOrder? restore(
+    TransferJson record,
+    TransferBoard board,
+    String? branch,
+  ) {
+    final requestId = _text(record['requestId']);
+    final action = TransferAction.values
+        .where((value) => value.name == record['action'])
+        .firstOrNull;
+    final quantity = _count(record['quantity']);
+    if (!RegExp(
+          r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$',
+        ).hasMatch(requestId) ||
+        action == null ||
+        quantity == 0 ||
+        quantity > 1000000) {
+      throw _invalid;
     }
+    final TransferOrder order;
+    if (action == TransferAction.dispatch) {
+      BranchStock? product(String key) =>
+          board.products.where((p) => p.id == record[key]).firstOrNull;
+      final from = product('from'), to = product('to');
+      if (from == null ||
+          to == null ||
+          !from.matches(to) ||
+          (branch != null && from.locationId != branch)) {
+        return null;
+      }
+      // The first dispatch may have used up every unit.
+      order = TransferOrder._dispatch(
+        from,
+        to,
+        quantity,
+        record['size'] as String?,
+        requestId: requestId,
+      );
+    } else {
+      final row = board.transfers
+          .where((t) => t.id == record['transfer'])
+          .firstOrNull;
+      if (row == null ||
+          (branch != null &&
+              branch !=
+                  (action == TransferAction.receive ? row.toId : row.fromId))) {
+        return null;
+      }
+      final received = _count(record['received']);
+      final returned = _count(record['returned']);
+      final remaining = row.sent - received - returned;
+      if (received > row.received ||
+          returned > row.returned ||
+          quantity > remaining) {
+        return null;
+      }
+      // A replay uses the original expectedRemaining even if a colleague
+      // received more units before this phone came back online.
+      final before = BranchTransfer._(
+        row.id,
+        row.name,
+        row.from,
+        row.to,
+        row.size,
+        row.sent,
+        received,
+        returned,
+        remaining,
+        row.created,
+        row._identity,
+      );
+      order = TransferOrder._(
+        action,
+        quantity,
+        [row.name, ?row.size].join(' · '),
+        '${row.from} (${row.fromSku}) → ${row.to} (${row.toSku})',
+        row._identity,
+        before,
+        requestId: requestId,
+      );
+    }
+    final rebuilt = order.recoveryRecord;
+    if (!order.visibleOn(board) ||
+        rebuilt.length != record.length ||
+        rebuilt.entries.any(
+          (e) => !record.containsKey(e.key) || record[e.key] != e.value,
+        )) {
+      return null;
+    }
+    return order;
+  }
+
+  bool _matchesTransfer(BranchTransfer row) => _identity.entries.every(
+    (entry) => row._identity[entry.key] == entry.value,
+  );
+
+  /// A worker can retain stock access while losing just one destination.
+  /// The server filters the board to their current branches. Do not expose
+  /// an earlier attempt unless this board still identifies both ends.
+  bool visibleOn(TransferBoard board) {
+    final before = prior;
+    if (before != null) {
+      return board.transfers.any(
+        (row) =>
+            row.id == before.id &&
+            row.sent == before.sent &&
+            row.created == before.created &&
+            _matchesTransfer(row),
+      );
+    }
+    // A lost dispatch reply may already have reduced the shelf to zero.
+    // Only identity matters for retrying the original request ID.
+    bool matches(BranchStock product, String side) =>
+        product.id == _identity['${side}ProductId'] &&
+        product.locationId == _identity['${side}LocationId'] &&
+        product.sku == _identity['${side}Sku'] &&
+        product.barcode == _identity['barcode'] &&
+        product.group == _identity['sizeGroup'] &&
+        (product.group == null || product.sizes.containsKey(_identity['size']));
+    return board.products.any((p) => matches(p, 'from')) &&
+        board.products.any((p) => matches(p, 'to'));
+  }
+
+  bool confirms(BranchTransfer saved, bool replayed) {
+    if (!_matchesTransfer(saved)) return false;
     final before = prior;
     if (before == null) {
       return saved.sent == quantity &&

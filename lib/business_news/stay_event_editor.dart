@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_news/stay_event_entry.dart';
 import 'package:azaman/business_news/stay_event_publish.dart';
@@ -58,6 +60,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   bool _manage = false;
   bool _attendance = false;
   List<EventAttendance>? _report;
+  final _windows = <EventAttendance, Timer>{};
   int? _scanned;
   bool _cancel = false;
   StoryUpload? _media;
@@ -83,6 +86,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
 
   @override
   void dispose() {
+    _replaceReport(null);
     _title.dispose();
     _venue.dispose();
     _capacity.dispose();
@@ -176,6 +180,33 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         mayAdmitStayEvent(access.asData?.value);
   }
 
+  // Each live row closes independently. A refresh replaces the rows and
+  // their timers together, so an older deadline cannot close a new report.
+  void _replaceReport(List<EventAttendance>? events) {
+    for (final timer in _windows.values) {
+      timer.cancel();
+    }
+    _windows.clear();
+    _report = events;
+    if (events == null) return;
+    for (final event in events) {
+      final remaining = event.remaining;
+      if (remaining <= Duration.zero) continue;
+      _windows[event] = Timer(remaining, () {
+        setState(() {
+          _windows.remove(event);
+          if (!_busy && _scanned == event.id) {
+            _scanned = null;
+            _notice = null;
+          }
+        });
+      });
+    }
+  }
+
+  bool _canScan(EventAttendance event) =>
+      _windows[event]?.isActive == true && event.open;
+
   Future<void> _readAttendance(String account) async {
     if (_busy || !_allowedAtDoor(account)) return;
     setState(() {
@@ -183,14 +214,14 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       _busy = true;
       _notice = null;
       _scanned = null;
-      _report = null;
+      _replaceReport(null);
     });
     try {
       final events = await EventAttendance.load(
         ref.read(apiClientProvider),
         widget.id,
       );
-      if (_allowedAtDoor(account)) setState(() => _report = events);
+      if (_allowedAtDoor(account)) setState(() => _replaceReport(events));
     } catch (_) {
       if (_allowedAtDoor(account)) {
         setState(
@@ -206,7 +237,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
   Future<void> _scan(String account, EventAttendance event) async {
     if (_busy ||
         !_allowedAtDoor(account) ||
-        !event.open ||
+        !_canScan(event) ||
         event.hotel != widget.id) {
       return;
     }
@@ -220,7 +251,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         context,
         title: event.title,
       );
-      if (pass == null || !_allowedAtDoor(account)) return;
+      if (pass == null || !_allowedAtDoor(account) || !_canScan(event)) return;
       if (!isEventPass(pass)) {
         setState(() => _notice = 'This is not an event entry code.');
         return;
@@ -233,14 +264,14 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         final events = await EventAttendance.load(api, widget.id);
         if (_allowedAtDoor(account)) {
           setState(() {
-            _report = events;
+            _replaceReport(events);
             if (!events.any((e) => e.id == event.id)) _scanned = null;
           });
         }
       } catch (_) {
         if (_allowedAtDoor(account)) {
           setState(() {
-            _report = null;
+            _replaceReport(null);
             _scanned = null;
             _notice =
                 'Entry confirmed for one guest. Refresh to see attendance.';
@@ -252,9 +283,13 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       if (error is ApiException && error.statusCode == 403) {
         setState(() {
           _scanned = null;
-          _report = null;
+          _replaceReport(null);
           _notice = 'You cannot admit guests for this hotel.';
         });
+        return;
+      }
+      if (error is ApiException && error.code == 'ENTRY_CLOSED') {
+        setState(() => _windows.remove(event)?.cancel());
         return;
       }
       setState(
@@ -279,6 +314,11 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         'Live events and recent attendance · Ghana time (GMT)',
         look: look,
       ),
+      if (_report?.firstOrNull case final first?)
+        SettingsNote(
+          'Counts as of ${format.format(first.asOf)} GMT',
+          look: look,
+        ),
       if (_report?.isEmpty == true)
         SettingsNote('No live events or attendance reports.', look: look),
       for (final event in _report ?? const <EventAttendance>[]) ...[
@@ -286,16 +326,22 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
         SettingsNote(
           '${event.title}\n${format.format(event.start)} to ${format.format(event.end)}'
           '\n${event.going} RSVPs · ${event.admitted} admitted'
-          '${event.open ? '' : ' · Ended'}',
+          '${event.endedAtRead ? ' · Ended' : ''}'
+          '\nRSVPs without a check-in · ${event.unscanned}',
           look: look,
         ),
-        if (event.open)
+        if (_canScan(event))
           SettingsButton(
             key: ValueKey('event-scan-${event.id}'),
             look: look,
             label: 'Scan to admit one guest',
             busy: _busy && _scanned == event.id,
             onTap: _busy ? null : () => _scan(account, event),
+          )
+        else if (!event.endedAtRead)
+          SettingsNote(
+            'Scanning paused. Refresh attendance to check the final counts.',
+            look: look,
           ),
         if (_notice != null && _scanned == event.id)
           Semantics(
@@ -322,7 +368,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
                   _attendance = false;
                   _scanned = null;
                   _notice = null;
-                  _report = null;
+                  _replaceReport(null);
                 }),
         ),
     ];

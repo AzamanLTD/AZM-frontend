@@ -336,7 +336,8 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                 tone: widget.tone,
                 onStart: () => notifier.start(t),
                 place: place,
-                onReady: () => notifier.ready(t, place: place),
+                onReady: () =>
+                    notifier.ready(t, place: place, stillAllowed: stillAllowed),
                 onServed: () => notifier.served(t),
                 onInstructions: () async {
                   final result = await showFloorSheet<String>(
@@ -385,7 +386,9 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                     item: i,
                     tone: widget.tone,
                     onReady: () {
-                      if (stillAllowed()) notifier.itemReady(t, i);
+                      if (stillAllowed()) {
+                        notifier.itemReady(t, i, stillAllowed: stillAllowed);
+                      }
                     },
                     onOut: () {
                       if (stillAllowed()) notifier.ranOut(t, i);

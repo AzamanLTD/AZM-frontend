@@ -381,6 +381,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   );
 
   void _openSearch() {
+    final chat = ref.read(premiumChatProvider(_chat).notifier);
+    if (!_sameChat(chat)) return;
     // NEW-A: canonical message-search route; the 'direct' scoping context
     // travels as extra so the location itself stays parameter-clean.
     context
@@ -389,7 +391,11 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
           extra: const {'conversationContext': 'direct'},
         )
         .then((result) {
-          if (result is String && mounted) _goTo(result);
+          if (result is String &&
+              _sameChat(chat) &&
+              chat.canOpenFriendResult(result)) {
+            _goTo(result);
+          }
         });
   }
 

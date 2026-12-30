@@ -215,6 +215,22 @@ class ApiClient {
         .timeout(AppConfig.requestTimeout);
   }
 
+  /// A read expressed as a POST. Recheck its scope after each token read,
+  /// including a retry after refresh. No query can cross an account change.
+  Future<http.Response> postWhileCurrent(
+    String endpoint,
+    Map<String, dynamic> body, {
+    required bool Function() stillWanted,
+  }) {
+    final session = _session;
+    if (AppConfig.demoMode) return post(endpoint, body);
+    return _postOnce(
+      endpoint,
+      body,
+      stillWanted: () => session == _session && stillWanted(),
+    );
+  }
+
   /// One POST on the wire: no second-factor handling.
   Future<http.Response> _postOnce(
     String endpoint,
@@ -222,6 +238,7 @@ class ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
     String? idempotencyKey,
+    bool Function()? stillWanted,
   }) async {
     final requestHeaders = <String, String>{
       'Content-Type': 'application/json',
@@ -239,7 +256,13 @@ class ApiClient {
     return _executeWithRefresh(() async {
       if (requireAuth) {
         final token = await _storage.read(key: 'auth_token');
+        if (stillWanted != null && (token == null || token.isEmpty)) {
+          throw StateError('The session is no longer current.');
+        }
         if (token != null) requestHeaders['Authorization'] = 'Bearer $token';
+      }
+      if (stillWanted != null && !stillWanted()) {
+        throw StateError('The request is no longer current.');
       }
       final response = await _client
           .post(

@@ -113,7 +113,7 @@ class _Kitchen extends KitchenService {
   }
 
   @override
-  Future<void> setStatus(String id, String status) async {
+  Future<void> setStatus(KitchenTicket ticket, String status) async {
     throw ApiException(message: 'Forbidden', statusCode: 403);
   }
 }
@@ -122,8 +122,8 @@ class _DelayedKitchen extends _Kitchen {
   final writes = <String>[];
 
   @override
-  Future<void> setStatus(String id, String status) async {
-    writes.add('$id $status');
+  Future<void> setStatus(KitchenTicket ticket, String status) async {
+    writes.add('${ticket.id} $status');
     pending = Completer<List<KitchenTicket>>();
   }
 }
@@ -311,7 +311,7 @@ void main() {
       );
       final tickets = await service.board();
       expect(tickets.single.status, 'READY');
-      await service.serve('a');
+      await service.serve(tickets.single);
       expect(writes.single, endsWith('/restaurant/kds/a/status SERVED'));
       expect(writes.single, startsWith('PATCH '));
     },

@@ -18,9 +18,10 @@ import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
 class FriendChatGate extends ConsumerStatefulWidget {
-  const FriendChatGate({super.key, required this.friendshipId});
+  const FriendChatGate({super.key, required this.friendshipId, this.messageId});
 
   final String friendshipId;
+  final String? messageId;
 
   @override
   ConsumerState<FriendChatGate> createState() => _FriendChatGateState();
@@ -65,6 +66,7 @@ class _FriendChatGateState extends ConsumerState<FriendChatGate> {
     if (entry != null) {
       return FriendChatScreen(
         friendshipId: entry.id,
+        messageId: widget.messageId,
         friendUsername: entry.title,
         friendId: entry.friendId ?? 0,
       );

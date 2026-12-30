@@ -25,12 +25,31 @@ class MessageActionService {
     required String query,
     String context = 'all',
     String? conversationId,
+    bool Function()? stillWanted,
   }) async {
-    final response = await _client.post('/messages/search', {
+    if (context == 'direct' &&
+        (conversationId == null ||
+            conversationId.trim().isEmpty ||
+            stillWanted == null ||
+            !stillWanted())) {
+      throw StateError('This chat cannot be searched remotely.');
+    }
+    final payload = {
       'query': query,
       'context': context,
       if (conversationId != null) 'conversationId': conversationId,
-    });
+    };
+    const path = '/messages/search';
+    final response = stillWanted == null
+        ? await _client.post(path, payload)
+        : await _client.postWhileCurrent(
+            path,
+            payload,
+            stillWanted: stillWanted,
+          );
+    if (stillWanted != null && !stillWanted()) {
+      throw StateError('This search is no longer current.');
+    }
     final body = jsonDecode(response.body);
     return List<Map<String, dynamic>>.from(body['data'] as List);
   }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/studio_canvas.dart';
 import 'package:azaman/storefront/widgets/component_store.dart';
 import 'package:azaman/storefront/widgets/eat_presentation.dart';
@@ -57,6 +58,31 @@ Map<String, dynamic> split({bool eat = false}) {
   return data;
 }
 
+Map<String, dynamic> completeDraft(bool eat, int revision) {
+  final data = message(eat: eat, components: true);
+  data['revision'] = revision;
+  data['experience'] = <String, dynamic>{
+    ...(data['experience'] as Map<String, dynamic>),
+    'styling': {
+      'version': 1,
+      'price': 'below',
+      'heading': 'clean',
+      'label': 'plain',
+      'photo': 'original',
+    },
+    'sections': <String, dynamic>{
+      'version': 1,
+      'flow': 'rail',
+      'price': 'below',
+      'paper': null,
+      'accent': null,
+      'blocks': StoreSections.base,
+      'forms': {'corners': 'soft'},
+    },
+  };
+  return data;
+}
+
 void main() {
   test('a location is optional plain text for a split header only', () {
     for (final raw in [
@@ -82,6 +108,96 @@ void main() {
   });
 
   for (final eat in [true, false]) {
+    final store = eat ? 'Eat' : 'Shop';
+    for (final (part, field, value) in <(String, String, Object)>[
+      ('presentation', 'version', 2),
+      ('styling', 'version', 2),
+      ('components', 'version', 2),
+      ('sections', 'version', 2),
+      ('sections', 'futureSetting', true),
+      ('sections', 'forms', {'corners': 'future'}),
+    ]) {
+      test('$store isolates unsupported $part.$field in a publication', () {
+        final data = completeDraft(eat, 2);
+        final experience = data['experience'] as Map<String, dynamic>;
+        experience[part][field] = value;
+        expect(
+          () => StudioDraft.read(jsonEncode(data), 'local', 1),
+          throwsFormatException,
+        );
+
+        // A customer can still use every independent part of a saved design.
+        final published = StorePresentation.fromExperience(
+          experience,
+          data['category'],
+        );
+        if (part == 'presentation') {
+          expect(published, isNull);
+          return;
+        }
+        expect(published!.template, eat ? 'counter' : 'catalogue');
+        expect(published.styling?.price, part == 'styling' ? null : 'below');
+        if (part == 'components') {
+          expect(published.components, isNull);
+        } else {
+          expect(published.components!['cards'], 'rows');
+          final sections = published.components!.sections;
+          if (part == 'sections') {
+            expect(sections, isNull);
+          } else {
+            expect(sections!.forms['corners'], 'soft');
+          }
+        }
+      });
+    }
+
+    testWidgets('$store paints a corrected revision after a rejected edit', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Future<void> paint(StudioDraft draft) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(home: StudioCanvas(draft: draft)),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      final first = StudioDraft.read(
+        jsonEncode(completeDraft(eat, 1)),
+        'local',
+        0,
+      )!;
+      await paint(first);
+      expect(first.presentation.components!.sections!.forms['corners'], 'soft');
+      final invalid = completeDraft(eat, 2);
+      invalid['experience']['sections']['forms']['corners'] = 'future';
+      expect(
+        () => StudioDraft.read(jsonEncode(invalid), 'local', first.revision),
+        throwsFormatException,
+      );
+      final fixed = completeDraft(eat, 3);
+      fixed['experience']['sections']['forms']['corners'] = 'round';
+      final next = StudioDraft.read(
+        jsonEncode(fixed),
+        'local',
+        first.revision,
+      )!;
+      expect(next.revision, 3);
+      expect(next.presentation.components!.sections!.forms['corners'], 'round');
+      expect(next.products.single.priceGhs, first.products.single.priceGhs);
+      await paint(next);
+      expect(
+        find.byType(eat ? EatPresentation : ShopPresentation),
+        findsOneWidget,
+      );
+      expect(find.byKey(const Key('component-item-first')), findsOneWidget);
+      expect(find.text('Coffee'), findsOneWidget);
+    });
+
     testWidgets(
       'split header keeps and removes the live branch for ${eat ? "Eat" : "Shop"}',
       (tester) async {

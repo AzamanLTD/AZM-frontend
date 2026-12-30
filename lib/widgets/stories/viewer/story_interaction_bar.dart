@@ -20,6 +20,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/widgets/chat/conversation_cues.dart';
 import 'package:azaman/services/story_actions.dart';
@@ -50,10 +51,13 @@ class StoryDraft {
   void sent() => _unconfirmed = null;
 }
 
-/// Drafts by story id. The open viewer keeps them.
-final storyDraftsProvider = Provider.autoDispose<Map<String, StoryDraft>>(
-  (ref) => {},
-);
+/// Drafts belong to one viewer session. A replacement member starts empty.
+final storyDraftsProvider = Provider.autoDispose<Map<String, StoryDraft>>((
+  ref,
+) {
+  ref.watch(authProvider.select((auth) => auth.user?.id));
+  return {};
+});
 
 class StoryInteractionBar extends ConsumerStatefulWidget {
   const StoryInteractionBar({
@@ -87,6 +91,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
   late final _words = TextEditingController(text: _draft.text);
   final _focus = FocusNode();
   bool _sending = false;
+  bool _retired = false;
 
   /// Why the last send did not happen. Beside the field, because the keyboard
   /// covers the place where short messages appear.
@@ -98,6 +103,13 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
     WidgetsBinding.instance.addObserver(this);
     _words.addListener(() => _draft.text = _words.text);
     _focus.addListener(_onFocus);
+    ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
+      if (!mounted) return;
+      _draft.sent();
+      _words.clear();
+      _focus.unfocus();
+      setState(() => _retired = true);
+    });
   }
 
   void _onFocus() {
@@ -115,7 +127,42 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
 
   Future<void> _send(String raw, {required bool reaction}) async {
     final content = raw.trim();
-    if (content.isEmpty || _sending) return;
+    if (content.isEmpty || _sending || _retired) return;
+    final story = widget.story.id;
+    final author = widget.authorId;
+    final sender = ref.read(authProvider).user?.id;
+    if (sender == null || sender.isEmpty) {
+      setState(() => _problem = 'Sign in to reply.');
+      return;
+    }
+    bool Function()? openChat;
+    bool allowed(String? friendship) {
+      if (!mounted ||
+          _retired ||
+          !cueMemberUnchanged ||
+          widget.story.id != story ||
+          widget.authorId != author ||
+          !widget.story.canReply) {
+        return false;
+      }
+      final auth = ref.read(authProvider);
+      if (!auth.isAuthenticated ||
+          auth.sessionUnconfirmed ||
+          auth.user?.id != sender) {
+        return false;
+      }
+      if (friendship == null) return true;
+      // A local approval stops ordinary delivery immediately, even before
+      // its server receipt. Do not create a conversation to check its mode.
+      final thread = premiumChatProvider(
+        ChatContextParams(context: ChatContext.friend, contextId: friendship),
+      );
+      if (ref.exists(thread)) {
+        openChat ??= ref.read(thread.notifier).guardFriendSearch();
+      }
+      return openChat?.call() ?? true;
+    }
+
     final messenger = ScaffoldMessenger.maybeOf(context);
     final actions = ref.read(storyActionsProvider);
     final draft = _draft;
@@ -131,7 +178,6 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       _problem = null;
     });
     AzamanHaptics.selection();
-    final sender = ref.read(authProvider).user?.id;
     final retry = draft._unconfirmed?.content == content;
     final window = cueWindow;
     final attempt = beginSendCue(reaction: reaction);
@@ -139,14 +185,15 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
     var quiet = false;
     try {
       final receipt = await actions.reply(
-        widget.story.id,
+        story,
         content,
         reaction: reaction,
-        localId: draft.localIdFor(content),
-        authorId: widget.authorId,
+        localIdForReply: () => draft.localIdFor(content),
+        authorId: author,
         senderId: sender,
+        allowed: allowed,
       );
-      if (!cueMemberUnchanged) return;
+      if (!cueMemberUnchanged || _retired) return;
       if (receipt != null && mounted) {
         cueThread = OpenConversations.friend(receipt.friendshipId);
         confirmedId = retry ? '' : receipt.id;
@@ -160,14 +207,16 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       // Anything typed since stays.
       final clear = !reaction && draft.text.trim() == content;
       if (clear) draft.text = '';
-      AzamanHaptics.confirm();
-      say(reaction ? 'Reaction sent' : 'Reply sent');
-      if (mounted) {
+      if (mounted && allowed(null)) {
+        AzamanHaptics.confirm();
+        say(reaction ? 'Reaction sent' : 'Reply sent');
         if (clear) _words.clear();
         _focus.unfocus();
       }
     } on StoryActionFailure catch (e) {
-      mounted ? setState(() => _problem = e.message) : say(e.message);
+      if (mounted && !_retired && cueMemberUnchanged) {
+        setState(() => _problem = e.message);
+      }
     } finally {
       finishSendCue(
         window,
@@ -182,7 +231,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.story.canReply) return const SizedBox.shrink();
+    if (_retired || !widget.story.canReply) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AzSpace.lg,

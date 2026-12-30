@@ -297,8 +297,13 @@ void main() {
         await floor.floor();
         await floor.serve('tab');
         await kitchen.board();
-        await kitchen.setStatus('ticket', 'READY');
-        await kitchen.serve('ticket');
+        await kitchen.setStatus(
+          KitchenTicket.fromJson({'id': 'ticket', 'status': 'PREPARING'}),
+          'READY',
+        );
+        await kitchen.serve(
+          KitchenTicket.fromJson({'id': 'ticket', 'status': 'READY'}),
+        );
         await rooms.myRooms();
         await rooms.take('room');
         await rooms.checkOut('stay');

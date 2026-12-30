@@ -2,11 +2,13 @@
 // MOBILITY_STEP is published or finished.
 import 'dart:convert';
 
+import 'package:azaman/marketplace/fuel/fuel_request_api.dart';
 import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/ride/my_journeys.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +18,8 @@ import 'package:http/testing.dart';
 const _lab = bool.fromEnvironment('MOBILITY_LAB');
 const _step = String.fromEnvironment('MOBILITY_STEP');
 const _origin = 'http://127.0.0.1:53120';
+const _fuel = bool.fromEnvironment('FUEL_HANDOFF');
+const _motorist = 8;
 const _driver = 3;
 const _colleague = 4;
 const _stationOwner = 5;
@@ -33,6 +37,8 @@ void main() {
   tearDownAll(() => network?.close());
 
   var user = _driver;
+  final submittedIds = <String>[];
+  String? acceptedId;
   final api = ApiClient(
     client: MockClient((request) async {
       final uri = Uri.parse(_origin).replace(
@@ -40,18 +46,40 @@ void main() {
         query: request.url.hasQuery ? request.url.query : null,
       );
       final workplace = request.headers['x-azaman-business'];
+      final createFuel =
+          _fuel &&
+          uri.path == '/api/business/fuel-requests' &&
+          request.method == 'POST';
+      final currentFuel =
+          _fuel &&
+          uri.path == '/api/business/fuel-requests/current' &&
+          request.method == 'GET';
       final outgoing = http.Request(request.method, uri)
         ..followRedirects = false
         ..headers.addAll({
           'Content-Type': 'application/json',
           // The published stations are read without signing in.
+          if (createFuel || currentFuel) 'x-lab-user': '$_motorist',
           if (workplace != null) ...{
             'x-azaman-business': workplace,
             'x-lab-user': '$user',
           },
         })
         ..bodyBytes = request.bodyBytes;
-      return http.Response.fromStream(await network!.send(outgoing));
+      final response = await http.Response.fromStream(
+        await network!.send(outgoing),
+      );
+      if (createFuel) {
+        submittedIds.add(
+          (jsonDecode(request.body) as Map)['requestId'] as String,
+        );
+        if (submittedIds.length == 1 && response.statusCode ~/ 100 == 2) {
+          // Discard the reply only after the write actually succeeded.
+          acceptedId = jsonDecode(response.body)['request']['id'] as String;
+          return http.Response('', 504);
+        }
+      }
+      return response;
     }),
   );
 
@@ -87,6 +115,51 @@ void main() {
       api,
     ).read((businessId: 'fuel-lab', bizId: 'BIZ-FUEL-LAB', manage: manage));
   }
+
+  final fuelApi = FuelRequestApi(api, userId: '$_motorist');
+  tearDownAll(fuelApi.close);
+
+  test(
+    'fuel handoff retries one confirmed request after losing the response',
+    () async {
+      expect(await fuelApi.current(), isNull);
+      Future<FuelRequest> submit() => fuelApi.create(
+        businessProfileId: 'fuel-lab',
+        locationId: 'station-tema',
+        grade: 'PETROL',
+        amountGhs: '85.50',
+      );
+      await expectLater(
+        submit(),
+        throwsA(
+          isA<FuelRequestError>().having(
+            (error) => error.uncertain,
+            'uncertain',
+            isTrue,
+          ),
+        ),
+      );
+      expect(acceptedId, isNotNull);
+      final result = await submit();
+      expect(submittedIds, hasLength(2));
+      expect(submittedIds.last, submittedIds.first);
+      expect(result.id, acceptedId);
+      expect(result.isPending, isTrue);
+      final current = await fuelApi.current();
+      expect(current?.id, acceptedId);
+      expect(current?.reference, result.reference);
+      expect(current?.amountGhs, '85.50');
+      expect(current?.status, 'PENDING');
+      expect(current?.acknowledgedAt, isNull);
+      debugPrint('Fuel handoff verified');
+    },
+    skip: !_lab || !_fuel || _step != 'published',
+  );
+
+  test('fuel handoff drops an expired request on the next read', () async {
+    expect(await fuelApi.current(), isNull);
+    debugPrint('Fuel handoff verified');
+  }, skip: !_lab || !_fuel || _step != 'finished');
 
   final now = DateTime.now().toUtc();
   final noon = DateTime.utc(now.year, now.month, now.day, 12);

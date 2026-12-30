@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/message_action_service.dart';
 import 'package:azaman/widgets/team_badge.dart';
 
@@ -84,12 +85,26 @@ typedef FoundWhere = ({String words, String? group, String? friendship});
 /// their own answer, so an old answer never shows under new words.
 final foundMessagesProvider = FutureProvider.autoDispose
     .family<List<FoundText>, FoundWhere>((ref, where) async {
+      bool Function()? stillWanted;
+      if (where.friendship case final id?) {
+        final thread = premiumChatProvider(
+          ChatContextParams(context: ChatContext.friend, contextId: id),
+        );
+        if (where.group != null || !ref.exists(thread)) return const [];
+        final allowed = ref.read(thread.notifier).guardFriendSearch();
+        if (!allowed()) return const [];
+        var disposed = false;
+        ref.onDispose(() => disposed = true);
+        stillWanted = () => !disposed && allowed();
+      }
       final typed = Completer<void>();
       final still = Timer(const Duration(milliseconds: 280), typed.complete);
       ref.onDispose(still.cancel);
       await typed.future;
+      if (stillWanted != null && !stillWanted()) return const [];
       final rows = await MessageActionService.searchMessages(
         query: where.words,
+        stillWanted: stillWanted,
         context: where.group != null
             ? 'group'
             : where.friendship != null

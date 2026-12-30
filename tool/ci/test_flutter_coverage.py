@@ -1,3 +1,4 @@
+import io
 from pathlib import Path
 import tempfile
 import unittest
@@ -11,6 +12,14 @@ class CoverageTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.output = Path(folder.name) / "lcov.info"
+
+    def test_redirected_windows_report_preserves_both_markers(self):
+        pipe = io.BytesIO()
+        with io.TextIOWrapper(pipe, encoding="cp1252") as report:
+            runner.configure_report(report)
+            line = "\u2705 passed \u274c failed"
+            print(line, file=report, flush=True)
+            self.assertEqual(pipe.getvalue().decode("utf-8").strip(), line)
 
     def test_complete_batches(self):
         files = [f"{n}_test.dart" for n in range(161)]

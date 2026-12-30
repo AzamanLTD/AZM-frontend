@@ -38,6 +38,8 @@ const String kNoLongerInGroup = 'You are no longer in this group.';
 // ── Context descriptor ────────────────────────────────────────────────────
 enum ChatContext { friend, trade, group, ticket }
 
+enum FriendSearch { unavailable, onDevice, server }
+
 class ChatContextParams {
   final ChatContext context;
   final String contextId; // friendshipId | tradeId | groupId | ticketId
@@ -314,6 +316,60 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // enable it. A server lock is sticky even on a build without the pilot.
   static const _pilot = bool.fromEnvironment('AZAMAN_FRIEND_TEXT_PILOT');
   bool _modeKnown = false;
+  bool _ordinarySearchConfirmed = false;
+
+  void _confirmMode(Map<String, dynamic> body) {
+    _modeKnown = true;
+    // An old history response may predate one or both consent flags. It
+    // cannot authorize sending search terms, even on an empty first page.
+    _ordinarySearchConfirmed =
+        body['encryptionRequired'] == false &&
+        body['encryptionPending'] == false;
+  }
+
+  FriendSearch get friendSearch {
+    if (!mounted || _params.context != ChatContext.friend || _denied) {
+      return FriendSearch.unavailable;
+    }
+    if (AppConfig.demoMode) return FriendSearch.server;
+    final auth = _ref.read(authProvider);
+    if (!_sameSession ||
+        auth.user?.id.toString() != _myUserId ||
+        !auth.isAuthenticated ||
+        auth.sessionUnconfirmed) {
+      return FriendSearch.unavailable;
+    }
+    if (_privateOnly || _privatePending) return FriendSearch.onDevice;
+    if (!_modeKnown) return FriendSearch.unavailable;
+    return _ordinarySearchConfirmed
+        ? FriendSearch.server
+        : FriendSearch.onDevice;
+  }
+
+  /// Search results can outlive the session or a message withdrawal.
+  /// Only a confirmed ordinary chat may page back to an unloaded match.
+  bool canOpenFriendResult(String id) {
+    final mode = friendSearch;
+    if (mode == FriendSearch.unavailable || id.isEmpty) return false;
+    for (final message in state.messages) {
+      if (message.id != id) continue;
+      return !message.isDeleted &&
+          !message.isExpired &&
+          (!message.isEncrypted || message.decryptedText != null);
+    }
+    return mode == FriendSearch.server;
+  }
+
+  /// A delayed request belongs to the original account and connection.
+  bool Function() guardFriendSearch() {
+    final connection = _connection;
+    final allowed = friendSearch == FriendSearch.server;
+    return () =>
+        allowed &&
+        connection == _connection &&
+        friendSearch == FriendSearch.server;
+  }
+
   bool get _canSendOrdinary =>
       !_direct || (_sameSession && _modeKnown && !_privateOnly && !_denied);
 
@@ -976,7 +1032,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           modeConnection == _connection &&
           body['success'] != false &&
           (body['messages'] ?? body['data']) is List) {
-        _modeKnown = true;
+        _confirmMode(body);
       }
       // Always sort newest-first so the reverse:true ListView shows messages
       // in the correct order regardless of the order returned by the server.
@@ -1120,7 +1176,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             modeConnection == _connection &&
             body['success'] != false &&
             (body['messages'] ?? body['data']) is List) {
-          _modeKnown = true;
+          _confirmMode(body);
         }
         if (page == 1) _rememberDirect(body, loaded.reversed.toList(), changes);
         if (encryptionRequired) {
@@ -2285,7 +2341,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Whatever the old connection carried has arrived or is lost.
   void _connectionEnded() {
     _connection++;
+    final refreshSearch = mounted && _direct && _modeKnown && !_privateOnly;
     _modeKnown = false;
+    if (refreshSearch) state = state.copyWith();
     for (final timer in _held.values) {
       timer.cancel();
     }

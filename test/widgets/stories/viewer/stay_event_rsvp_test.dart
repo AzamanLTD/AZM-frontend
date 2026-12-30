@@ -61,6 +61,7 @@ class _Api extends ApiClient {
   int reads = 0;
   final writes = <Map<String, dynamic>>[];
   http.Response data = reply(false, 1);
+  Completer<http.Response>? pendingRead;
   Completer<http.Response>? pending;
   late http.Response entry;
   final requests = <Map<String, dynamic>>[];
@@ -88,7 +89,7 @@ class _Api extends ApiClient {
     expect(endpoint, '/stories/s1/rsvp');
     expect(requireAuth, isTrue);
     reads++;
-    return data;
+    return pendingRead?.future ?? Future.value(data);
   }
 
   @override
@@ -259,6 +260,64 @@ void main() {
       }
     },
   );
+
+  testWidgets('a full event can be checked again without claiming a place', (
+    t,
+  ) async {
+    final api = _Api()..data = reply(false, 2);
+    await show(t, api);
+    expect(find.text('This event is full.'), findsOneWidget);
+    expect(find.text('Join guest list'), findsNothing);
+    await t.tap(find.text('Check status'));
+    await t.pumpAndSettle();
+    expect(api.reads, 2);
+    expect(find.text('This event is full.'), findsOneWidget);
+
+    api.pendingRead = Completer<http.Response>();
+    await t.tap(find.text('Check status'));
+    await t.pump();
+    expect(find.text('Check status'), findsNothing);
+    expect(find.text('Join guest list'), findsNothing);
+    api.pendingRead!.complete(reply(false, 1));
+    await t.pumpAndSettle();
+    expect(api.reads, 3);
+    expect(api.writes, isEmpty);
+    expect(api.requests, isEmpty);
+    expect(find.text('1 of 2 places taken'), findsOneWidget);
+    expect(find.text('You’re going.'), findsNothing);
+
+    api.data = reply(true, 2);
+    await t.tap(find.text('Join guest list'));
+    await t.pumpAndSettle();
+    expect(api.writes.single, {
+      'going': true,
+      'expectedStartsAt': scheduled.toIso8601String(),
+    });
+    expect(find.text('You’re going.'), findsOneWidget);
+    expect(find.text('Cancel RSVP'), findsOneWidget);
+    expect(find.text('Check status'), findsNothing);
+  });
+
+  testWidgets('a different event or a closed list cannot unlock joining', (
+    t,
+  ) async {
+    final api = _Api()..data = reply(false, 2);
+    await show(t, api);
+    api.data = reply(false, 1, id: 's2');
+    await t.tap(find.text('Check status'));
+    await t.pumpAndSettle();
+    expect(find.text('Could not check your RSVP.'), findsOneWidget);
+    expect(find.text('Join guest list'), findsNothing);
+    expect(find.text('Check status'), findsOneWidget);
+
+    api.data = reply(false, 2);
+    await show(t, api, closed: true);
+    expect(find.text('RSVPs have closed.'), findsOneWidget);
+    expect(find.text('Check status'), findsNothing);
+    expect(find.text('Join guest list'), findsNothing);
+    expect(api.writes, isEmpty);
+    expect(api.requests, isEmpty);
+  });
 
   testWidgets('guests cannot change a started event or read signed out', (
     t,
