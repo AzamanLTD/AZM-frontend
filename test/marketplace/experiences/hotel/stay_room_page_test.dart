@@ -50,6 +50,32 @@ void main() {
     expect(stayRoomPhotos(t), ['a', 'b', 'c']);
   });
 
+  test(
+    'wireless spellings collapse but prices and availability stay distinct',
+    () {
+      final rooms = HotelRoomTypeSummary('Suite', [
+        _room('1', amenities: ['Wi-Fi', 'Free Wi-Fi', 'Breakfast']),
+        _room(
+          '2',
+          amenities: [
+            'WiFi',
+            'Wi\u2011Fi',
+            'Free  wi fi',
+            'Paid Wi-Fi',
+            'Breakfast included',
+          ],
+        ),
+      ]);
+      expect(stayRoomAmenities(rooms), [
+        'Wi-Fi',
+        'Free Wi-Fi',
+        'Breakfast',
+        'Paid Wi-Fi',
+        'Breakfast included',
+      ]);
+    },
+  );
+
   test('sleeps is a dash when the capacity is unknown', () {
     expect(
       staySleepsLabel(HotelRoomTypeSummary('D', [_room('1', capacity: 3)])),
