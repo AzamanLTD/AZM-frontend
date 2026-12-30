@@ -14,7 +14,11 @@ import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_sounds.dart';
 
 const _productLink = '$_link?product=p1';
 const _link = 'https://azaman.tech/business/BIZ-SHOP01';
@@ -48,11 +52,43 @@ http.Response _json(Object body, [int status = 200]) => http.Response(
   headers: {'content-type': 'application/json'},
 );
 
+class _Member extends AuthProvider {
+  @override
+  User? user;
+
+  @override
+  bool get isAuthenticated => user != null;
+
+  @override
+  bool sessionUnconfirmed = false;
+
+  void signIn(String id) {
+    user = User.fromJson({'id': id, 'username': 'member', 'role': 'USER'});
+    notifyListeners();
+  }
+}
+
+http.Response _receipt(
+  ShareRecipient chat, {
+  Map<String, Object?> patch = const {},
+}) => _json({
+  'success': true,
+  'message': {
+    'id': 'stored',
+    'senderId': 42,
+    if (chat.isGroup) 'groupId': chat.id else 'friendshipId': chat.id,
+    if (chat.isGroup) 'type': 'LINK' else 'messageType': 'LINK',
+    'content': _productLink,
+    ...patch,
+  },
+}, 201);
+
 /// Friends arrive in the server's nested shape, over two pages.
 class _Client extends ApiClient {
   final List<String> gets = [];
   final List<(String, Map<String, dynamic>)> posts = [];
   bool friendsFail = false;
+  String? quietFlag;
   Future<http.Response> Function() onSend = () async => _json({
     'success': true,
     'message': {'id': 'm1'},
@@ -73,6 +109,7 @@ class _Client extends ApiClient {
             'id': 'f1',
             'friendshipId': 'f1',
             'friend': {'id': 7, 'username': 'ama'},
+            if (quietFlag != null) quietFlag!: true,
           },
         ],
         'hasMore': true,
@@ -95,7 +132,12 @@ class _Client extends ApiClient {
     if (endpoint == '/group-chats') {
       return _json({
         'groups': [
-          {'id': 'g1', 'name': 'Market Team', 'status': 'ACTIVE'},
+          {
+            'id': 'g1',
+            'name': 'Market Team',
+            'status': 'ACTIVE',
+            if (quietFlag != null) quietFlag!: true,
+          },
           {'id': 'g2', 'name': 'Old Team', 'status': 'ARCHIVED'},
         ],
       });
@@ -312,6 +354,37 @@ void main() {
         ShareSendResult.unconfirmed,
       );
     });
+
+    test(
+      'a different sender, chat, message type or link cannot confirm a share',
+      () async {
+        final client = _Client();
+        final service = MarketplaceShareService(client);
+        final receipts = <String>[];
+        for (final chat in [_ama, _team]) {
+          for (final patch in <Map<String, Object?>>[
+            {'id': '  '},
+            {'id': 7},
+            {'senderId': 8},
+            {if (chat.isGroup) 'groupId': 'g8' else 'friendshipId': 'f8'},
+            {if (chat.isGroup) 'type': 'TEXT' else 'messageType': 'TEXT'},
+            {'content': '$_link?product=another'},
+          ]) {
+            client.onSend = () async => _receipt(chat, patch: patch);
+            expect(
+              await service.send(
+                share,
+                chat,
+                senderId: '42',
+                onConfirmed: receipts.add,
+              ),
+              ShareSendResult.unconfirmed,
+            );
+          }
+        }
+        expect(receipts, isEmpty);
+      },
+    );
   });
 
   group('adding a product to your story', () {
@@ -390,7 +463,12 @@ void main() {
     late _Client client;
     late List<String> systemShares;
 
-    Future<void> pump(WidgetTester t, {BusinessProduct? product}) async {
+    Future<void> pump(
+      WidgetTester t, {
+      BusinessProduct? product,
+      _Member? member,
+    }) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       client = _Client();
       systemShares = [];
       await t.binding.setSurfaceSize(const Size(390, 844));
@@ -399,6 +477,7 @@ void main() {
         ProviderScope(
           overrides: [
             apiClientProvider.overrideWithValue(client),
+            if (member != null) authProvider.overrideWith((_) => member),
             marketplaceSystemShareProvider.overrideWithValue(
               (text) async => systemShares.add(text),
             ),
@@ -421,6 +500,107 @@ void main() {
 
     final send = find.byKey(const Key('market-share-send'));
     final ama = find.byKey(const ValueKey('market-share-to-friend-f1'));
+
+    for (final chat in [_ama, _team]) {
+      testWidgets(
+        'a confirmed share to ${chat.key} plays once, including a duplicate receipt',
+        (t) async {
+          final heard = <ChatCue>[];
+          ChatSounds.resetForTesting();
+          addTearDown(ChatSounds.resetForTesting);
+          ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+          await pump(t, member: _Member()..signIn('42'));
+          await open(t);
+          final target = find.byKey(ValueKey('market-share-to-${chat.key}'));
+          await t.ensureVisible(target);
+          await t.tap(target);
+          await t.pumpAndSettle();
+          final answer = Completer<http.Response>();
+          client.onSend = () => answer.future;
+          final before = List.of(client.gets);
+          await t.tap(send);
+          await t.pump();
+          expect(heard, isEmpty);
+          answer.complete(_receipt(chat));
+          await t.pumpAndSettle();
+          expect(heard, [ChatCue.sent]);
+          expect(client.posts, hasLength(1));
+          expect(client.gets, before);
+          expect(find.text('Sent to ${chat.name}'), findsOneWidget);
+          ChatSounds.sent(
+            threadKey: '${chat.isGroup ? 'group' : 'friend'}:${chat.id}',
+            messageId: 'stored',
+          );
+          expect(heard, [ChatCue.sent]);
+          expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.requested);
+        },
+      );
+    }
+
+    for (final scenario in [
+      'muted',
+      'archived',
+      'blockedByMe',
+      'group mute',
+      'switched',
+      'returned',
+      'unverified',
+      'closed',
+      'disabled',
+      'timeout',
+    ]) {
+      testWidgets('a $scenario share stays quiet', (t) async {
+        final heard = <ChatCue>[];
+        final previous = AzSensory.soundEnabled;
+        ChatSounds.resetForTesting();
+        addTearDown(() {
+          ChatSounds.resetForTesting();
+          AzSensory.soundEnabled = previous;
+        });
+        ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+        final member = _Member()..signIn('42');
+        await pump(t, member: member);
+        final chat = scenario == 'group mute' ? _team : _ama;
+        if (chat.isGroup) client.quietFlag = 'muted';
+        if (['muted', 'archived', 'blockedByMe'].contains(scenario)) {
+          client.quietFlag = scenario;
+        }
+        await open(t);
+        final target = find.byKey(ValueKey('market-share-to-${chat.key}'));
+        await t.ensureVisible(target);
+        await t.tap(target);
+        await t.pumpAndSettle();
+        final answer = Completer<http.Response>();
+        client.onSend = () => answer.future;
+        await t.tap(send);
+        await t.pump();
+        if (scenario == 'switched' || scenario == 'returned') {
+          member.signIn('43');
+          await t.pump();
+          if (scenario == 'returned') member.signIn('42');
+        }
+        if (scenario == 'disabled') AzSensory.soundEnabled = false;
+        if (scenario == 'unverified') member.sessionUnconfirmed = true;
+        if (scenario == 'closed') {
+          Navigator.of(t.element(send)).pop();
+          await t.pumpAndSettle();
+        }
+        if (scenario == 'timeout') {
+          answer.completeError(TimeoutException('No receipt'));
+        } else {
+          answer.complete(_receipt(chat));
+        }
+        await t.pumpAndSettle();
+        expect(client.posts, hasLength(1));
+        expect(heard, isEmpty);
+        if (scenario == 'switched' || scenario == 'returned') {
+          expect(find.text('Sent to ama'), findsNothing);
+        }
+        if (scenario == 'timeout') {
+          expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.unconfirmed);
+        }
+      });
+    }
 
     testWidgets('sends only after a chat is chosen and Send is tapped', (
       t,

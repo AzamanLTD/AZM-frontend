@@ -19,6 +19,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/open_conversations.dart';
+import 'package:azaman/widgets/chat/conversation_cues.dart';
 import 'package:azaman/services/story_actions.dart';
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/az_space.dart';
@@ -57,11 +60,13 @@ class StoryInteractionBar extends ConsumerStatefulWidget {
     super.key,
     required this.story,
     required this.authorName,
+    required this.authorId,
     required this.onFocusChanged,
   });
 
   final StoryItem story;
   final String authorName;
+  final int authorId;
 
   /// The open field holds the story; closing it lets the story go on.
   final ValueChanged<bool> onFocusChanged;
@@ -71,7 +76,11 @@ class StoryInteractionBar extends ConsumerStatefulWidget {
       _StoryInteractionBarState();
 }
 
-class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
+class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
+    with WidgetsBindingObserver, ConversationCues<StoryInteractionBar> {
+  @override
+  late String cueThread;
+
   late final StoryDraft _draft = ref
       .read(storyDraftsProvider)
       .putIfAbsent(widget.story.id, StoryDraft.new);
@@ -86,6 +95,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _words.addListener(() => _draft.text = _words.text);
     _focus.addListener(_onFocus);
   }
@@ -97,6 +107,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _focus.dispose();
     _words.dispose();
     super.dispose();
@@ -120,13 +131,31 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
       _problem = null;
     });
     AzamanHaptics.selection();
+    final sender = ref.read(authProvider).user?.id;
+    final retry = draft._unconfirmed?.content == content;
+    final window = cueWindow;
+    final attempt = beginSendCue(reaction: reaction);
+    String? confirmedId;
+    var quiet = false;
     try {
-      await actions.reply(
+      final receipt = await actions.reply(
         widget.story.id,
         content,
         reaction: reaction,
         localId: draft.localIdFor(content),
+        authorId: widget.authorId,
+        senderId: sender,
       );
+      if (!cueMemberUnchanged) return;
+      if (receipt != null && mounted) {
+        cueThread = OpenConversations.friend(receipt.friendshipId);
+        confirmedId = retry ? '' : receipt.id;
+        quiet =
+            ref.read(authProvider).sessionUnconfirmed ||
+            quietFriend(receipt.friendshipId);
+      } else {
+        quiet = true;
+      }
       draft.sent();
       // Anything typed since stays.
       final clear = !reaction && draft.text.trim() == content;
@@ -140,6 +169,13 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar> {
     } on StoryActionFailure catch (e) {
       mounted ? setState(() => _problem = e.message) : say(e.message);
     } finally {
+      finishSendCue(
+        window,
+        attempt,
+        confirmedId,
+        reaction: reaction,
+        quiet: quiet,
+      );
       if (mounted) setState(() => _sending = false);
     }
   }

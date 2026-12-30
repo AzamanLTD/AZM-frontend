@@ -1039,6 +1039,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
               key: ValueKey('story-reply-${item.id}'),
               story: item,
               authorName: widget.group.authorUsername,
+              authorId: widget.group.authorId,
               onFocusChanged: _onReplying,
             ),
           ],

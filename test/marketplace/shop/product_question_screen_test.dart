@@ -306,12 +306,14 @@ void main() {
       ]);
       expect(find.text('You'), findsNothing);
       expect(cues, isEmpty);
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.waiting);
       api.sent.complete(
         _ok({'success': true, 'message': _message('About Tee: Size?', 'user')}),
       );
       await t.pumpAndSettle();
       expect(find.text('About Tee: Size?'), findsOneWidget);
       expect(cues, [ChatCue.sent]);
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.requested);
       expect(
         t.widget<TextField>(find.byType(TextField)).controller!.text,
         isEmpty,

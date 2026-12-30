@@ -223,6 +223,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
     final beforeSend = _lines;
     if (beforeSend == null) return;
     setState(() => draft.problem = null);
+    final attempt = beginSendCue();
+    String? confirmedId;
     try {
       final line = await _api.send(
         widget.customerId,
@@ -230,13 +232,14 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
         draft.localId,
       );
       if (!mounted) return;
+      if (_lines != null) confirmedId = '';
       if (firstTry &&
           _lines != null &&
           line.ours &&
           line.by == null &&
           line.text == draft.text &&
           !beforeSend.any((l) => l.id == line.id)) {
-        cueConfirmed(window, line.id);
+        confirmedId = line.id;
       }
       setState(() {
         _going.remove(draft);
@@ -245,6 +248,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
       });
     } catch (e) {
       if (mounted) setState(() => draft.problem = plainError(e));
+    } finally {
+      finishSendCue(window, attempt, confirmedId);
     }
   }
 

@@ -453,6 +453,7 @@ void main() {
       await typeIn(tester, 'chat-text', 'Ready for pickup');
       await tapKey(tester, 'chat-send');
       expect(api.holdSend, isNull);
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.waiting);
       expect(server.lines.last['text'], 'Ready for pickup');
       _signals.add(null);
       await settle(tester);
@@ -476,6 +477,11 @@ void main() {
       await settle(tester);
       expect(server.said, hasLength(1));
       expect(cues, phase == 'visible' ? [ChatCue.sent] : isEmpty);
+      expect(ChatSounds.lastOutcome(ChatCue.sent), switch (phase) {
+        'visible' => CueOutcome.requested,
+        'interrupted' => CueOutcome.quietChat,
+        _ => CueOutcome.unconfirmed,
+      });
       if (phase == 'revoked') {
         expect(byKey('chat-text'), findsNothing);
         expect(find.text('Ready for pickup'), findsNothing);

@@ -34,6 +34,18 @@ class _FakeSocket extends Fake implements io.Socket {
   @override
   void emit(String event, [dynamic data]) => sent.add((event, data));
 
+  Function? reactionAck;
+  @override
+  void emitWithAck(
+    String event,
+    dynamic data, {
+    Function? ack,
+    bool binary = false,
+  }) {
+    sent.add((event, data));
+    if (event == 'react_to_message') reactionAck = ack;
+  }
+
   @override
   Function() on(String event, dynamic Function(dynamic) handler) {
     final handlers = _handlers.putIfAbsent(event, () => [])..add(handler);
@@ -332,6 +344,62 @@ void main() {
     navigator.pop();
     await settle(tester);
     expect(socket.marks, ['m40', 'n1', 'n2']);
+  });
+
+  chatTest('the group composer plays the sent clip once after the receipt', (
+    tester,
+  ) async {
+    await open(tester);
+    final heard = <ChatCue>[];
+    ChatSounds.resetForTesting();
+    addTearDown(ChatSounds.resetForTesting);
+    ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+    await tester.enterText(find.byType(EditableText), 'On my way');
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('chat_composer_send')));
+    await settle(tester);
+    final sent = socket.sent
+        .singleWhere((e) => e.$1 == 'send_group_message')
+        .$2;
+    expect(heard, isEmpty);
+    expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.waiting);
+    for (var i = 0; i < 2; i++) {
+      socket.receive('message_ack', {
+        'localId': sent['localId'],
+        'id': 'mine',
+        'createdAt': DateTime(2026, 12, 7, 13).toIso8601String(),
+      });
+      await settle(tester);
+      expect(heard, [ChatCue.sent]);
+    }
+  });
+
+  chatTest('a fast group reaction plays once through the real message menu', (
+    tester,
+  ) async {
+    await open(tester);
+    final heard = <ChatCue>[];
+    ChatSounds.resetForTesting();
+    addTearDown(ChatSounds.resetForTesting);
+    ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+    await tester.longPress(find.text('Message 40', findRichText: true).last);
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('chat_menu_react_👍')));
+    expect(heard, isEmpty);
+    expect(socket.reactionAck, isNotNull);
+    socket.reactionAck!({'ok': true});
+    await settle(tester);
+    expect(heard, [ChatCue.reaction]);
+    socket.receive('reaction_updated', {
+      'messageId': 'm40',
+      'groupId': 'g1',
+      'reactions': {
+        '👍': [7],
+      },
+    });
+    await settle(tester);
+    expect(heard, [ChatCue.reaction]);
+    expect(ChatSounds.lastOutcome(ChatCue.reaction), CueOutcome.requested);
   });
 
   chatTest('a message still being sent is marked only once it is stored', (

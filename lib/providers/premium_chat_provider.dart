@@ -1755,7 +1755,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     } else if (!_cueAllowed(preview: sent.preview)) {
       ChatSounds.note(ChatCue.sent, CueOutcome.quietChat);
     } else {
-      ChatSounds.sent(threadKey: _chatKey, messageId: id);
+      ChatSounds.sent(threadKey: _chatKey, messageId: id, attempt: sent.at);
     }
   }
 

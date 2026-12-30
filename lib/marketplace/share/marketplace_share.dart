@@ -239,6 +239,7 @@ class ShareRecipient {
     required this.name,
     required this.isGroup,
     this.imageUrl,
+    this.quiet = false,
   });
 
   /// The friendship ID, or the group ID.
@@ -246,6 +247,7 @@ class ShareRecipient {
   final String name;
   final bool isGroup;
   final String? imageUrl;
+  final bool quiet;
 
   String get key => '${isGroup ? 'group' : 'friend'}-$id';
 }
@@ -316,6 +318,10 @@ class MarketplaceShareService {
             name: '${person['displayName'] ?? person['username'] ?? '—'}',
             isGroup: false,
             imageUrl: person['profilePictureUrl']?.toString(),
+            quiet:
+                row['muted'] == true ||
+                row['archived'] == true ||
+                row['blockedByMe'] == true,
           );
         }
         cursor = body['hasMore'] == true
@@ -343,6 +349,7 @@ class MarketplaceShareService {
                 name: '${row['name'] ?? '—'}',
                 isGroup: true,
                 imageUrl: row['avatarUrl']?.toString(),
+                quiet: row['muted'] == true || row['archived'] == true,
               ),
         ],
         incomplete: false,
@@ -356,8 +363,10 @@ class MarketplaceShareService {
   /// server cannot recognise a repeat, so this never retries by itself.
   Future<ShareSendResult> send(
     MarketplaceShare share,
-    ShareRecipient to,
-  ) async {
+    ShareRecipient to, {
+    String? senderId,
+    void Function(String id)? onConfirmed,
+  }) async {
     final id = Uri.encodeComponent(to.id);
     final preview = share.preview.toJson();
     try {
@@ -379,11 +388,28 @@ class MarketplaceShareService {
               'linkPreview': preview,
             });
       final body = jsonDecode(res.body);
-      final message = body is Map ? body['message'] : null;
-      final messageId = message is Map ? '${message['id'] ?? ''}' : '';
-      return messageId.isEmpty
-          ? ShareSendResult.unconfirmed
-          : ShareSendResult.sent;
+      if (res.statusCode != 201 || body is! Map || body['success'] == false) {
+        return ShareSendResult.unconfirmed;
+      }
+      final message = body['message'];
+      if (message is! Map) return ShareSendResult.unconfirmed;
+      final messageId = message['id'];
+      if (messageId is! String || messageId.trim().isEmpty) {
+        return ShareSendResult.unconfirmed;
+      }
+      // Older receipts only had an ID. Only play the cue for a receipt
+      // confirming this sender, destination and public link.
+      if (senderId != null) {
+        if (body['success'] != true ||
+            message['senderId']?.toString() != senderId ||
+            message[to.isGroup ? 'groupId' : 'friendshipId'] != to.id ||
+            message[to.isGroup ? 'type' : 'messageType'] != 'LINK' ||
+            message['content'] != share.link) {
+          return ShareSendResult.unconfirmed;
+        }
+        onConfirmed?.call(messageId);
+      }
+      return ShareSendResult.sent;
     } on ApiException catch (e) {
       return e.statusCode >= 400 && e.statusCode < 500 && e.statusCode != 408
           ? ShareSendResult.refused
