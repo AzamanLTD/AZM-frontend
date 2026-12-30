@@ -19,6 +19,7 @@ import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_stock/order_screen.dart';
 import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/business_stock/supplier_statement.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/plain_error.dart';
@@ -35,12 +36,13 @@ class SuppliersScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final read = ref.watch(suppliersProvider(businessId));
+    final access = ref.watch(handsProvider(businessId));
     final may =
-        ref
-            .watch(handsProvider(businessId))
-            .valueOrNull
-            ?.can('retail.manage') ??
-        false;
+        !read.hasError &&
+        !read.isLoading &&
+        !access.isLoading &&
+        !access.hasError &&
+        access.asData?.value.can('retail.manage') == true;
     Future<void> refresh() async {
       ref.invalidate(suppliersProvider(businessId));
       try {
@@ -92,7 +94,7 @@ class SuppliersScreen extends ConsumerWidget {
           ],
           ...read.when(
             skipLoadingOnRefresh: true,
-            skipError: true,
+            skipError: !SupplierAccess.refused(read.error),
             loading: () => const [
               Padding(
                 padding: EdgeInsets.symmetric(vertical: 60),
@@ -184,24 +186,49 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
   bool _busy = false;
   String get _id => widget.businessId;
 
+  bool _denied = false;
+  late final String? _account;
+
+  @override
+  void initState() {
+    super.initState();
+    _account = ref.read(authProvider).user?.id;
+  }
+
+  // A denied read also invalidates the right to change this supplier.
+  // Do not keep re-fetching the statement if the permission cache lags.
+  void _deny() {
+    if (!mounted || _denied) return;
+    setState(() => _denied = true);
+    ref.invalidate(handsProvider(_id));
+  }
+
   /// Hides, shows again or removes.
   Future<void> _act(
+    SupplierAccess access,
     Future<void> Function(StockApi) act,
     String done, {
     bool leave = false,
   }) async {
-    if (_busy) return;
+    if (_busy || _denied || !access.allowed(ref)) return;
     setState(() => _busy = true);
     try {
       await act(ref.read(stockApiProvider(_id)));
-      if (!mounted) return;
+      if (!mounted || _denied || !access.allowed(ref)) return;
       say(context, done);
       if (leave) Navigator.of(context).pop(true);
     } catch (e) {
-      if (mounted) say(context, plainError(e), problem: true);
+      if (!mounted || _denied || !access.allowed(ref)) return;
+      if (SupplierAccess.refused(e)) {
+        _deny();
+      } else {
+        say(context, plainError(e), problem: true);
+      }
     } finally {
       if (mounted) {
-        ref.invalidate(suppliersProvider(_id));
+        if (!_denied && access.allowed(ref)) {
+          ref.invalidate(suppliersProvider(_id));
+        }
         setState(() => _busy = false);
       }
     }
@@ -209,8 +236,18 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final worker = ref.watch(authProvider.select((a) => a.user?.id));
+    if (_denied || worker == null || worker.isEmpty || worker != _account) {
+      return SettingsPage(
+        title: 'Supplier',
+        lower: (context, tone, look) => SettingsNote(
+          'Access changed. Reopen the supplier to check your permissions.',
+          look: look,
+        ),
+      );
+    }
     final read = ref.watch(suppliersProvider(_id));
-    final s = read.valueOrNull
+    final s = (SupplierAccess.refused(read.error) ? null : read.valueOrNull)
         ?.where((s) => s.id == widget.supplierId)
         .firstOrNull;
     final orders = ref.watch(goodsOrdersProvider(_id)).valueOrNull;
@@ -219,11 +256,23 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
         if (o.supplier?.id == widget.supplierId) o,
     ];
     final access = ref.watch(handsProvider(_id));
-    final may =
+    final grant = access.asData?.value;
+    final scope =
         !access.isLoading &&
-        (access.asData?.value.can('retail.manage') ?? false);
+            !access.hasError &&
+            grant != null &&
+            grant.can('retail.manage')
+        ? SupplierAccess(_id, worker, grant, _deny)
+        : null;
     final provider = supplierStatementProvider((_id, widget.supplierId));
-    final statement = may && s != null ? ref.watch(provider) : null;
+    final statement = scope != null && s != null ? ref.watch(provider) : null;
+    if (statement != null) {
+      ref.listen(provider, (_, answer) {
+        if (!answer.isLoading && SupplierAccess.refused(answer.error)) {
+          _deny();
+        }
+      });
+    }
     final confirmed = statement?.isLoading == false
         ? statement?.asData?.value
         : null;
@@ -266,18 +315,18 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                   tone: tone,
                   children: [
                     for (final d in _Detail.values)
-                      if (may || d.of(s) != null)
+                      if (scope != null || d.of(s) != null)
                         SettingsRow(
                           key: ValueKey('supplier-${d.name}'),
                           look: look,
                           icon: d.icon,
                           title: d.label,
                           subtitle: d.of(s) ?? 'Add it',
-                          onTap: may && !_busy
+                          onTap: scope != null && !_busy
                               ? () => pushWithHorizontalTransition<Object?>(
                                   context,
                                   _PutRight(
-                                    businessId: _id,
+                                    access: scope,
                                     supplier: s,
                                     detail: d,
                                   ),
@@ -286,7 +335,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                         ),
                   ],
                 ),
-                if (statement != null) ...[
+                if (statement != null && scope != null) ...[
                   Row(
                     children: [
                       Expanded(
@@ -306,7 +355,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                   ),
                   if (confirmed != null)
                     SupplierStatementCard(
-                      businessId: _id,
+                      access: scope,
                       supplier: s,
                       statement: confirmed,
                       tone: tone,
@@ -331,7 +380,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                     ],
                   ),
                 ],
-                if (may && orders != null) ...[
+                if (scope != null && orders != null) ...[
                   const SizedBox(height: 14),
                   SettingsCard(
                     tone: tone,
@@ -343,6 +392,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                           icon: HugeIconsStroke.view,
                           title: 'Show them again',
                           onTap: () => _act(
+                            scope,
                             (api) => api.putRight(s.id, {'isActive': true}),
                             'They can be chosen again.',
                           ),
@@ -355,6 +405,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                           title: 'Hide them',
                           subtitle: 'Their old orders stay',
                           onTap: () => _act(
+                            scope,
                             (api) => api.putRight(s.id, {'isActive': false}),
                             'Hidden. Their orders stay.',
                           ),
@@ -372,6 +423,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
                           danger: true,
                           title: 'Remove them',
                           onTap: () => _act(
+                            scope,
                             (api) => api.removeSupplier(s.id),
                             '${s.name} is removed.',
                             leave: true,
@@ -391,12 +443,13 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
 /// One detail, on its own page.
 class _PutRight extends ConsumerStatefulWidget {
   const _PutRight({
-    required this.businessId,
+    required this.access,
     required this.supplier,
     required this.detail,
   });
 
-  final String businessId;
+  final SupplierAccess access;
+  String get businessId => access.businessId;
   final Supplier supplier;
   final _Detail detail;
 
@@ -419,64 +472,86 @@ class _PutRightState extends ConsumerState<_PutRight>
   }
 
   void _save() {
-    if (!_ready) return;
+    if (!_ready || !widget.access.allowed(ref)) return;
     FocusScope.of(context).unfocus();
-    save(
-      () => ref.read(stockApiProvider(widget.businessId)).putRight(
-        widget.supplier.id,
-        {_d.field: _text.text.trim()},
-      ),
-      after: () => ref.invalidate(suppliersProvider(widget.businessId)),
-    );
+    save(() async {
+      try {
+        await ref.read(stockApiProvider(widget.businessId)).putRight(
+          widget.supplier.id,
+          {_d.field: _text.text.trim()},
+        );
+      } catch (e) {
+        if (mounted &&
+            widget.access.allowed(ref) &&
+            SupplierAccess.refused(e)) {
+          widget.access.denied();
+        }
+        rethrow;
+      }
+      if (!mounted || !widget.access.allowed(ref)) {
+        throw const FormatException('Check your access again.');
+      }
+    }, after: () => ref.invalidate(suppliersProvider(widget.businessId)));
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !busy,
-    child: SettingsPage(
-      title: widget.supplier.name,
-      lower: (context, tone, look) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          StepQuestion(
-            _d.label,
-            look: look,
-            error: error,
-            errorKey: const ValueKey('supplier-error'),
-          ),
-          StepField(
-            key: const ValueKey('supplier-field'),
-            tone: tone,
-            look: look,
-            controller: _text,
-            label: _d.label,
-            autofocus: true,
-            lines: _d == _Detail.notes || _d == _Detail.place ? 4 : 1,
-            keyboard: switch (_d) {
-              _Detail.phone => TextInputType.phone,
-              _Detail.email => TextInputType.emailAddress,
-              _ => null,
-            },
-            capitals: switch (_d) {
-              _Detail.name || _Detail.person => TextCapitalization.words,
-              _Detail.email => TextCapitalization.none,
-              _ => TextCapitalization.sentences,
-            },
-            only: [LengthLimitingTextInputFormatter(_d.longest)],
-            onChanged: () => setState(() {}),
-            onDone: _save,
-          ),
-          StepButtons(
-            nextKey: const ValueKey('supplier-save'),
-            look: look,
-            label: 'Save',
-            busy: busy,
-            onNext: _ready ? _save : null,
-          ),
-        ],
+  Widget build(BuildContext context) {
+    if (!widget.access.allowed(ref, watch: true)) {
+      return SettingsPage(
+        title: 'Supplier',
+        lower: (context, tone, look) => SettingsNote(
+          'Access changed. Open the supplier again.',
+          look: look,
+        ),
+      );
+    }
+    return PopScope(
+      canPop: !busy,
+      child: SettingsPage(
+        title: widget.supplier.name,
+        lower: (context, tone, look) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StepQuestion(
+              _d.label,
+              look: look,
+              error: error,
+              errorKey: const ValueKey('supplier-error'),
+            ),
+            StepField(
+              key: const ValueKey('supplier-field'),
+              tone: tone,
+              look: look,
+              controller: _text,
+              label: _d.label,
+              autofocus: true,
+              lines: _d == _Detail.notes || _d == _Detail.place ? 4 : 1,
+              keyboard: switch (_d) {
+                _Detail.phone => TextInputType.phone,
+                _Detail.email => TextInputType.emailAddress,
+                _ => null,
+              },
+              capitals: switch (_d) {
+                _Detail.name || _Detail.person => TextCapitalization.words,
+                _Detail.email => TextCapitalization.none,
+                _ => TextCapitalization.sentences,
+              },
+              only: [LengthLimitingTextInputFormatter(_d.longest)],
+              onChanged: () => setState(() {}),
+              onDone: _save,
+            ),
+            StepButtons(
+              nextKey: const ValueKey('supplier-save'),
+              look: look,
+              label: 'Save',
+              busy: busy,
+              onNext: _ready ? _save : null,
+            ),
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Their name, then their number. Leaves with the [Supplier].
