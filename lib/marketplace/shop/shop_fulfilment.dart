@@ -550,6 +550,23 @@ class ShopFulfilmentApi {
     _body(await _client.delete('/me/addresses/${Uri.encodeComponent(id)}'));
   }
 
+  Future<ShopFulfilmentOptions> confirmedOptions(String id) async {
+    final result = await _client.get(
+      '/storefront/${Uri.encodeComponent(id)}/fulfilment-options',
+      requireAuth: false,
+    );
+    final data = _body(result);
+    final options = data['options'];
+    if (result.statusCode != 200 ||
+        data['success'] != true ||
+        options is! Map ||
+        options['pickup'] is! bool ||
+        options['delivery'] is! bool) {
+      throw const FormatException('Could not verify these fulfilment options.');
+    }
+    return ShopFulfilmentOptions.fromJson(data);
+  }
+
   Future<ShopFulfilmentOptions> storeOptions(String businessProfileId) async {
     final data = _body(
       await _client.get(

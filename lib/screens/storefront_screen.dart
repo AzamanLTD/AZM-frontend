@@ -292,13 +292,14 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     final code = rendered?.business.bizId;
     if (!widget.sectionsOnly &&
         rendered != null &&
-        rendered.presentation != null &&
+        (rendered.presentation != null || rendered.welcome != null) &&
         code != null &&
         code.trim().isNotEmpty) {
       return BusinessProfileScreen(
         key: ValueKey(code),
         bizId: code,
         publishedDesign: rendered.presentation,
+        publishedWelcome: rendered.welcome,
         onOpenSections: rendered.layout.tiles.isEmpty
             ? null
             : () => Navigator.of(context).push(

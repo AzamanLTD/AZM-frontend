@@ -1,0 +1,197 @@
+import 'package:azaman/storefront/widgets/business_welcome.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/fixed_tier_support.dart';
+
+Future<List<String>> _show(
+  WidgetTester tester, {
+  AzTier tier = AzTier.full,
+  bool reduced = false,
+  Size size = const Size(390, 844),
+  double scale = 1,
+  String template = 'signature',
+  String motion = 'settle',
+  String name = 'Palm',
+  String? location = 'Osu',
+  String? logoUrl,
+  Color brand = const Color(0xff883221),
+}) async {
+  final actions = <String>[];
+  tester.view
+    ..physicalSize = size
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [fixedTier(tier)],
+      child: MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(
+            size: size,
+            disableAnimations: reduced,
+            textScaler: TextScaler.linear(scale),
+          ),
+          child: BusinessWelcome(
+            name: name,
+            location: location,
+            logoUrl: logoUrl,
+            brand: brand,
+            template: template,
+            motion: motion,
+            question: 'Your visit?',
+            choices: [
+              WelcomeChoice(
+                label: 'Pick up',
+                detail: 'Order ahead',
+                icon: const Icon(HugeIconsStroke.arrowLeft01),
+                onTap: () => actions.add('collect'),
+              ),
+              const WelcomeChoice(
+                label: 'Dine in',
+                detail: 'Closed today',
+                icon: Icon(HugeIconsStroke.arrowLeft01),
+              ),
+            ],
+            browseLabel: 'View menu',
+            onBrowse: () => actions.add('browse'),
+            onBack: () => actions.add('back'),
+          ),
+        ),
+      ),
+    ),
+  );
+  return actions;
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('services, browse and back respond during the entrance', (
+    tester,
+  ) async {
+    final actions = await _show(tester, template: 'curtain', motion: 'reveal');
+    expect(find.text('OSU'), findsOneWidget);
+    expect(find.byIcon(HugeIconsStroke.arrowRight01), findsOneWidget);
+    expect(find.bySemanticsLabel('Pick up. Order ahead'), findsOneWidget);
+    expect(find.bySemanticsLabel('Dine in. Closed today'), findsOneWidget);
+    await tester.tap(find.text('Pick up'));
+    await tester.tap(find.text('Dine in'));
+    await tester.tap(find.text('View menu'));
+    await tester.tap(find.byTooltip('Back'));
+    expect(actions, ['collect', 'browse', 'back']);
+    await tester.pumpAndSettle();
+    expect(actions, ['collect', 'browse', 'back']);
+  });
+
+  testWidgets(
+    'a missing logo shows initials and an absent location is omitted',
+    (tester) async {
+      await _show(
+        tester,
+        name: 'Palm & Pepper',
+        location: ' ',
+        logoUrl: ' ',
+        tier: AzTier.still,
+      );
+      expect(find.text('PP'), findsOneWidget);
+      expect(find.text('Palm & Pepper'), findsOneWidget);
+      expect(find.byType(AzamanNetworkImage), findsNothing);
+      expect(find.text(' '), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the image loader uses the supplied mark with initials on failure',
+    (tester) async {
+      await _show(
+        tester,
+        name: 'Palm House',
+        logoUrl: 'art:eat:3',
+        tier: AzTier.still,
+      );
+      final mark = find.byType(AzamanNetworkImage);
+      final image = tester.widget<AzamanNetworkImage>(mark);
+      expect(image.imageUrl, 'art:eat:3');
+      expect(image.fit, BoxFit.contain);
+      final fallback = image.errorWidget!(
+        tester.element(mark),
+        'art:eat:3',
+        Exception(),
+      );
+      await tester.pumpWidget(MaterialApp(home: Material(child: fallback)));
+      expect(find.text('PH'), findsOneWidget);
+    },
+  );
+
+  testWidgets('disabled choices keep readable contrast on pale brands', (
+    tester,
+  ) async {
+    await _show(tester, brand: const Color(0xffffff99), tier: AzTier.still);
+    final background = tester
+        .widget<Material>(
+          find
+              .descendant(
+                of: find.byType(BusinessWelcome),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color!;
+    for (final label in ['Dine in', 'Closed today', 'Pick up']) {
+      final foreground = tester.widget<Text>(find.text(label)).style!.color!;
+      final contrast =
+          (background.computeLuminance() + .05) /
+          (foreground.computeLuminance() + .05);
+      expect(contrast, greaterThanOrEqualTo(4.5));
+    }
+  });
+
+  testWidgets('large text on a small phone keeps each action reachable', (
+    tester,
+  ) async {
+    final actions = await _show(
+      tester,
+      name: 'Palm & Pepper Kitchen',
+      location: 'Community One, Tema',
+      size: const Size(320, 568),
+      scale: 2,
+      tier: AzTier.still,
+    );
+    await tester.ensureVisible(find.text('Pick up'));
+    await tester.tap(find.text('Pick up'));
+    await tester.ensureVisible(find.text('View menu'));
+    await tester.tap(find.text('View menu'));
+    expect(actions, ['collect', 'browse']);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final tier in AzTier.values) {
+    testWidgets('only Full moves the choices on entry in ${tier.name}', (
+      tester,
+    ) async {
+      await _show(tester, tier: tier);
+      final question = find.text('Your visit?');
+      final start = tester.getTopLeft(question);
+      await tester.pump(const Duration(seconds: 1));
+      final end = tester.getTopLeft(question);
+      expect(start.dy - end.dy, closeTo(tier == AzTier.full ? 10 : 0, .01));
+    });
+  }
+
+  testWidgets('system reduced motion makes Full still on the first frame', (
+    tester,
+  ) async {
+    await _show(tester, reduced: true, template: 'curtain', motion: 'reveal');
+    final question = find.text('Your visit?');
+    final start = tester.getTopLeft(question);
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(tester.getTopLeft(question), start);
+  });
+}

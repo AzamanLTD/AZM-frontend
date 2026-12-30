@@ -1,0 +1,397 @@
+import 'dart:convert';
+
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart'
+    show EatModeSwitch;
+import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
+import 'package:azaman/marketplace/shop/shop_product_page.dart';
+import 'package:azaman/models/business_models.dart';
+import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/providers/marketplace_extensions_provider.dart'
+    show myDineInTabsProvider;
+import 'package:azaman/screens/marketplace/business_profile_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/storefront/models/store_welcome.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
+import 'package:azaman/storefront/services/storefront_service.dart';
+import 'package:azaman/storefront/widgets/business_welcome.dart';
+import 'package:azaman/storefront/widgets/store_arrival.dart'
+    show arrivalOptionsProvider;
+import 'package:azaman/visual/az_tier.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/fixed_tier_support.dart';
+
+const _bizId = 'BIZ-WELCOME';
+const _profileId = 'profile-one';
+
+StoreWelcome _published() => StoreWelcome.fromExperience(const {
+  'welcome': {
+    'version': 1,
+    'template': 'curtain',
+    'palette': 'brand',
+    'motion': 'reveal',
+  },
+})!;
+
+class _Client implements ApiClient {
+  _Client(String category)
+    : item = {
+        'id': 'item-one',
+        'businessProfileId': _profileId,
+        'name': category == 'RETAIL' ? 'Market bag' : 'Rice bowl',
+        'slug': 'item-one',
+        'isActive': true,
+        'priceGhs': '25.00',
+        'imageUrls': const [],
+      };
+
+  final Map<String, dynamic> item;
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    final data = switch (endpoint) {
+      '/business/$_bizId/menu' => {
+        'sections': const [],
+        'uncategorised': [item],
+      },
+      '/storefront/$_profileId/products' => {
+        'data': {
+          'products': [item],
+        },
+      },
+      '/follows/check/$_profileId' => {'isFollowing': false},
+      '/loyalty/business/$_profileId/programs' => {'data': const []},
+      '/showcases/$_profileId' => {'items': const []},
+      _ => null,
+    };
+    return http.Response(
+      jsonEncode({'success': data != null, ...?data}),
+      data == null ? 404 : 200,
+      headers: {'content-type': 'application/json'},
+    );
+  }
+
+  @override
+  Never noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('Unexpected request: ${invocation.memberName}');
+}
+
+class _Service extends BusinessService {
+  _Service(_Client client, this.category, this.paused, this.vertical)
+    : super(apiClient: client);
+  final String category;
+  final bool paused;
+  final String? vertical;
+
+  @override
+  Future<StoreExperience?> getStoreExperience(String bizId) async =>
+      StoreExperience(
+        vertical: vertical ?? category,
+        source: 'merchant',
+        pausedByOwner: paused,
+      );
+
+  @override
+  Future<BusinessProfile?> getBusinessByBizId(String bizId) async =>
+      BusinessProfile.fromJson({
+        'id': _profileId,
+        'bizId': bizId,
+        'businessName': 'Palm',
+        'category': category,
+        'isVerified': true,
+        'isSuspended': false,
+        'kybStatus': 'VERIFIED',
+      });
+
+  @override
+  Future<List<BusinessLocation>> getPublicLocations(String bizId) async =>
+      const [];
+
+  @override
+  Future<InvoicePage> getMyInvoices({
+    String? status,
+    int limit = 20,
+    String? cursor,
+  }) async => (invoices: <BusinessInvoice>[], hasMore: false, nextCursor: null);
+}
+
+Future<void> _frames(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 75));
+  }
+}
+
+Future<ValueNotifier<int>> _open(
+  WidgetTester tester, {
+  String category = 'FOOD_BEVERAGE',
+  bool published = true,
+  bool paused = false,
+  bool preview = false,
+  bool fromProfile = false,
+  String? vertical,
+  String? productId,
+}) async {
+  await tester.binding.setSurfaceSize(const Size(390, 844));
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  final client = _Client(category);
+  final service = _Service(client, category, paused, vertical);
+  final revision = ValueNotifier(0);
+  addTearDown(revision.dispose);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        fixedTier(AzTier.still),
+        apiClientProvider.overrideWithValue(client),
+        storefrontServiceProvider.overrideWithValue(
+          StorefrontService(apiClient: client),
+        ),
+        storefrontExperienceProvider.overrideWith(
+          (ref, id) async => fromProfile && id == _profileId
+              ? {
+                  'welcome': {
+                    'version': 1,
+                    'template': 'signature',
+                    'palette': 'brand',
+                    'motion': 'settle',
+                  },
+                }
+              : null,
+        ),
+        storefrontProductsProvider.overrideWith(
+          (ref, id) async => {
+            'products': [client.item],
+          },
+        ),
+        storeFulfilmentOptionsProvider.overrideWith(
+          (ref, id) async => const ShopFulfilmentOptions(),
+        ),
+        arrivalOptionsProvider.overrideWith(
+          (ref, id) async => const ShopFulfilmentOptions(),
+        ),
+        myDineInTabsProvider.overrideWith((ref) async => const []),
+      ],
+      child: MaterialApp(
+        home: ValueListenableBuilder<int>(
+          valueListenable: revision,
+          builder: (_, _, _) => BusinessProfileScreen(
+            bizId: _bizId,
+            service: service,
+            publishedWelcome: published ? _published() : null,
+            asPreview: preview,
+            initialProductId: productId,
+          ),
+        ),
+      ),
+    ),
+  );
+  await _frames(tester);
+  return revision;
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  for (final (reason, published, paused, preview) in [
+    ('without a published welcome', false, false, false),
+    ('while paused by the owner', true, true, false),
+    ('in the editor preview', true, false, true),
+  ]) {
+    testWidgets('the menu opens directly $reason', (tester) async {
+      await _open(
+        tester,
+        published: published,
+        paused: paused,
+        preview: preview,
+      );
+      expect(find.byType(BusinessWelcome), findsNothing);
+      expect(find.byKey(const Key('eat-section-rail')), findsOneWidget);
+    });
+  }
+
+  for (final (category, destination) in [
+    ('FOOD_BEVERAGE', 'eat-section-rail'),
+    ('RETAIL', 'storefront-retail'),
+  ]) {
+    testWidgets(
+      '$category browse dismisses the welcome for the current visit',
+      (tester) async {
+        final revision = await _open(tester, category: category);
+        final screen = find.byType(BusinessProfileScreen);
+        final visit = tester.state(screen);
+        final welcome = tester.widget<BusinessWelcome>(
+          find.byType(BusinessWelcome),
+        );
+        expect(welcome.name, 'Palm');
+        expect(welcome.template, 'curtain');
+        expect(welcome.motion, 'reveal');
+        expect(
+          welcome.browseLabel,
+          category == 'RETAIL' ? 'Browse the collection' : 'Browse the menu',
+        );
+        expect(
+          welcome.choices.where((choice) => choice.onTap != null),
+          isNotEmpty,
+        );
+        final browse = find.text(welcome.browseLabel);
+        await tester.ensureVisible(browse);
+        await tester.tap(browse);
+        await _frames(tester);
+        expect(find.byType(BusinessWelcome), findsNothing);
+        expect(find.byKey(Key(destination)), findsOneWidget);
+
+        // Reparse the same Studio document on a parent rebuild.
+        revision.value++;
+        await _frames(tester);
+        expect(tester.state(screen), same(visit));
+        expect(find.byType(BusinessWelcome), findsNothing);
+        expect(find.byKey(Key(destination)), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'a direct visit carries the chosen service into the first basket only',
+    (tester) async {
+      await _open(
+        tester,
+        category: 'RETAIL',
+        published: false,
+        fromProfile: true,
+      );
+      expect(
+        tester.widget<BusinessWelcome>(find.byType(BusinessWelcome)).template,
+        'signature',
+      );
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(BusinessWelcome)),
+        listen: false,
+      );
+      await tester.tap(find.text('Delivery'));
+      await _frames(tester);
+      expect(find.byType(BusinessWelcome), findsNothing);
+      expect(container.read(cartProvider).isEmpty, isTrue);
+      final cart = container.read(cartProvider.notifier);
+      void add() => expect(
+        cart.addItem(
+          businessProfileId: _profileId,
+          businessName: 'Palm',
+          productId: 'item-one',
+          name: 'Market bag',
+          unitPriceGhs: '25.00',
+        ),
+        isTrue,
+      );
+      add();
+      await _frames(tester);
+      expect(container.read(cartProvider).fulfilment, 'DELIVERY');
+      cart.clearCart();
+      add();
+      await _frames(tester);
+      expect(container.read(cartProvider).fulfilment, 'PICKUP');
+    },
+  );
+
+  testWidgets('changing from delivery to takeaway before the first dish wins', (
+    tester,
+  ) async {
+    await _open(tester);
+    await tester.tap(find.text('Order ahead'));
+    await _frames(tester);
+    await tester.tap(find.text('Delivery'));
+    await _frames(tester);
+    final selector = find.byType(EatModeSwitch);
+    final initial = tester.widget<EatModeSwitch>(selector);
+    expect(initial.mode, RestaurantOrderMode.delivery);
+    initial.onChanged(RestaurantOrderMode.takeaway);
+    await _frames(tester);
+    expect(
+      tester.widget<EatModeSwitch>(selector).mode,
+      RestaurantOrderMode.takeaway,
+    );
+    final container = ProviderScope.containerOf(
+      tester.element(selector),
+      listen: false,
+    );
+    expect(
+      container
+          .read(cartProvider.notifier)
+          .addItem(
+            businessProfileId: _profileId,
+            businessName: 'Palm',
+            productId: 'item-one',
+            name: 'Rice bowl',
+            unitPriceGhs: '25.00',
+            notes: RestaurantOrderMode.takeaway.cartNote,
+          ),
+      isTrue,
+    );
+    await _frames(tester);
+    expect(container.read(cartProvider).fulfilment, 'PICKUP');
+  });
+
+  test(
+    'unsupported welcome versions and fields never intercept a storefront',
+    () {
+      const good = {
+        'version': 1,
+        'template': 'signature',
+        'palette': 'brand',
+        'motion': 'reveal',
+      };
+      expect(
+        StoreWelcome.fromExperience({'welcome': good, 'schemaVersion': 2}),
+        isNull,
+      );
+      for (final invalid in [
+        null,
+        {},
+        {...good, 'version': 2},
+        {...good, 'script': 'unsafe'},
+        {...good, 'motion': 'unknown'},
+      ]) {
+        expect(StoreWelcome.fromExperience({'welcome': invalid}), isNull);
+      }
+    },
+  );
+
+  testWidgets('a secondary Fuel offering cannot request against a shop', (
+    tester,
+  ) async {
+    await _open(tester, category: 'RETAIL', vertical: 'FUEL');
+    expect(find.byType(BusinessWelcome), findsNothing);
+    expect(find.text('Request fuel'), findsNothing);
+  });
+
+  testWidgets('a shared product opens directly and goes back to the shelf', (
+    tester,
+  ) async {
+    await _open(tester, category: 'RETAIL', productId: 'item-one');
+    final page = find.byType(ShopProductPage);
+    expect(tester.widget<ShopProductPage>(page).product.id, 'item-one');
+    expect(find.byType(BusinessWelcome, skipOffstage: false), findsNothing);
+    Navigator.of(tester.element(page)).pop();
+    await _frames(tester);
+    expect(page, findsNothing);
+    expect(find.byType(BusinessWelcome), findsNothing);
+    expect(find.byKey(const Key('storefront-retail')), findsOneWidget);
+  });
+
+  testWidgets('a shared dish opens its order page without a welcome', (
+    tester,
+  ) async {
+    await _open(tester, productId: 'item-one');
+    final dish = tester.widget<Text>(find.byKey(const Key('serve-dish-name')));
+    expect(dish.data, 'Rice bowl');
+    expect(find.byType(BusinessWelcome, skipOffstage: false), findsNothing);
+  });
+}

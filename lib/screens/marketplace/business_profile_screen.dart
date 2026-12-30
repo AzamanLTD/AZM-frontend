@@ -79,6 +79,13 @@ import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/story_provider.dart' show storyFeedProvider;
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
+import 'package:azaman/storefront/models/store_welcome.dart';
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/storefront/widgets/store_arrival.dart';
+import 'package:azaman/screens/marketplace/ride_search_screen.dart';
+import 'package:azaman/widgets/marketplace/discovery/stay_events.dart'
+    show StayEvents;
 import 'package:azaman/storefront/widgets/component_store.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_presentation.dart';
 import 'package:azaman/storefront/widgets/shop_presentation.dart';
@@ -122,6 +129,7 @@ import 'package:azaman/widgets/az_fit_text.dart';
 class BusinessProfileScreen extends ConsumerStatefulWidget {
   final String bizId;
   final StorePresentation? publishedDesign;
+  final StoreWelcome? publishedWelcome;
   final VoidCallback? onOpenSections;
   final String? initialProductId;
   final String? initialRoomId;
@@ -143,6 +151,7 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
     super.key,
     required this.bizId,
     this.publishedDesign,
+    this.publishedWelcome,
     this.onOpenSections,
     this.initialProductId,
     this.initialRoomId,
@@ -169,6 +178,138 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   bool _loading = true;
   String? _error;
   BusinessProfile? _business;
+  StoreWelcome? _arrival;
+  bool _arrived = false;
+  bool _showTransition = false;
+  bool _eventsFirst = false;
+  String? _firstBasketMode;
+
+  // Resolve alongside locations. Once the page is visible, a late reply
+  // must never interrupt the customer's first tap.
+  Future<StoreWelcome?> _readWelcome(
+    BusinessProfile b,
+    Future<StoreExperience?> experience,
+  ) async {
+    if (_arrived ||
+        widget.asPreview ||
+        b.isSuspended ||
+        widget.initialProductId != null ||
+        widget.initialRoomId != null ||
+        widget.initialStationId != null ||
+        b.id.isEmpty ||
+        ref.read(cartProvider).businessProfileId == b.id &&
+            !ref.read(cartProvider).isEmpty) {
+      return null;
+    }
+    final member = ref.read(authProvider).user?.id;
+    try {
+      StoreWelcome? welcome = widget.publishedWelcome;
+      if (welcome == null) {
+        if (widget.publishedDesign != null) return null;
+        final source = storefrontExperienceProvider(b.id);
+        // Keep the existing design read alive for the eventual store.
+        ref.listenManual(source, (_, __) {});
+        welcome = StoreWelcome.fromExperience(await ref.read(source.future));
+      }
+      if (welcome == null || !mounted) return null;
+      final live = await experience;
+      if (!mounted || live == null || live.pausedByOwner != false) return null;
+      final category = (live.vertical ?? b.category).toUpperCase();
+      // Station inventory and requests belong only to primary Fuel businesses.
+      // A secondary offering must not switch either side of that boundary.
+      if ((category == 'FUEL') != (b.category.toUpperCase() == 'FUEL')) {
+        return null;
+      }
+      if (!const {
+        'FOOD_BEVERAGE',
+        'RESTAURANT',
+        'RETAIL',
+        'HOSPITALITY',
+        'LOGISTICS',
+        'TRANSIT',
+        'FUEL',
+      }.contains(category)) {
+        return null;
+      }
+      if (category == 'FOOD_BEVERAGE' || category == 'RESTAURANT') {
+        if (member != null) {
+          ref.listenManual(myDineInTabsProvider, (_, __) {});
+          final tabs = await ref.read(myDineInTabsProvider.future);
+          if (!mounted || eatTabAt(b, tabs) != null) return null;
+        }
+      }
+      if (!mounted || _arrived || ref.read(authProvider).user?.id != member) {
+        return null;
+      }
+      _storeExperience = live;
+      return welcome;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _enter(BusinessProfile b, ArrivalAction action) {
+    if (_arrived || !mounted || _arrival == null) return;
+    final dining = _experienceBusiness.category.toUpperCase();
+    setState(() {
+      _arrival = null;
+      _arrived = true;
+      _eventsFirst = action == ArrivalAction.events;
+    });
+    switch (action) {
+      case ArrivalAction.dineIn:
+        if (b.selfServiceDineIn) unawaited(_scanTable());
+      case ArrivalAction.pickup:
+      case ArrivalAction.delivery:
+        final mode = action == ArrivalAction.pickup
+            ? RestaurantOrderMode.takeaway
+            : RestaurantOrderMode.delivery;
+        if (dining == 'RETAIL') {
+          _firstBasketMode = mode.basketChoice;
+        } else {
+          // Eat already puts the latest mode on the dish. A customer can
+          // switch to takeaway or join a table before adding a first item.
+          _chooseMenuMode(b.id, mode);
+        }
+      case ArrivalAction.seats:
+      case ArrivalAction.parcel:
+        pushWithHorizontalTransition<void>(
+          context,
+          RideSearchScreen(
+            businessProfileId: b.id,
+            initialParcel: action == ArrivalAction.parcel,
+          ),
+        );
+      case ArrivalAction.request:
+        final choices = arrivalStations(b, _stations);
+        if (choices.length == 1 &&
+            choices.single.statusAt(DateTime.now()).open != false) {
+          _openPump(b, choices.single);
+        }
+      case ArrivalAction.rooms:
+      case ArrivalAction.station:
+      case ArrivalAction.events:
+      case ArrivalAction.browse:
+        break;
+    }
+  }
+
+  void _openPump(BusinessProfile business, StationDetails station) {
+    pushWithHorizontalTransition<void>(
+      context,
+      PumpNotePage(
+        businessId: business.id,
+        bizId: business.bizId,
+        station: station.place,
+        title: business.businessName,
+        isTesting: business.isTesting,
+        brand:
+            business.storefrontAccent ?? ref.read(themeProvider).colors.accent,
+        design: widget.publishedDesign,
+      ),
+    );
+  }
+
   List<StationDetails> _stations = const [];
   bool _stationsFailed = false;
   List<BusinessLocation> _locations = const [];
@@ -241,6 +382,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _,
         member,
       ) {
+        _arrival = null;
+        _arrived = true;
+        _firstBasketMode = null;
         _resetBills(reload: false);
         _followRevision++;
         setState(() {
@@ -313,6 +457,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         });
         return;
       }
+      if (!mounted) return;
+      final welcome = _readWelcome(
+        business,
+        experience,
+      ).timeout(const Duration(milliseconds: 1200), onTimeout: () => null);
       // Locations are non-critical — failure shouldn't blank the page.
       List<BusinessLocation> locations = const [];
       _stationsFailed = false;
@@ -331,8 +480,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _stations = const [];
         _stationsFailed = true;
       }
+      final arrival = await welcome;
       if (!mounted) return;
       setState(() {
+        _arrival = _arrived ? null : arrival;
+        _arrived = _arrival == null;
+        _showTransition = _arrival != null;
         _business = business;
         _locations = locations;
         _loading = false;
@@ -2094,6 +2247,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     }
 
     return StayHotelPage(
+      beforeRooms: _eventsFirst ? StayEvents.rail(hotels: [business]) : null,
       publishedDesign: widget.publishedDesign,
       onOpenSections: widget.onOpenSections,
       initialRoomId: widget.initialRoomId,
@@ -2124,6 +2278,49 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   // ── Build ─────────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
+    final page = _page(context);
+    if (!_showTransition) return page;
+    return AzTierBuilder(
+      builder: (context, tier) {
+        if (tier == AzTier.still ||
+            !AzMotion.of(context).travel ||
+            MediaQuery.disableAnimationsOf(context)) {
+          return page;
+        }
+        final full = tier == AzTier.full;
+        return AnimatedSwitcher(
+          duration: Duration(milliseconds: full ? 380 : 190),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          transitionBuilder: (child, value) {
+            final leaving = child.key == const ValueKey('arrival');
+            final move = Tween<Offset>(
+              begin: Offset(0, leaving ? -.075 : .035),
+              end: Offset.zero,
+            );
+            return IgnorePointer(
+              ignoring: leaving && _arrived,
+              child: FadeTransition(
+                opacity: value,
+                child: full
+                    ? SlideTransition(
+                        position: move.animate(value),
+                        child: child,
+                      )
+                    : child,
+              ),
+            );
+          },
+          child: KeyedSubtree(
+            key: ValueKey(_arrival == null ? 'store' : 'arrival'),
+            child: page,
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _page(BuildContext context) {
     final route = widget.asPreview ? null : ModalRoute.of(context);
     if (route != null) assistantRoutes.menus[route] = null;
     final wire = _business?.category.toUpperCase();
@@ -2235,6 +2432,28 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
 
+    if (_arrival case final config?) {
+      return StoreArrival(
+        config: config,
+        business: _experienceBusiness,
+        stations: _stations,
+        onSelect: (choice) => _enter(business, choice),
+      );
+    }
+    if (_firstBasketMode != null) {
+      ref.listen(cartProvider, (before, after) {
+        final mode = _firstBasketMode;
+        if (mode == null ||
+            after.isEmpty ||
+            after.businessProfileId != business.id) {
+          return;
+        }
+        _firstBasketMode = null;
+        if (after.selectedFulfilment == null) {
+          ref.read(cartProvider.notifier).chooseFulfilment(business.id, mode);
+        }
+      });
+    }
     if (business.category.toUpperCase() == 'FUEL' && !business.isSuspended) {
       return StationPage(
         business: business,
@@ -2244,18 +2463,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         stationId: widget.initialStationId,
         onOpen: _launch,
         onReviews: _openReviews,
-        onPump: (station) => pushWithHorizontalTransition<void>(
-          context,
-          PumpNotePage(
-            businessId: business.id,
-            bizId: business.bizId,
-            station: station.place,
-            title: business.businessName,
-            isTesting: business.isTesting,
-            brand: business.storefrontAccent ?? colors.accent,
-            design: widget.publishedDesign,
-          ),
-        ),
+        onPump: (station) => _openPump(business, station),
         onShare: () => _shareBusiness(business),
         onReport: () => reportStore(context, business),
         onRetry: _load,
