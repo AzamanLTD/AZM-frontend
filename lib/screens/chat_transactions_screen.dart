@@ -5,6 +5,9 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart'
+    show ChatContext, ChatContextParams, premiumChatProvider;
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -106,11 +109,99 @@ class _RecordsState extends ConsumerState<ChatTransactionsScreen> {
   bool _loading = false;
   bool _failed = false;
   bool _denied = false;
+  bool _unconfirmed = false;
+  int _visit = 0;
+
+  static const _refusals = {401, 403, 404, 410};
+
+  // Retire just this visit's in-memory page. A late response cannot put
+  // records back after a sign-out, membership change or permission refusal.
+  void _withdraw({bool retry = false}) {
+    if (!mounted || _denied) return;
+    setState(() {
+      _visit++;
+      _messages.clear();
+      _next = null;
+      _loading = false;
+      _failed = retry;
+      _unconfirmed = retry;
+      _denied = !retry;
+    });
+  }
+
+  void _groupChanged(AsyncValue<GroupSummary?> detail) {
+    if (detail.isLoading || _denied) return;
+    if (detail.hasError) {
+      final error = detail.error;
+      if (error is SessionUnconfirmedException) {
+        _withdraw(retry: true);
+      } else if (error is ApiException &&
+          _refusals.contains(error.statusCode)) {
+        _withdraw();
+      }
+      return;
+    }
+    final group = detail.valueOrNull;
+    if (group == null ||
+        group.id != widget.chatId ||
+        group.status != 'ACTIVE' ||
+        !group.activeMembers.any(
+          (member) => member.userId.toString() == widget.userId,
+        )) {
+      _withdraw();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
-    _load();
+    if (ref.read(authProvider).user?.id != widget.userId) {
+      _denied = true;
+      return;
+    }
+    ref.listenManual(
+      authProvider.select((auth) => (auth.user?.id, auth.sessionUnconfirmed)),
+      (_, session) {
+        if (session.$1 != widget.userId) {
+          _withdraw();
+        } else if (session.$2) {
+          _withdraw(retry: true);
+        }
+      },
+    );
+    if (widget.group) {
+      // The group list already invalidates this detail on group_changed.
+      ref.listenManual(
+        groupDetailProvider(widget.chatId),
+        (_, detail) => _groupChanged(detail),
+        fireImmediately: true,
+      );
+      // If the conversation is already open, use its removal signal even
+      // when the detail refresh is offline. Never open or mark a chat read
+      // just to view the records.
+      final thread = premiumChatProvider(
+        ChatContextParams(context: ChatContext.group, contextId: widget.chatId),
+      );
+      if (!_denied && ref.exists(thread)) {
+        ref.listenManual(thread.select((state) => state.noLongerMember), (
+          _,
+          removed,
+        ) {
+          if (removed) _withdraw();
+        }, fireImmediately: true);
+      }
+    }
+    if (!_unconfirmed) _load();
+  }
+
+  @override
+  void didUpdateWidget(ChatTransactionsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.userId != widget.userId ||
+        oldWidget.chatId != widget.chatId ||
+        oldWidget.group != widget.group) {
+      _withdraw();
+    }
   }
 
   Future<void> _load() async {
@@ -119,11 +210,25 @@ class _RecordsState extends ConsumerState<ChatTransactionsScreen> {
         ref.read(authProvider).user?.id != widget.userId) {
       return;
     }
+    final visit = _visit;
+    bool current() =>
+        mounted &&
+        visit == _visit &&
+        ref.read(authProvider).user?.id == widget.userId;
     setState(() {
       _loading = true;
       _failed = false;
     });
     try {
+      final auth = ref.read(authProvider);
+      if (auth.sessionUnconfirmed) {
+        await auth.confirmSession();
+        if (!current()) return;
+        if (auth.sessionUnconfirmed) {
+          _withdraw(retry: true);
+          return;
+        }
+      }
       final base = widget.group ? '/group-chats/' : '/friends/chat/';
       final path =
           base +
@@ -139,12 +244,9 @@ class _RecordsState extends ConsumerState<ChatTransactionsScreen> {
       final res = await ref
           .read(apiClientProvider)
           .get(path + query.toString());
-      if (!mounted || ref.read(authProvider).user?.id != widget.userId) {
-        return;
-      }
-      if ([401, 403, 404].contains(res.statusCode)) {
-        _messages.clear();
-        _denied = true;
+      if (!current()) return;
+      if (_refusals.contains(res.statusCode)) {
+        _withdraw();
         return;
       }
       if (res.statusCode != 200) throw const FormatException();
@@ -157,10 +259,21 @@ class _RecordsState extends ConsumerState<ChatTransactionsScreen> {
       final ids = _messages.map((m) => m.id).toSet();
       _messages.addAll(page.messages.where((m) => ids.add(m.id)));
       _next = page.next;
-    } catch (_) {
-      _failed = true;
+      _unconfirmed = false;
+    } catch (error) {
+      if (!current()) return;
+      // ApiClient throws on real HTTP errors. Demo and local clients can
+      // return a non-200 response instead. Both must retire a refused page.
+      if (error is SessionUnconfirmedException) {
+        _withdraw(retry: true);
+      } else if (error is ApiException &&
+          _refusals.contains(error.statusCode)) {
+        _withdraw();
+      } else {
+        _failed = true;
+      }
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (current()) setState(() => _loading = false);
     }
   }
 
@@ -186,7 +299,9 @@ class _RecordsState extends ConsumerState<ChatTransactionsScreen> {
                   if (i == 0) {
                     return Column(
                       children: [
-                        if (!widget.group && LaunchEdition.externalRecords)
+                        if (!_unconfirmed &&
+                            !widget.group &&
+                            LaunchEdition.externalRecords)
                           ListTile(
                             title: const Text('Payments with this friend'),
                             subtitle: const Text(

@@ -79,12 +79,13 @@ class ChatProfileScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final TabController _tabController;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _tabController = TabController(length: 4, vsync: this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -94,7 +95,17 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref
+          .read(chatProfileProvider(widget.friendshipId).notifier)
+          .discardExpired();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _tabController.dispose();
     super.dispose();
   }
@@ -102,7 +113,8 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
-    final state = ref.watch(chatProfileProvider(widget.friendshipId));
+    final files = chatProfileProvider(widget.friendshipId);
+    final state = ref.watch(files);
     final profile = state.profile;
 
     return Scaffold(
@@ -140,94 +152,54 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
                       bottom: false,
                       child: Column(
                         children: [
-                          Container(
-                            margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: colors.card,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: TabBar(
-                              controller: _tabController,
-                              isScrollable: true,
-                              tabAlignment: TabAlignment.start,
-                              labelPadding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                          _VaultTabStrip(
+                            controller: _tabController,
+                            colors: colors,
+                            extraTabs: [
+                              // Phase UI-POLISH (2026-05-26): show counts
+                              // on Tickets + Receipts tabs so users can
+                              // see how much history exists in each at a
+                              // glance.
+                              _CountedTab(
+                                label: 'Tickets',
+                                count:
+                                    ref
+                                        .watch(
+                                          ticketDashboardProvider(
+                                            widget.friendshipId,
+                                          ),
+                                        )
+                                        .openTickets
+                                        .length +
+                                    ref
+                                        .watch(
+                                          ticketDashboardProvider(
+                                            widget.friendshipId,
+                                          ),
+                                        )
+                                        .closedTickets
+                                        .length +
+                                    ref
+                                        .watch(
+                                          ticketDashboardProvider(
+                                            widget.friendshipId,
+                                          ),
+                                        )
+                                        .cancelledTickets
+                                        .length,
                               ),
-                              indicator: BoxDecoration(
-                                color: colors.accent,
-                                borderRadius: BorderRadius.circular(10),
+                              _CountedTab(
+                                label: 'Receipts',
+                                count: state.receiptItems.length,
                               ),
-                              indicatorSize: TabBarIndicatorSize.tab,
-                              labelColor: colors.isDark
-                                  ? Colors.black
-                                  : Colors.white,
-                              unselectedLabelColor: colors.textSecondary,
-                              labelStyle: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.4,
-                              ),
-                              unselectedLabelStyle: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              dividerColor: Colors.transparent,
-                              splashFactory: NoSplash.splashFactory,
-                              overlayColor: WidgetStateProperty.all(
-                                Colors.transparent,
-                              ),
-                              onTap: (_) => AzamanHaptics.toggle(),
-                              tabs: [
-                                const Tab(height: 48, text: 'Media'),
-                                const Tab(height: 48, text: 'Docs & Links'),
-                                // Phase UI-POLISH (2026-05-26): show counts
-                                // on Tickets + Receipts tabs so users can
-                                // see how much history exists in each at a
-                                // glance.
-                                _CountedTab(
-                                  label: 'Tickets',
-                                  count:
-                                      ref
-                                          .watch(
-                                            ticketDashboardProvider(
-                                              widget.friendshipId,
-                                            ),
-                                          )
-                                          .openTickets
-                                          .length +
-                                      ref
-                                          .watch(
-                                            ticketDashboardProvider(
-                                              widget.friendshipId,
-                                            ),
-                                          )
-                                          .closedTickets
-                                          .length +
-                                      ref
-                                          .watch(
-                                            ticketDashboardProvider(
-                                              widget.friendshipId,
-                                            ),
-                                          )
-                                          .cancelledTickets
-                                          .length,
-                                ),
-                                _CountedTab(
-                                  label: 'Receipts',
-                                  count: state.receiptItems.length,
-                                ),
-                              ],
-                            ),
+                            ],
                           ),
                           Expanded(
                             child: TabBarView(
                               controller: _tabController,
                               children: [
-                                _MediaTab(friendshipId: widget.friendshipId),
-                                _DocsLinksTab(
-                                  friendshipId: widget.friendshipId,
-                                ),
+                                _MediaTab(provider: files),
+                                _DocsLinksTab(provider: files),
                                 _TicketsTab(
                                   friendshipId: widget.friendshipId,
                                   friendUsername: profile.friend.name,
@@ -657,22 +629,218 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// IDENTITY TIER
+// SHARED FILES
 // ─────────────────────────────────────────────────────────────────────────────
-class _MediaTab extends ConsumerWidget {
-  final String friendshipId;
-  const _MediaTab({required this.friendshipId});
+typedef _FilesProvider =
+    AutoDisposeStateNotifierProvider<ChatProfileNotifier, ChatProfileState>;
+
+bool _hasAccess(ChatProfileNotifier owner, ChatProfileState state) =>
+    owner.isGroup
+    ? state.groupAccess && state.error == null
+    : state.profile != null;
+
+String? _confirmedMember(AuthProvider auth) =>
+    auth.isAuthenticated && !auth.sessionUnconfirmed ? auth.user?.id : null;
+
+/// Used inside the group profile's existing full-height sheet.
+class GroupFilesTabs extends ConsumerWidget {
+  const GroupFilesTabs({
+    super.key,
+    required this.groupId,
+    required this.account,
+  });
+
+  final String groupId;
+  final String account;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(chatProfileProvider(friendshipId));
+    final member = ref.watch(authProvider.select(_confirmedMember));
+    if (member != account || account.isEmpty || groupId.trim().isEmpty) {
+      return const _GroupFilesUnavailable();
+    }
+    return _GroupFilesBody(
+      key: ValueKey((groupId, account)),
+      provider: groupFilesProvider(groupId),
+      account: account,
+    );
+  }
+}
+
+class _GroupFilesUnavailable extends StatelessWidget {
+  const _GroupFilesUnavailable();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Padding(
+      padding: EdgeInsets.all(20),
+      child: Text(
+        'These group files are no longer available.',
+        textAlign: TextAlign.center,
+      ),
+    ),
+  );
+}
+
+class _GroupFilesBody extends ConsumerStatefulWidget {
+  const _GroupFilesBody({
+    super.key,
+    required this.provider,
+    required this.account,
+  });
+  final _FilesProvider provider;
+  final String account;
+
+  @override
+  ConsumerState<_GroupFilesBody> createState() => _GroupFilesBodyState();
+}
+
+class _GroupFilesBodyState extends ConsumerState<_GroupFilesBody>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _confirmedMember(ref.read(authProvider)) != widget.account) {
+        return;
+      }
+      final state = ref.read(widget.provider);
+      if (state.error == null && !state.mediaLoading && !state.docsLoading) {
+        ref.read(widget.provider.notifier).primeAll();
+      }
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!mounted ||
+        _confirmedMember(ref.read(authProvider)) != widget.account) {
+      return;
+    }
+    final notifier = ref.read(widget.provider.notifier);
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      notifier.suspendGroup();
+    } else if (state == AppLifecycleState.resumed) {
+      notifier.resumeGroup();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = ref.watch(widget.provider);
     final colors = ref.watch(themeProvider).colors;
-    final notifier = ref.read(chatProfileProvider(friendshipId).notifier);
+    if (state.error != null) return const _GroupFilesUnavailable();
+    if (!state.groupAccess) {
+      if (state.mediaLoading ||
+          state.docsLoading ||
+          (state.mediaError == null && state.docsError == null)) {
+        return const AzLoadingRows();
+      }
+      return _ErrorRetry(
+        heading: 'Could not load group files',
+        error: 'Check your connection and try again.',
+        onRetry: ref.read(widget.provider.notifier).primeAll,
+        colors: colors,
+      );
+    }
+    return DefaultTabController(
+      length: 2,
+      child: Column(
+        children: [
+          _VaultTabStrip(colors: colors),
+          Expanded(
+            child: TabBarView(
+              children: [
+                _MediaTab(provider: widget.provider),
+                _DocsLinksTab(provider: widget.provider),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VaultTabStrip extends StatelessWidget {
+  const _VaultTabStrip({
+    required this.colors,
+    this.controller,
+    this.extraTabs = const [],
+  });
+
+  final AzamanColors colors;
+  final TabController? controller;
+  final List<Widget> extraTabs;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: colors.card,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: TabBar(
+        controller: controller,
+        isScrollable: true,
+        tabAlignment: TabAlignment.start,
+        labelPadding: const EdgeInsets.symmetric(horizontal: 10),
+        indicator: BoxDecoration(
+          color: colors.accent,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        indicatorSize: TabBarIndicatorSize.tab,
+        labelColor: colors.isDark ? Colors.black : Colors.white,
+        unselectedLabelColor: colors.textSecondary,
+        labelStyle: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w800,
+          letterSpacing: 0.4,
+        ),
+        unselectedLabelStyle: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+        dividerColor: Colors.transparent,
+        splashFactory: NoSplash.splashFactory,
+        overlayColor: WidgetStateProperty.all(Colors.transparent),
+        onTap: (_) => AzamanHaptics.toggle(),
+        tabs: [
+          const Tab(height: 48, text: 'Media'),
+          const Tab(height: 48, text: 'Docs & Links'),
+          ...extraTabs,
+        ],
+      ),
+    );
+  }
+}
+
+class _MediaTab extends ConsumerWidget {
+  final _FilesProvider provider;
+  const _MediaTab({required this.provider});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(provider);
+    final colors = ref.watch(themeProvider).colors;
+    final notifier = ref.watch(provider.notifier);
 
     if (state.mediaLoading && state.mediaItems.isEmpty) {
       return const AzLoadingRows();
     }
-    if (state.mediaItems.isEmpty && state.mediaError != null) {
+    final gallery = sharedChatGallery(state.mediaItems);
+    if (gallery.isEmpty && !state.mediaHasMore && state.mediaError != null) {
       return _ErrorRetry(
         heading: 'Could not load media',
         error: 'Check your connection and try again.',
@@ -680,7 +848,8 @@ class _MediaTab extends ConsumerWidget {
         colors: colors,
       );
     }
-    if (state.mediaItems.isEmpty) {
+    if (!state.mediaHasMore &&
+        state.mediaItems.every((item) => item.isExpired)) {
       return _EmptyVault(
         icon: HugeIconsStroke.image01,
         label: 'No shared media yet.',
@@ -688,8 +857,7 @@ class _MediaTab extends ConsumerWidget {
         onRefresh: notifier.refreshMedia,
       );
     }
-    final gallery = sharedChatGallery(state.mediaItems);
-    if (gallery.isEmpty) {
+    if (gallery.isEmpty && !state.mediaHasMore) {
       return _ErrorRetry(
         heading: 'Shared media is unavailable',
         error: 'Refresh to check again.',
@@ -701,17 +869,43 @@ class _MediaTab extends ConsumerWidget {
       onRefresh: notifier.refreshMedia,
       color: colors.accent,
       backgroundColor: colors.card,
-      child: GridView.builder(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 3,
-          mainAxisSpacing: 6,
-          crossAxisSpacing: 6,
-          childAspectRatio: 1,
-        ),
-        itemCount: gallery.length,
-        itemBuilder: (_, i) =>
-            _MediaTile(gallery: gallery, index: i, colors: colors),
+      child: CustomScrollView(
+        key: PageStorageKey(('media', provider)),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 3,
+                mainAxisSpacing: 6,
+                crossAxisSpacing: 6,
+              ),
+              itemCount: gallery.length,
+              itemBuilder: (_, i) => _MediaTile(
+                key: ValueKey(_vaultId(gallery[i].origin)),
+                provider: provider,
+                gallery: gallery,
+                index: i,
+                colors: colors,
+              ),
+            ),
+          ),
+          if (state.mediaHasMore)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+                child: _LoadMoreButton(
+                  label: 'Show older media',
+                  failed: state.mediaError != null,
+                  isLoading: state.mediaLoadingMore || state.mediaLoading,
+                  colors: colors,
+                  onTap: notifier.loadMoreMedia,
+                ),
+              ),
+            )
+          else
+            const SliverToBoxAdapter(child: SizedBox(height: 16)),
+        ],
       ),
     );
   }
@@ -730,11 +924,19 @@ Uri? sharedWebLink(String raw) {
 
 /// Filter before building the grid so the tapped position is also the
 /// starting position when swiping through this conversation.
-typedef SharedMediaEntry = ({MediaViewerItem media, bool ticket});
+typedef SharedMediaEntry = ({
+  MediaViewerItem media,
+  bool ticket,
+  VaultItem origin,
+});
+
+(String, String?, String) _vaultId(VaultItem item) =>
+    (item.source, item.ticketId, item.id);
 
 List<SharedMediaEntry> sharedChatGallery(List<VaultItem> items) {
   final gallery = <SharedMediaEntry>[];
   for (final item in items) {
+    if (item.isExpired) continue;
     if (item.type != 'IMAGE' && item.type != 'VIDEO') continue;
     final raw = item.mediaUrl?.trim() ?? '';
     if (raw.isEmpty) continue;
@@ -753,16 +955,20 @@ List<SharedMediaEntry> sharedChatGallery(List<VaultItem> items) {
         caption: item.content,
       ),
       ticket: item.source == 'TICKET',
+      origin: item,
     ));
   }
   return gallery;
 }
 
 class _MediaTile extends ConsumerWidget {
+  final _FilesProvider provider;
   final List<SharedMediaEntry> gallery;
   final int index;
   final AzamanColors colors;
   const _MediaTile({
+    super.key,
+    required this.provider,
     required this.gallery,
     required this.index,
     required this.colors,
@@ -772,39 +978,39 @@ class _MediaTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final item = gallery[index].media;
     final url = item.url;
+    final action = switch (item.type) {
+      'IMAGE' => 'Open photo',
+      'VIDEO' => 'Open video',
+      _ => 'Open file',
+    };
     return Semantics(
       button: true,
-      label: switch (item.type) {
-        'IMAGE' => 'Open photo',
-        'VIDEO' => 'Open video',
-        _ => 'Open file',
-      },
+      label: gallery[index].ticket ? '$action from ticket' : action,
       child: GestureDetector(
         onTap: () async {
+          final owner = ref.read(provider.notifier);
+          final auth = ref.read(authProvider);
+          final account = owner.isGroup
+              ? _confirmedMember(auth)
+              : auth.user?.id;
+          final current = ref.read(provider);
+          final selected = gallery[index].origin;
+          if (account == null ||
+              account.isEmpty ||
+              !_hasAccess(owner, current) ||
+              selected.isExpired ||
+              !current.mediaItems.contains(selected)) {
+            return;
+          }
           HapticFeedback.lightImpact();
-          final account = ref.read(authProvider).user?.id;
-          if (account == null) return;
-          final items = gallery
-              .map((entry) => entry.media)
-              .toList(growable: false);
-          final hero = 'vault-$index';
           await Navigator.of(context).push<void>(
             MaterialPageRoute(
-              builder: (_) => Consumer(
-                builder: (context, ref, _) {
-                  if (ref.watch(authProvider.select((s) => s.user?.id)) !=
-                      account) {
-                    return const Scaffold(
-                      appBar: null,
-                      body: SafeArea(child: BackButton()),
-                    );
-                  }
-                  return MediaViewerScreen(
-                    items: items,
-                    initialIndex: index,
-                    heroTag: hero,
-                  );
-                },
+              builder: (_) => _VaultViewer(
+                provider: provider,
+                account: account,
+                owner: owner,
+                gallery: gallery,
+                index: index,
               ),
             ),
           );
@@ -868,13 +1074,15 @@ class _MediaTile extends ConsumerWidget {
                       color: colors.accent.withValues(alpha: 0.9),
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: Text(
-                      'TICKET',
-                      style: TextStyle(
-                        color: colors.isDark ? Colors.black : Colors.white,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.5,
+                    child: ExcludeSemantics(
+                      child: Text(
+                        'TICKET',
+                        style: TextStyle(
+                          color: colors.isDark ? Colors.black : Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.5,
+                        ),
                       ),
                     ),
                   ),
@@ -887,23 +1095,112 @@ class _MediaTile extends ConsumerWidget {
   }
 }
 
+// Preserve the opened order across pagination. A removed or expired item
+// must disappear without silently switching the viewer to another photo.
+class _VaultViewer extends ConsumerStatefulWidget {
+  final _FilesProvider provider;
+  final String account;
+  final ChatProfileNotifier owner;
+  final List<SharedMediaEntry> gallery;
+  final int index;
+  const _VaultViewer({
+    required this.provider,
+    required this.account,
+    required this.owner,
+    required this.gallery,
+    required this.index,
+  });
+
+  @override
+  ConsumerState<_VaultViewer> createState() => _VaultViewerState();
+}
+
+class _VaultViewerState extends ConsumerState<_VaultViewer> {
+  late List<SharedMediaEntry> _retained = widget.gallery;
+  late SharedMediaEntry _selected = widget.gallery[widget.index];
+
+  String? _account(AuthProvider auth) =>
+      widget.owner.isGroup ? _confirmedMember(auth) : auth.user?.id;
+
+  // Do not hand a download off to another app if access changed while
+  // waiting for the bytes, even before the next Flutter frame.
+  bool _permitted(MediaViewerItem item) {
+    if (!mounted || _account(ref.read(authProvider)) != widget.account) {
+      return false;
+    }
+    final provider = widget.provider;
+    if (!identical(ref.read(provider.notifier), widget.owner)) return false;
+    final state = ref.read(provider);
+    return _hasAccess(widget.owner, state) &&
+        _retained.any(
+          (entry) =>
+              identical(entry.media, item) &&
+              !entry.origin.isExpired &&
+              state.mediaItems.contains(entry.origin),
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = widget.provider;
+    final account = ref.watch(authProvider.select(_account));
+    final state =
+        account == widget.account &&
+            identical(ref.watch(provider.notifier), widget.owner)
+        ? ref.watch(provider)
+        : null;
+    if (state == null || !_hasAccess(widget.owner, state)) {
+      _retained = const [];
+    } else {
+      final live = state.mediaItems.toSet();
+      _retained = _retained
+          .where(
+            (entry) => live.contains(entry.origin) && !entry.origin.isExpired,
+          )
+          .toList(growable: false);
+    }
+    final items = _retained;
+    final index = items.indexOf(_selected);
+    if (index < 0) {
+      return Scaffold(
+        appBar: AppBar(leading: const BackButton()),
+        body: const Center(child: Text('This media is no longer available.')),
+      );
+    }
+    return MediaViewerScreen(
+      key: ValueKey(items.length),
+      items: items.map((entry) => entry.media).toList(growable: false),
+      initialIndex: index,
+      heroTag: 'vault-${widget.index}',
+      onPageChanged: (page) => _selected = items[page],
+      canExport: _permitted,
+    );
+  }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // DOCS & LINKS TAB
 // ─────────────────────────────────────────────────────────────────────────────
 class _DocsLinksTab extends ConsumerWidget {
-  final String friendshipId;
-  const _DocsLinksTab({required this.friendshipId});
+  final _FilesProvider provider;
+  const _DocsLinksTab({required this.provider});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(chatProfileProvider(friendshipId));
+    final state = ref.watch(provider);
     final colors = ref.watch(themeProvider).colors;
-    final notifier = ref.read(chatProfileProvider(friendshipId).notifier);
+    final notifier = ref.watch(provider.notifier);
+    final account = notifier.isGroup
+        ? ref.watch(authProvider.select(_confirmedMember))
+        : null;
 
     if (state.docsLoading && state.docsLinkItems.isEmpty) {
       return const AzLoadingRows();
     }
-    if (state.docsLinkItems.isEmpty && state.docsError != null) {
+    final docs = state.docsLinkItems
+        .where((item) => !item.isExpired)
+        .toList(growable: false);
+    if (docs.isEmpty && !state.docsHasMore && state.docsError != null) {
       return _ErrorRetry(
         heading: 'Could not load documents and links',
         error: 'Check your connection and try again.',
@@ -911,7 +1208,7 @@ class _DocsLinksTab extends ConsumerWidget {
         colors: colors,
       );
     }
-    if (state.docsLinkItems.isEmpty) {
+    if (docs.isEmpty && !state.docsHasMore) {
       return _EmptyVault(
         icon: HugeIconsStroke.link01,
         label: 'No shared documents or links yet.',
@@ -924,11 +1221,38 @@ class _DocsLinksTab extends ConsumerWidget {
       color: colors.accent,
       backgroundColor: colors.card,
       child: ListView.separated(
+        key: PageStorageKey(('docs', provider)),
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-        itemCount: state.docsLinkItems.length,
+        itemCount: docs.length + (state.docsHasMore ? 1 : 0),
         separatorBuilder: (_, __) => const SizedBox(height: 8),
-        itemBuilder: (_, i) =>
-            _DocLinkRow(item: state.docsLinkItems[i], colors: colors),
+        itemBuilder: (_, i) {
+          if (i == docs.length) {
+            return _LoadMoreButton(
+              label: 'Show older documents and links',
+              failed: state.docsError != null,
+              isLoading: state.docsLoadingMore || state.docsLoading,
+              colors: colors,
+              onTap: notifier.loadMoreDocsLinks,
+            );
+          }
+          final item = docs[i];
+          return _DocLinkRow(
+            key: ValueKey(_vaultId(item)),
+            item: item,
+            colors: colors,
+            canOpen: () {
+              if (notifier.isGroup &&
+                  (account == null ||
+                      _confirmedMember(ref.read(authProvider)) != account)) {
+                return false;
+              }
+              return !item.isExpired &&
+                  identical(ref.read(provider.notifier), notifier) &&
+                  _hasAccess(notifier, ref.read(provider)) &&
+                  ref.read(provider).docsLinkItems.contains(item);
+            },
+          );
+        },
       ),
     );
   }
@@ -937,7 +1261,13 @@ class _DocsLinksTab extends ConsumerWidget {
 class _DocLinkRow extends StatelessWidget {
   final VaultItem item;
   final AzamanColors colors;
-  const _DocLinkRow({required this.item, required this.colors});
+  final bool Function() canOpen;
+  const _DocLinkRow({
+    super.key,
+    required this.item,
+    required this.colors,
+    required this.canOpen,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -949,6 +1279,7 @@ class _DocLinkRow extends StatelessWidget {
       return InkWell(
         borderRadius: BorderRadius.circular(10),
         onTap: () async {
+          if (!canOpen()) return;
           final uri = sharedWebLink(url);
           if (uri != null) {
             try {
@@ -959,7 +1290,7 @@ class _DocLinkRow extends StatelessWidget {
               // No compatible browser is available.
             }
           }
-          if (context.mounted) {
+          if (context.mounted && canOpen()) {
             ScaffoldMessenger.of(
               context,
             ).showSnackBar(azMessage('Could not open this link.'));
@@ -1037,6 +1368,7 @@ class _DocLinkRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
       ),
       child: ChatMediaBubble(
+        canOpenDocument: canOpen,
         isMe: false,
         ink: colors.textPrimary,
         payload: ChatMediaPayload(
@@ -1651,16 +1983,20 @@ class _CountedTab extends StatelessWidget {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Load-more footer for the Receipts vault tab (Phase UI-POLISH).
+// Shared footer for vault tabs. A failed page keeps prior entries visible.
 // ─────────────────────────────────────────────────────────────────────────────
 class _LoadMoreButton extends StatelessWidget {
   final bool isLoading;
   final AzamanColors colors;
   final VoidCallback onTap;
+  final String label;
+  final bool failed;
   const _LoadMoreButton({
     required this.isLoading,
     required this.colors,
     required this.onTap,
+    this.label = 'Load more',
+    this.failed = false,
   });
 
   @override
@@ -1670,6 +2006,7 @@ class _LoadMoreButton extends StatelessWidget {
       child: OutlinedButton(
         onPressed: isLoading ? null : onTap,
         style: OutlinedButton.styleFrom(
+          minimumSize: const Size(72, 48),
           side: BorderSide(color: colors.accent.withValues(alpha: 0.4)),
           padding: const EdgeInsets.symmetric(vertical: 12),
           shape: RoundedRectangleBorder(
@@ -1677,9 +2014,14 @@ class _LoadMoreButton extends StatelessWidget {
           ),
         ),
         child: isLoading
-            ? AzTurning(size: 16, color: colors.accent)
+            ? Semantics(
+                label: 'Loading',
+                liveRegion: true,
+                child: AzTurning(size: 16, color: colors.accent),
+              )
             : Text(
-                'Load more',
+                failed ? 'Retry · ${label.toLowerCase()}' : label,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   color: colors.accent,
                   fontWeight: FontWeight.w800,

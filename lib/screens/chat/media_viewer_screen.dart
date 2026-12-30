@@ -12,8 +12,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
-import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
+import 'package:azaman/services/chat_media_export.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/config.dart';
@@ -28,12 +27,16 @@ class MediaViewerScreen extends StatefulWidget {
   final List<MediaViewerItem> items;
   final int initialIndex;
   final String heroTag;
+  final ValueChanged<int>? onPageChanged;
+  final bool Function(MediaViewerItem)? canExport;
 
   const MediaViewerScreen({
     super.key,
     required this.items,
     this.initialIndex = 0,
     required this.heroTag,
+    this.onPageChanged,
+    this.canExport,
   });
 
   @override
@@ -63,6 +66,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
   late int _currentIndex;
   bool _showUI = true;
   bool _isSaving = false;
+  bool _isSharing = false;
 
   @override
   void initState() {
@@ -88,44 +92,36 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
     setState(() => _showUI = !_showUI);
   }
 
-  /// The picture or video as a file this app may hand on.
-  Future<File> _fileOf(MediaViewerItem item) async {
-    final own = item.file;
-    if (own != null && await File(own).exists()) return File(own);
-    final res = await http.get(Uri.parse(_resolveUrl(item.url)));
-    if (res.statusCode != 200) throw Exception('Download failed');
-    final kind = res.headers['content-type']?.split(';').first.trim();
-    final ending = switch (kind) {
-      'image/jpeg' => 'jpg',
-      'image/png' => 'png',
-      'image/webp' => 'webp',
-      'image/gif' => 'gif',
-      'image/heic' => 'heic',
-      'video/quicktime' => 'mov',
-      'video/webm' => 'webm',
-      _ => item.type == 'VIDEO' ? 'mp4' : 'jpg',
-    };
-    final dir = await getTemporaryDirectory();
-    final file = File(
-      '${dir.path}/azaman_${DateTime.now().millisecondsSinceEpoch}.$ending',
-    );
-    return file.writeAsBytes(res.bodyBytes);
-  }
+  Future<ChatExport?> _copy(MediaViewerItem item) => readChatExport(
+    url: _resolveUrl(item.url),
+    localPath: item.file,
+    video: item.type == 'VIDEO',
+    allowed: () => _canExport(item),
+  );
+
+  bool _canExport(MediaViewerItem item) =>
+      mounted &&
+      _currentIndex < widget.items.length &&
+      identical(widget.items[_currentIndex], item) &&
+      ModalRoute.isCurrentOf(context) == true &&
+      (widget.canExport?.call(item) ?? true);
 
   Future<void> _saveMedia() async {
-    if (_isSaving) return;
+    if (_isSaving || _isSharing) return;
     setState(() => _isSaving = true);
     HapticFeedback.lightImpact();
     try {
       final item = widget.items[_currentIndex];
-      final file = await _fileOf(item);
+      if (!_canExport(item)) return;
+      final file = await _copy(item);
+      if (file == null || !_canExport(item)) return;
       // The phone asks where to keep it. A copy in the app's own temporary
       // folder is one nobody can find again.
       final kept = await FilePicker.platform.saveFile(
-        fileName: file.uri.pathSegments.last,
-        bytes: await file.readAsBytes(),
+        fileName: file.name,
+        bytes: file.bytes,
       );
-      if (kept != null && mounted) {
+      if (kept != null && mounted && _canExport(item)) {
         ScaffoldMessenger.of(context).showSnackBar(
           azMessage('Saved to this phone.', kind: AzMessageKind.done),
         );
@@ -142,22 +138,42 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
   }
 
   Future<void> _shareMedia() async {
+    if (_isSharing || _isSaving) return;
+    setState(() => _isSharing = true);
     HapticFeedback.lightImpact();
     try {
       final item = widget.items[_currentIndex];
-      final file = await _fileOf(item);
-      await Share.shareXFiles([XFile(file.path)], text: item.caption);
+      if (!_canExport(item)) return;
+      final file = await _copy(item);
+      if (file == null || !_canExport(item)) return;
+      if (!mounted) return;
+      final box = context.findRenderObject();
+      await SharePlus.instance.share(
+        ShareParams(
+          text: item.caption,
+          files: [
+            XFile.fromData(file.bytes, name: file.name, mimeType: file.mime),
+          ],
+          fileNameOverrides: [file.name],
+          sharePositionOrigin: box is RenderBox
+              ? box.localToGlobal(Offset.zero) & box.size
+              : null,
+        ),
+      );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(azMessage('Not shared. ${plainError(e)}'));
       }
+    } finally {
+      if (mounted) setState(() => _isSharing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final visible = ModalRoute.isCurrentOf(context) ?? true;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(
@@ -168,12 +184,17 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
             child: PageView.builder(
               controller: _pageController,
               itemCount: widget.items.length,
-              onPageChanged: (i) => setState(() => _currentIndex = i),
+              onPageChanged: (i) {
+                setState(() => _currentIndex = i);
+                widget.onPageChanged?.call(i);
+              },
               itemBuilder: (context, i) {
                 final item = widget.items[i];
                 final isCurrent = i == _currentIndex;
                 if (item.type == 'VIDEO') {
                   return _VideoViewer(
+                    key: ObjectKey(item),
+                    active: visible && isCurrent,
                     url: _resolveUrl(item.url),
                     file: item.file,
                     heroTag: isCurrent ? widget.heroTag : null,
@@ -244,16 +265,18 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                               color: Colors.white,
                               size: 24,
                             ),
-                      onPressed: _saveMedia,
+                      onPressed: _isSharing || _isSaving ? null : _saveMedia,
                     ),
                     IconButton(
-                      tooltip: 'Share',
-                      icon: const Icon(
-                        HugeIconsStroke.share01,
-                        color: Colors.white,
-                        size: 24,
-                      ),
-                      onPressed: _shareMedia,
+                      tooltip: _isSharing ? 'Sharing' : 'Share',
+                      icon: _isSharing
+                          ? const AzTurning(color: Colors.white)
+                          : const Icon(
+                              HugeIconsStroke.share01,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                      onPressed: _isSharing || _isSaving ? null : _shareMedia,
                     ),
                   ],
                 ),
@@ -367,76 +390,147 @@ class _VideoViewer extends StatefulWidget {
   final String? file;
   final String? heroTag;
 
-  const _VideoViewer({required this.url, this.file, this.heroTag});
+  final bool active;
+  const _VideoViewer({
+    super.key,
+    required this.active,
+    required this.url,
+    this.file,
+    this.heroTag,
+  });
 
   @override
   State<_VideoViewer> createState() => _VideoViewerState();
 }
 
-class _VideoViewerState extends State<_VideoViewer> {
+class _VideoViewerState extends State<_VideoViewer>
+    with WidgetsBindingObserver {
   VideoPlayerController? _controller;
   bool _isInitialized = false;
   bool _isPlaying = false;
-  bool _showControls = true;
+  bool _failed = false;
+  bool _interrupted = false;
+  final bool _showControls = true;
 
   @override
   void initState() {
     super.initState();
-    _initController();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.active) _start();
   }
 
-  void _initController() {
-    final own = widget.file;
-    _controller = own != null && File(own).existsSync()
-        ? VideoPlayerController.file(File(own))
-        : VideoPlayerController.networkUrl(Uri.parse(widget.url));
-    _controller!
-        .initialize()
-        .then((_) {
-          if (mounted) {
-            setState(() => _isInitialized = true);
-            _controller!.play();
-            _controller!.setLooping(true);
-            _isPlaying = true;
-            _controller!.addListener(_listener);
-          }
-        })
-        .catchError((e) {
-          if (mounted) {
-            setState(() => _isInitialized = false);
-          }
-        });
+  @override
+  void didUpdateWidget(_VideoViewer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.active) {
+      _interrupt();
+    } else if (_controller == null && !_failed) {
+      _start();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) _interrupt();
+  }
+
+  // A neighbouring page may be built during a drag. It must not start a
+  // second soundtrack, even if its player finishes loading after a swipe.
+  void _interrupt() {
+    _interrupted = true;
+    final player = _controller;
+    if (player != null && player.value.isPlaying) _setPlaying(player, false);
+  }
+
+  Future<void> _start() async {
+    _interrupted = false;
+    try {
+      final own = widget.file;
+      final player = _controller = own != null && File(own).existsSync()
+          ? VideoPlayerController.file(File(own))
+          : VideoPlayerController.networkUrl(Uri.parse(widget.url));
+      await player.initialize();
+      if (!mounted || player != _controller) return;
+      await player.setLooping(true);
+      if (!mounted || player != _controller) return;
+      player.addListener(_listener);
+      setState(() => _isInitialized = true);
+      if (!_interrupted &&
+          widget.active &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        await _setPlaying(player, true);
+      }
+    } catch (_) {
+      if (mounted) _fail();
+    }
+  }
+
+  Future<void> _setPlaying(VideoPlayerController player, bool play) async {
+    try {
+      if (play) {
+        await player.play();
+      } else {
+        await player.pause();
+      }
+    } catch (_) {
+      if (mounted && player == _controller) _fail();
+    }
+  }
+
+  void _fail() {
+    final player = _controller;
+    _controller = null;
+    player?.removeListener(_listener);
+    player?.dispose();
+    setState(() {
+      _failed = true;
+      _isPlaying = false;
+      _isInitialized = false;
+    });
   }
 
   void _listener() {
-    if (mounted && _controller != null) {
-      final playing = _controller!.value.isPlaying;
-      if (playing != _isPlaying) {
-        setState(() => _isPlaying = playing);
-      }
+    if (!mounted || _controller == null) return;
+    final value = _controller!.value;
+    if (value.hasError) {
+      _fail();
+    } else if (value.isPlaying != _isPlaying) {
+      setState(() => _isPlaying = value.isPlaying);
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller?.removeListener(_listener);
     _controller?.dispose();
     super.dispose();
   }
 
   void _togglePlayPause() {
-    if (_controller == null || !_isInitialized) return;
-    setState(() {
-      if (_controller!.value.isPlaying) {
-        _controller!.pause();
-      } else {
-        _controller!.play();
-      }
-    });
+    if (_controller == null || !_isInitialized || !widget.active) return;
+    _setPlaying(_controller!, !_controller!.value.isPlaying);
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_failed) {
+      return Center(
+        child: TextButton(
+          style: TextButton.styleFrom(
+            foregroundColor: Colors.white,
+            minimumSize: const Size(48, 48),
+          ),
+          onPressed: widget.active
+              ? () {
+                  setState(() => _failed = false);
+                  _start();
+                }
+              : null,
+          child: const Text('Video unavailable. Try again'),
+        ),
+      );
+    }
     if (!_isInitialized) {
       return const AzLoadingRows(rows: 3, ink: Colors.white54);
     }

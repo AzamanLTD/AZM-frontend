@@ -26,6 +26,30 @@ void main() {
     expect(body['profile'], isNotNull);
   });
 
+  test(
+    'shared files return the same list contract without inventing downloads',
+    () {
+      for (final section in ['media', 'docs-links']) {
+        final res = DemoInterceptor.tryGet('/friends/101/$section?limit=50')!;
+        final body = jsonDecode(res.body);
+        expect(body['success'], isTrue);
+        expect(body['hasMore'], isFalse);
+        expect(body['nextCursor'], isNull);
+        final rows = (body['items'] as List).map(
+          (row) => VaultItem.fromJson(row),
+        );
+        expect(body['count'], rows.length);
+        if (section == 'media') {
+          expect(rows, isEmpty);
+        } else {
+          expect(rows.first.friendshipId, '101');
+          expect(rows.first.type, 'LINK');
+          expect(Uri.parse(rows.first.content!).scheme, 'https');
+        }
+      }
+    },
+  );
+
   test('an unknown friendship is not invented', () {
     expect(DemoSeedData.friendProfile('999').containsKey('profile'), isFalse);
   });

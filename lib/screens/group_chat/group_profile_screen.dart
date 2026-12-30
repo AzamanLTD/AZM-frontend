@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/screens/chat_profile_screen.dart' show GroupFilesTabs;
 import 'package:azaman/screens/chat_transactions_screen.dart';
 import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/utils/plain_error.dart';
@@ -56,6 +57,7 @@ class GroupProfileScreen extends ConsumerWidget {
     final groupAsync = ref.watch(groupDetailProvider(groupId));
     final initAsync = ref.watch(susuInitiationStatusProvider(groupId));
     final me = ref.watch(currentUserProvider).value;
+    final account = ref.watch(authProvider.select(_confirmedAccount));
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -145,6 +147,29 @@ class GroupProfileScreen extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                 children: [
                   _Header(group: group, colors: colors),
+                  if (account != null && _hasFiles(groupAsync, account))
+                    ListTile(
+                      key: const ValueKey('group-shared-files'),
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        HugeIconsStroke.folder01,
+                        color: colors.textPrimary,
+                        size: 20,
+                      ),
+                      title: Text(
+                        'Shared files',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      trailing: Icon(
+                        HugeIconsStroke.arrowRight01,
+                        color: colors.textSecondary,
+                        size: 18,
+                      ),
+                      onTap: () => _openFiles(context, ref, account, colors),
+                    ),
                   // ── Susu initiation summary / CTA ──────────────────────
                   // Launch edition: while Susu waits none of this is built.
                   if (!ref.watch(
@@ -232,6 +257,71 @@ class GroupProfileScreen extends ConsumerWidget {
               );
             },
           ),
+        ),
+      ),
+    );
+  }
+
+  static String? _confirmedAccount(AuthProvider auth) =>
+      auth.isAuthenticated && !auth.sessionUnconfirmed ? auth.user?.id : null;
+
+  bool _hasFiles(AsyncValue<GroupSummary?> detail, String account) {
+    final group = detail.valueOrNull;
+    return !detail.isLoading &&
+        !detail.hasError &&
+        groupId.trim().isNotEmpty &&
+        group != null &&
+        group.id == groupId &&
+        group.status == 'ACTIVE' &&
+        group.activeMembers.any((m) => m.userId.toString() == account);
+  }
+
+  void _openFiles(
+    BuildContext context,
+    WidgetRef ref,
+    String account,
+    AzamanColors colors,
+  ) {
+    if (_confirmedAccount(ref.read(authProvider)) != account ||
+        !_hasFiles(ref.read(groupDetailProvider(groupId)), account)) {
+      return;
+    }
+    AzamanSheet.showStage<void>(
+      context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  key: const ValueKey('group-files-back'),
+                  tooltip: 'Back',
+                  icon: Icon(
+                    HugeIconsStroke.arrowLeft01,
+                    color: colors.textPrimary,
+                    size: 18,
+                  ),
+                  onPressed: () => Navigator.of(sheet).maybePop(),
+                ),
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      'Shared files',
+                      style: TextStyle(
+                        color: colors.textPrimary,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            Expanded(
+              child: GroupFilesTabs(groupId: groupId, account: account),
+            ),
+          ],
         ),
       ),
     );

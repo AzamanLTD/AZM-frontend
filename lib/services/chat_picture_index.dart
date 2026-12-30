@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/config.dart';
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/services/chat_profile_service.dart' show VaultItem;
 import 'package:azaman/utils/picture_size.dart' show videoStillUrl;
 
 /// Measured cache entries. A photo or video preview can have several physical
@@ -174,8 +175,105 @@ abstract final class ChatPictureIndex {
         }
       }
     }
+    await _merge(owner, changes);
+  }
+
+  /// Profile pages can reach older files without ever loading their message
+  /// in the conversation. Register the same references as history, never the
+  /// declared file size. A reference alone contributes no bytes.
+  static Future<void> recordShared(
+    String owner,
+    String kind,
+    String id,
+    Iterable<VaultItem> items, {
+    required bool Function() stillCurrent,
+  }) async {
+    if (owner.trim().isEmpty ||
+        id.trim().isEmpty ||
+        (kind != 'friend' && kind != 'group') ||
+        !stillCurrent()) {
+      return;
+    }
+    final chat = chatKey(owner, kind, id);
+    final changes = <String, String?>{};
+    for (final item in items) {
+      final belongs = kind == 'group'
+          ? item.source == 'GROUP' &&
+                item.groupId == id &&
+                item.friendshipId == null
+          : item.source == 'DIRECT' &&
+                item.friendshipId == id &&
+                item.groupId == null;
+      if (!belongs ||
+          item.ticketId != null ||
+          item.id.trim().isEmpty ||
+          item.senderId <= 0 ||
+          !item.expiryKnown) {
+        continue;
+      }
+      final message = _digest('$chat:${item.id}');
+      if (item.expiresAt != null) {
+        changes[message] = null;
+        continue;
+      }
+      final url = item.mediaUrl?.trim();
+      if (url == null || !_chatFile(url)) continue;
+      final media = switch (item.type) {
+        'DOCUMENT' => documentKey(owner, item.id, url),
+        'IMAGE' => pictureKey(owner, url),
+        'VIDEO' => pictureKey(owner, videoStillUrl(url)),
+        _ => null,
+      };
+      if (media != null) changes.putIfAbsent(message, () => '$chat$media');
+    }
+    await _merge(owner, changes, stillCurrent: stillCurrent);
+  }
+
+  // Do not associate credentials, signed URLs or external files with a chat.
+  static bool _chatFile(String url) {
+    if (url.length > 2048 || url.contains('\\') || url.contains('..')) {
+      return false;
+    }
+    final uri = Uri.tryParse(_resolve(url));
+    if (uri == null ||
+        !uri.hasAuthority ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !uri.path.contains('/chat/')) {
+      return false;
+    }
+    if (uri.host == 'res.cloudinary.com') {
+      return uri.scheme == 'https' &&
+          uri.port == 443 &&
+          RegExp(r'^/[^/]+/(image|video|raw)/upload/').hasMatch(uri.path);
+    }
+    final api = Uri.parse(AppConfig.apiUrl);
+    return uri.scheme == api.scheme &&
+        uri.host == api.host &&
+        uri.port == api.port &&
+        uri.path.startsWith('/uploads/chat/');
+  }
+
+  static Future<void> forgetMessage(
+    String owner,
+    String kind,
+    String id,
+    String messageId,
+  ) async {
+    final chat = chatKey(owner, kind, id);
+    final key = _digest('$chat:$messageId');
+    await _update(owner, (refs) => refs.remove(key) != null);
+  }
+
+  static Future<void> _merge(
+    String owner,
+    Map<String, String?> changes, {
+    bool Function()? stillCurrent,
+  }) async {
     if (changes.isEmpty) return;
     await _update(owner, (refs) {
+      if (stillCurrent?.call() == false) return false;
       var changed = false;
       for (final entry in changes.entries.toList().reversed) {
         if (refs[entry.key] == entry.value) continue;

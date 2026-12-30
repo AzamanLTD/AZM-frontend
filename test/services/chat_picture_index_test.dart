@@ -1,5 +1,6 @@
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/services/chat_picture_index.dart';
+import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -128,6 +129,61 @@ void main() {
         ),
         isNull,
       );
+    },
+  );
+
+  test(
+    'profile files require a permanent, scoped and public chat upload',
+    () async {
+      Map<String, dynamic> row() => {
+        'id': 'profile-photo',
+        'source': 'DIRECT',
+        'friendshipId': chat,
+        'senderId': 8,
+        'type': 'IMAGE',
+        'createdAt': '2026-01-01T00:00:00Z',
+        'expiresAt': null,
+        'mediaUrl': image,
+      };
+      final rejected = [
+        row()..remove('expiresAt'),
+        row()..['expiresAt'] = '2099-01-01T00:00:00Z',
+        row()
+          ..['source'] = 'TICKET'
+          ..['ticketId'] = 'event',
+        row()..['friendshipId'] = 'foreign',
+        row()..['groupId'] = chat,
+        row()..['mediaUrl'] = 'https://private.example/chat/secret.jpg',
+        row()
+          ..['mediaUrl'] =
+              'https://name@res.cloudinary.com/test/image/upload/chat/private.jpg',
+        row()..['mediaUrl'] = '$image?token=private',
+        row()..['mediaUrl'] = 'file:///chat/secret.jpg',
+      ];
+      for (final bad in rejected) {
+        await ChatPictureIndex.recordShared(owner, 'friend', chat, [
+          VaultItem.fromJson(bad),
+        ], stillCurrent: () => true);
+        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      }
+      final one = VaultItem.fromJson(row());
+      var current = true;
+      final write = ChatPictureIndex.recordShared(owner, 'friend', chat, [
+        one,
+      ], stillCurrent: () => current);
+      current = false;
+      await write;
+      expect(await read(), isEmpty);
+      await ChatPictureIndex.recordShared(owner, 'friend', chat, [
+        one,
+        one,
+      ], stillCurrent: () => true);
+      await ChatPictureIndex.record(owner, 'friend', chat, [
+        photo(one.id, image),
+      ]);
+      expect((await read()).single.bytes, 1700);
+      await ChatPictureIndex.forgetMessage(owner, 'friend', chat, one.id);
+      expect(await read(), isEmpty);
     },
   );
 
