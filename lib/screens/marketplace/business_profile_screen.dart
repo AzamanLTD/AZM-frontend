@@ -209,7 +209,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         b.isSuspended ||
         widget.initialProductId != null ||
         widget.initialRoomId != null ||
-        widget.initialStationId != null ||
+        (widget.initialStationId != null &&
+            b.category.toUpperCase() != 'FUEL') ||
         b.id.isEmpty ||
         ref.read(cartProvider).businessProfileId == b.id &&
             !ref.read(cartProvider).isEmpty) {
@@ -292,7 +293,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             ),
           );
         case ArrivalAction.request:
-          final choices = arrivalStations(b, _stations);
+          final choices = _welcomeStations(b);
           if (choices.length == 1 &&
               choices.single.statusAt(DateTime.now()).open != false) {
             _openPump(b, choices.single);
@@ -331,6 +332,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       case ArrivalAction.browse:
         break;
     }
+  }
+
+  // Opening a station from the directory is still a storefront visit. Keep
+  // its service choice scoped to the selected outlet even if a refresh
+  // removes that outlet or a different station becomes the primary one.
+  List<StationDetails> _welcomeStations(BusinessProfile business) {
+    final id = widget.initialStationId;
+    final available = arrivalStations(business, _stations);
+    if (id == null) return available;
+    final selected = available.where((s) => s.place.id == id).toList();
+    return selected.length == 1 ? selected : const [];
   }
 
   void _openPump(BusinessProfile business, StationDetails station) {
@@ -2473,7 +2485,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         source: _welcomeSource,
         config: config,
         business: _experienceBusiness,
-        stations: _stations,
+        stations: _welcomeStations(business),
         onSelect: (choice) => _enter(business, choice),
       );
     }

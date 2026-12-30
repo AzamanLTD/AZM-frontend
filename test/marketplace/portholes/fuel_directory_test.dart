@@ -120,7 +120,12 @@ void main() {
       }
       await tester.ensureVisible(find.text('North'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('North'));
+      // The title now enters the business. Expanding the branch list
+      // is a separate action and must still verify the outlet owner.
+      expect(find.text('North'), findsOneWidget);
+      await tester.ensureVisible(find.text('View branches').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('View branches').first);
       await tester.pumpAndSettle();
       expect(stations.requests.last, 'BIZ-North');
       expect(find.text('Request fuel'), findsNWidgets(2));

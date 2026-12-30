@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+import 'package:azaman/marketplace/fuel/pump_note_page.dart';
+import 'package:azaman/marketplace/fuel/station_page.dart';
+
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart'
     show EatModeSwitch;
@@ -88,9 +91,15 @@ class _Client implements ApiClient {
 }
 
 class _Service extends BusinessService {
-  _Service(_Client client, this.category, this.paused, this.vertical)
-    : super(apiClient: client);
+  _Service(
+    _Client client,
+    this.category,
+    this.paused,
+    this.vertical,
+    this.stations,
+  ) : super(apiClient: client);
   final String category;
+  final List<BusinessLocation> stations;
   final bool paused;
   final String? vertical;
 
@@ -116,7 +125,7 @@ class _Service extends BusinessService {
 
   @override
   Future<List<BusinessLocation>> getPublicLocations(String bizId) async =>
-      const [];
+      stations;
 
   @override
   Future<InvoicePage> getMyInvoices({
@@ -143,11 +152,13 @@ Future<ValueNotifier<int>> _open(
   bool fromProfile = false,
   String? vertical,
   String? productId,
+  String? stationId,
+  List<BusinessLocation> stations = const [],
 }) async {
   await tester.binding.setSurfaceSize(const Size(390, 844));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   final client = _Client(category);
-  final service = _Service(client, category, paused, vertical);
+  final service = _Service(client, category, paused, vertical, stations);
   final revision = ValueNotifier(0);
   addTearDown(revision.dispose);
   await tester.pumpWidget(
@@ -192,6 +203,7 @@ Future<ValueNotifier<int>> _open(
             publishedWelcome: published ? _published(left) : null,
             asPreview: preview,
             initialProductId: productId,
+            initialStationId: stationId,
           ),
         ),
       ),
@@ -202,6 +214,112 @@ Future<ValueNotifier<int>> _open(
 }
 
 void main() {
+  BusinessLocation station(
+    String id, {
+    bool active = true,
+    String profile = _profileId,
+  }) => BusinessLocation(
+    id: id,
+    label: 'Station $id',
+    businessProfileId: profile,
+    address: 'Accra',
+    galleryUrls: const [],
+    isActive: active,
+    isPrimary: id == 'main',
+  );
+
+  for (final (category, browse) in [
+    ('FOOD_BEVERAGE', 'Browse the menu'),
+    ('RETAIL', 'Browse the collection'),
+    ('HOSPITALITY', 'Explore the hotel'),
+    ('LOGISTICS', 'View the operator'),
+    ('FUEL', 'Browse stations'),
+  ]) {
+    testWidgets(
+      'the published marketplace welcome reaches the branded header for $category',
+      (tester) async {
+        await _open(
+          tester,
+          category: category,
+          published: false,
+          fromProfile: true,
+          stations: [station('main')],
+          tier: AzTier.full,
+        );
+        expect(find.byType(BusinessWelcome), findsOneWidget);
+        await tester.tap(find.text(browse));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byKey(const Key('welcome-flying-mark')), findsOneWidget);
+        await _frames(tester);
+        expect(find.byType(BusinessWelcome), findsNothing);
+        expect(find.byKey(const Key('business-header-mark')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'See the station welcomes the chosen outlet and routes its request there',
+    (tester) async {
+      await _open(
+        tester,
+        category: 'FUEL',
+        stationId: 'east',
+        stations: [station('main'), station('east')],
+      );
+      expect(find.byType(BusinessWelcome), findsOneWidget);
+      expect(find.text('STATION EAST'), findsOneWidget);
+      expect(find.text('STATION MAIN'), findsNothing);
+      await tester.tap(find.text('Request fuel'));
+      await _frames(tester);
+      expect(
+        tester.widget<PumpNotePage>(find.byType(PumpNotePage)).station.id,
+        'east',
+      );
+    },
+  );
+
+  for (final state in ['missing', 'inactive', 'foreign', 'duplicate']) {
+    testWidgets('a $state station cannot redirect fuel to the primary branch', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        category: 'FUEL',
+        stationId: 'east',
+        stations: [
+          station('main'),
+          if (state == 'inactive') station('east', active: false),
+          if (state == 'foreign') station('east', profile: 'another'),
+          if (state == 'duplicate') ...[station('east'), station('east')],
+        ],
+      );
+      expect(find.text('No station available'), findsOneWidget);
+      await tester.tap(find.text('Request fuel'), warnIfMissed: false);
+      await _frames(tester);
+      expect(find.byType(PumpNotePage), findsNothing);
+      expect(find.byType(BusinessWelcome), findsOneWidget);
+    });
+  }
+
+  testWidgets('the station directory respects a disabled welcome', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      category: 'FUEL',
+      stationId: 'east',
+      published: false,
+      stations: [station('main'), station('east')],
+    );
+    expect(
+      tester.widget<StationPage>(find.byType(StationPage)).stationId,
+      'east',
+    );
+    expect(find.byType(BusinessWelcome), findsNothing);
+  });
+
   for (final left in [true, false]) {
     testWidgets('a single mark travels to the measured banner for left=$left', (
       tester,

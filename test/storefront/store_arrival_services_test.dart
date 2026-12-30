@@ -33,6 +33,7 @@ class _Visit {
 Future<_Visit> _open(
   WidgetTester tester,
   String category, {
+  DateTime Function()? clock,
   bool dineIn = false,
   FutureOr<ShopFulfilmentOptions>? options,
   List<BusinessStory> events = const [],
@@ -46,6 +47,7 @@ Future<_Visit> _open(
     ProviderScope(
       overrides: [
         fixedTier(AzTier.still),
+        if (clock != null) arrivalClockProvider.overrideWithValue(clock),
         arrivalOptionsProvider.overrideWith((ref, id) async {
           visit.optionsFor.add(id);
           if (options == null) throw StateError('No confirmed options');
@@ -124,15 +126,15 @@ RideDeparture _trip(
   String operatorId = _profile,
   bool open = true,
   bool departed = false,
+  DateTime? at,
 }) => RideDeparture.fromJson({
   'id': id,
   'businessProfileId': operatorId,
   'origin': 'Accra',
   'destination': 'Kumasi',
   'status': 'SCHEDULED',
-  'departureAt': DateTime.now()
+  'departureAt': (at ?? DateTime.now().add(Duration(hours: departed ? -1 : 1)))
       .toUtc()
-      .add(Duration(hours: departed ? -1 : 1))
       .toIso8601String(),
   'parcelRequestsOpen': open,
   'bookable': false,
@@ -144,6 +146,7 @@ StationDetails _station(
   String bizId = _public,
   bool active = true,
   bool closed = false,
+  String hours = '00:00-24:00',
 }) => StationDetails(
   BusinessLocation.fromJson({
     'id': id,
@@ -152,13 +155,82 @@ StationDetails _station(
     'isActive': active,
     'label': 'Station $id',
     'operatingHours': {
-      for (final day in kStationDays) day: closed ? 'closed' : '00:00-24:00',
+      for (final day in kStationDays) day: closed ? 'closed' : hours,
     },
   }),
   const [],
 );
 
 void main() {
+  testWidgets(
+    'a Ghana outlet closes on the minute while its welcome stays open',
+    (tester) async {
+      var now = DateTime.utc(2030, 6, 5, 17, 59, 58);
+      final visit = await _open(
+        tester,
+        'FUEL',
+        clock: () => now,
+        stations: [_station('east', hours: '09:00-18:00')],
+      );
+      await _tap(tester, 'Request fuel');
+      now = now.add(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 2));
+      expect(find.text('Closed now'), findsOneWidget);
+      await _tap(tester, 'Request fuel', enabled: false);
+      await _tap(tester, 'Station details');
+      expect(visit.actions, [ArrivalAction.request, ArrivalAction.station]);
+    },
+  );
+
+  testWidgets(
+    'an open hotel welcome retires the final event without another read',
+    (tester) async {
+      final event = _event('tonight');
+      const step = Duration(seconds: 3);
+      var now = event.expiresAt.subtract(step);
+      final visit = await _open(
+        tester,
+        'HOSPITALITY',
+        clock: () => now,
+        events: [event],
+      );
+      await _tap(tester, 'Events');
+      now = event.expiresAt;
+      await tester.pump(step);
+      await _tap(tester, 'Events', enabled: false);
+      await _tap(tester, 'Find a room');
+      expect(visit.actions, [ArrivalAction.events, ArrivalAction.rooms]);
+      expect(visit.eventsFor, [_profile]);
+    },
+  );
+
+  testWidgets(
+    'parcel entry expires at departure and the timetable changes at Ghana midnight',
+    (tester) async {
+      final end = DateTime.utc(2030, 6, 5, 22);
+      final trip = _trip('last', at: end);
+      var now = end.subtract(const Duration(seconds: 2));
+      final visit = await _open(
+        tester,
+        'LOGISTICS',
+        clock: () => now,
+        trips: [trip],
+      );
+      await _tap(tester, 'Send a parcel');
+      now = end;
+      await tester.pump(const Duration(seconds: 2));
+      await _tap(tester, 'Send a parcel', enabled: false);
+      now = end.add(const Duration(hours: 2));
+      await tester.pump(const Duration(hours: 2));
+      await tester.pumpAndSettle();
+      expect(visit.ridesFor.map((q) => q.day), [
+        rideToday(end),
+        rideToday(now),
+      ]);
+      expect(visit.actions, [ArrivalAction.parcel]);
+    },
+  );
+
   testWidgets(
     'Eat waits for confirmed modes and returns from the order choice',
     (tester) async {

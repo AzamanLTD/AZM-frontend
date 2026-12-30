@@ -987,7 +987,9 @@ class _StopState extends ConsumerState<_Stop> {
             logoUrl: station.logoUrl,
             vertical: PortholeVertical.fuel,
             alternate: widget.alternate,
-            onTap: toggle,
+            onTap: _knownId(station.bizId)
+                ? () => _seeStation(context, station.bizId)
+                : toggle,
           ),
           MergeSemantics(
             child: Semantics(
@@ -1105,7 +1107,14 @@ class _NearbyStop extends StatelessWidget {
           logoUrl: stop.businessLogoUrl,
           vertical: PortholeVertical.fuel,
           alternate: alternate,
-          onTap: () => _openStation(context, stop),
+          onTap: () {
+            final code = stop.bizId;
+            if (code != null && _knownId(code)) {
+              _seeStation(context, code, stop);
+            } else {
+              _openStation(context, stop);
+            }
+          },
         ),
         _BranchPanel(
           color: panel,
@@ -1135,14 +1144,18 @@ void _openStation(
   ),
 );
 
-/// The station itself: open or not, the way there, who to call.
-void _seeStation(BuildContext context, String bizId, BusinessLocation stop) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            BusinessProfileScreen(bizId: bizId, initialStationId: stop.id),
-      ),
-    );
+/// Merchant taps enter the published storefront. A nearby choice also
+/// carries the exact branch through the welcome and into the request.
+void _seeStation(
+  BuildContext context,
+  String bizId, [
+  BusinessLocation? stop,
+]) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (_) =>
+        BusinessProfileScreen(bizId: bizId.trim(), initialStationId: stop?.id),
+  ),
+);
 
 class _Branch extends StatelessWidget {
   const _Branch({
@@ -1200,7 +1213,7 @@ class _Branch extends StatelessWidget {
               child: _HasNow(board: board, ink: ink),
             ),
           const SizedBox(height: 8),
-          if (bizId case final id? when id.isNotEmpty)
+          if (bizId case final id? when _knownId(id))
             FilledButton.icon(
               style: FilledButton.styleFrom(
                 backgroundColor: _gold,
