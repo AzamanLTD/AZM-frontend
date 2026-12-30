@@ -25,10 +25,46 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_goods/goods_data.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_kit/business_api.dart'
     show readCedis, readInt, readList, readMap, readText, readTime;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/marketplace/shop/shop_order_parts.dart' show ShopBranch;
+
+/// A null scope means the previous server contract. An explicit empty
+/// list for a restricted cashier means no outlet is available.
+typedef TillScope = ({List<ShopBranch> branches, bool mustChoose});
+typedef TillTerms = ({
+  bool available,
+  bool testing,
+  int? tax,
+  TillScope? scope,
+});
+
+TillScope? _tillScope(Map data) {
+  if (!data.containsKey('branches') && !data.containsKey('branchRequired')) {
+    return null;
+  }
+  final branches = data['branches'];
+  final requiredBranch = data['branchRequired'];
+  if (branches is! List || requiredBranch is! bool || data['success'] != true) {
+    throw const FormatException('Could not check till access.');
+  }
+  final ids = <String>{};
+  final options = <ShopBranch>[];
+  for (final row in branches) {
+    final id = row is Map ? row['id'] : null;
+    if (id is! String || id.trim().isEmpty || id != id.trim() || !ids.add(id)) {
+      throw const FormatException('Invalid till branch.');
+    }
+    options.add(ShopBranch.fromJson(readMap(row)));
+  }
+  return (
+    branches: List<ShopBranch>.unmodifiable(options),
+    mustChoose: requiredBranch,
+  );
+}
 
 /// A cedi amount in pesewas (integers, so the till never rounds a double).
 int? pesewasOf(String? ghs2dp) {
@@ -268,7 +304,10 @@ class TillCart extends StateNotifier<TillCartState> {
 
 /// One basket per store: a basket never follows the cashier to another store.
 final tillCartProvider = StateNotifierProvider.autoDispose
-    .family<TillCart, TillCartState, String?>((ref, workplaceId) => TillCart());
+    .family<TillCart, TillCartState, String?>((ref, workplaceId) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return TillCart();
+    });
 
 /// All applicable lines on the till's settlement response. The service rounds
 /// each line to eight decimal places, then to pesewas, both half up.
@@ -745,11 +784,14 @@ class TillService {
 
   /// Whether this till takes sales, and whether they are only tests (one of
   /// Azaman's own testing businesses).
-  Future<({bool available, bool testing, int? tax})> cashTerms(
-    int subtotal,
-  ) async {
+  Future<TillTerms> cashTerms(
+    int subtotal, {
+    bool includeBranches = false,
+  }) async {
     final res = await _api.get(
-      '/business-os/pos/settlement?includeTax=1',
+      includeBranches
+          ? '/business-os/pos/settlement?includeTax=1&includeBranches=1'
+          : '/business-os/pos/settlement?includeTax=1',
       headers: _headers,
     );
     final data = _map(res.body);
@@ -762,6 +804,7 @@ class TillService {
         methods.contains('CASH');
     return (
       available: available,
+      scope: includeBranches ? _tillScope(data) : null,
       testing: available && data['testing'] == true,
       tax: available ? tillTaxPesewas(subtotal, data['taxRules']) : null,
     );
@@ -906,6 +949,9 @@ class TillService {
     if (b['success'] != true ||
         b['currency'] != 'GHS' ||
         order['status'] != 'COMPLETED' ||
+        (order['locationId'] != null &&
+            branchId != null &&
+            order['locationId'] != branchId) ||
         ref is! String ||
         ref.trim().isEmpty ||
         total == null ||
@@ -1029,14 +1075,17 @@ class TillService {
 }
 
 /// The till of one store, by BusinessProfile.id (null: the server's default).
-final tillServiceProvider = Provider.autoDispose.family<TillService, String?>(
-  (ref, workplaceId) =>
-      TillService(ref.watch(apiClientProvider), workplaceId: workplaceId),
-);
+final tillServiceProvider = Provider.autoDispose.family<TillService, String?>((
+  ref,
+  workplaceId,
+) {
+  ref.watch(authProvider.select((a) => a.user?.id));
+  return TillService(ref.watch(apiClientProvider), workplaceId: workplaceId);
+});
 
 /// Whether the till of this store takes sales, asked when it is opened.
-final tillDoorProvider = FutureProvider.autoDispose
-    .family<({bool available, bool testing, int? tax}), String?>(
-      (ref, workplaceId) =>
-          ref.watch(tillServiceProvider(workplaceId)).cashTerms(0),
-    );
+final tillDoorProvider = FutureProvider.autoDispose.family<TillTerms, String?>(
+  (ref, workplaceId) => ref
+      .watch(tillServiceProvider(workplaceId))
+      .cashTerms(0, includeBranches: true),
+);

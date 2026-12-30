@@ -20,6 +20,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:azaman/marketplace/shop/my_order_body.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -57,6 +59,63 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen>
     with WidgetsBindingObserver {
   late final void Function(Map<String, dynamic>, String) _onEvent;
   late final StreamSubscription<void> _connections;
+  final _details = GlobalKey();
+  ({String customer, String store, String order, String text})? _feeDraft;
+
+  Future<void> _message(ShopOrderView order) async {
+    final customer = ref.read(authProvider).user?.id;
+    final store = order.storeId;
+    if (store == null || order.id != widget.orderId) return;
+    final draft = _feeDraft;
+    _feeDraft = null;
+    final same =
+        draft != null &&
+        draft.customer == customer &&
+        draft.store == store &&
+        draft.order == order.id;
+    final result = await pushWithHorizontalTransition<String>(
+      context,
+      ProductQuestionScreen.support(
+        businessId: store,
+        name: order.storeName!,
+        canReply: true,
+        orderId: order.id,
+        feeReviewDraft: customer == null ? null : (same ? draft.text : ''),
+      ),
+    );
+    if (customer == null ||
+        result == null ||
+        !mounted ||
+        widget.orderId != order.id ||
+        ref.read(authProvider).user?.id != customer) {
+      return;
+    }
+    // A chat shortcut is never a fee decision. Keep the unsent words on
+    // this one order and reload before revealing the current controls.
+    _feeDraft = (
+      customer: customer,
+      store: store,
+      order: order.id,
+      text: result,
+    );
+    try {
+      final fresh = await ref.refresh(myShopOrderProvider(order.id).future);
+      if (!mounted ||
+          fresh.id != order.id ||
+          fresh.storeId != store ||
+          ref.read(authProvider).user?.id != customer) {
+        return;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || widget.orderId != order.id) return;
+        final target = _details.currentContext;
+        if (target != null) Scrollable.ensureVisible(target);
+      });
+    } catch (_) {
+      // The order page renders its normal retry state.
+    }
+  }
+
   bool _renewing = false;
   bool _sharing = false;
 
@@ -142,6 +201,9 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen>
   @override
   void initState() {
     super.initState();
+    ref.listenManual(authProvider.select((a) => a.user?.id), (_, _) {
+      _feeDraft = null;
+    });
     WidgetsBinding.instance.addObserver(this);
     _onEvent = (payload, event) {
       if (!mounted || payload['orderId']?.toString() != widget.orderId) return;
@@ -190,7 +252,12 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen>
       ),
       lower: (context, tone) => order.maybeWhen(
         skipLoadingOnRefresh: false,
-        data: (o) => MyOrderBody(order: o, tone: tone),
+        data: (o) => MyOrderBody(
+          key: _details,
+          order: o,
+          tone: tone,
+          onMessage: () => _message(o),
+        ),
         orElse: () => const SizedBox(height: 120),
       ),
     );

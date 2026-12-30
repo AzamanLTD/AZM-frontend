@@ -4,6 +4,7 @@
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
     show shopBranchesProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/work/shop/shop_data.dart' show tillDoorProvider;
 import 'package:azaman/work/shop/till_sales.dart';
 import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -54,6 +55,25 @@ class _Shop extends ShopServer {
       : super.read(path, query);
 }
 
+class _ScopedShop extends _Shop {
+  _ScopedShop(this.assigned) : super(rights: const ['orders.manage']) {
+    branches = twoBranches;
+  }
+
+  List<Json> assigned;
+  @override
+  Answer read(String path, Map<String, String> query) {
+    final answer = super.read(path, query);
+    if (path != '/pos/settlement' || query['includeBranches'] != '1') {
+      return answer;
+    }
+    return (
+      answer.$1,
+      {...answer.$2, 'branches': assigned, 'branchRequired': true},
+    );
+  }
+}
+
 Future<FakePhone> _show(
   WidgetTester tester,
   ShopServer server, {
@@ -86,6 +106,69 @@ Future<FakePhone> _show(
 }
 
 void main() {
+  testWidgets('fresh cash terms reject a revoked branch before cash entry', (
+    tester,
+  ) async {
+    final server = _ScopedShop([twoBranches.last]);
+    await _show(tester, server);
+    await tapKey(tester, 'till-branch-tema');
+    await tapKey(tester, 'till-tile-soap');
+    server.assigned = [twoBranches.first];
+    await tapKey(tester, 'till-charge');
+    expect(byKey('tender-cash'), findsNothing);
+    await tester.tap(find.text('Till access changed. Check branches again'));
+    await settle(tester);
+    expect(byKey('till-branch-tema'), findsNothing);
+    expect(byKey('till-branch-osu'), findsOneWidget);
+    expect(server.said.where((s) => s.path == '/pos/order'), isEmpty);
+  });
+
+  testWidgets(
+    'a scoped cashier selects even one assigned outlet before seeing its stock',
+    (tester) async {
+      final server = _ScopedShop([twoBranches.last]);
+      await _show(tester, server);
+      expect(byKey('till-branch-osu'), findsNothing);
+      expect(byKey('till-branch-tema'), findsOneWidget);
+      expect(server.said.where((r) => r.path == '/pos/products'), isEmpty);
+      await tapKey(tester, 'till-branch-tema');
+      expect(byKey('till-tile-soap'), findsOneWidget);
+      await tapKey(tester, 'till-tile-soap');
+      await tapKey(tester, 'till-charge');
+      await tapKey(tester, 'tender-cash');
+      await tapKey(tester, 'cash-chip-Exact');
+      server.assigned = [];
+      // The till reads permissions from the settlement response itself.
+      ProviderScope.containerOf(
+        tester.element(find.byType(WorkTillTab)),
+        listen: false,
+      ).invalidate(tillDoorProvider('b1'));
+      await settle(tester);
+      await tapKey(tester, 'cash-confirm');
+      expect(server.said.where((r) => r.path == '/pos/order'), isEmpty);
+    },
+  );
+
+  testWidgets('no outlet grant cannot be mistaken for unrestricted access', (
+    tester,
+  ) async {
+    final server = _ScopedShop([]);
+    await _show(tester, server);
+    expect(find.textContaining('No branch assigned'), findsOneWidget);
+    expect(server.said.where((r) => r.path == '/pos/products'), isEmpty);
+    expect(byKey('till-which-branch'), findsNothing);
+  });
+
+  testWidgets(
+    'a duplicate outlet grant does not fall back to all store locations',
+    (tester) async {
+      final server = _ScopedShop([twoBranches.first, twoBranches.first]);
+      await _show(tester, server);
+      expect(find.textContaining('Could not check branches'), findsOneWidget);
+      expect(server.said.where((r) => r.path == '/pos/products'), isEmpty);
+    },
+  );
+
   for (final owner in [true, false]) {
     testWidgets(
       'a removed branch cannot take a sale from an open cash sheet (owner: $owner)',

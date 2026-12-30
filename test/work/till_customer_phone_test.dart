@@ -56,6 +56,7 @@ class _Shop extends ShopServer {
   String? locationId;
   int revision = 0;
   bool kept = true;
+  VoidCallback? beforeReceipt;
 
   /// What the till's door answers beside the money side of it.
   Json door = const {
@@ -110,6 +111,7 @@ class _Shop extends ShopServer {
       return (200, {'basket': basket()});
     }
     if (path == '/pos/order') {
+      beforeReceipt?.call();
       return (
         200,
         {
@@ -181,6 +183,83 @@ Future<void> _leave(WidgetTester tester) =>
     tester.pumpWidget(const SizedBox.shrink());
 
 void main() {
+  testWidgets(
+    'a phone leaving after tender opens cannot silently become a walk-in sale',
+    (tester) async {
+      final server = _Shop()..connectedBy = 'CODE';
+      final socket = await _show(tester, server);
+      await _connectByCode(tester);
+      await tapKey(tester, 'till-tile-soap');
+      await tapKey(tester, 'till-charge');
+      await tapKey(tester, 'tender-cash');
+      await tapKey(tester, 'cash-chip-Exact');
+      socket.tell(server.basket({'status': 'CLOSED', 'closedBy': 'CUSTOMER'}));
+      await settle(tester);
+      await tapKey(tester, 'cash-confirm');
+      expect(server.said.where((s) => s.path == '/pos/order'), isEmpty);
+      expect(find.textContaining('The till changed'), findsOneWidget);
+      await _leave(tester);
+    },
+  );
+
+  for (final end in ['CLOSED', 'DONE']) {
+    testWidgets('linked cash sale receives $end before the receipt arrives', (
+      tester,
+    ) async {
+      final server = _Shop()..connectedBy = 'CODE';
+      final socket = await _show(tester, server);
+      await _connectByCode(tester);
+      await tapKey(tester, 'till-tile-soap');
+      server.beforeReceipt = () => socket.tell(server.basket({'status': end}));
+      await _pay(tester);
+      expect(
+        server.said
+            .singleWhere((s) => s.path == '/pos/order')
+            .body['liveBasketId'],
+        'k1',
+      );
+      expect(
+        byKey('intent-paid'),
+        end == 'DONE' ? findsOneWidget : findsNothing,
+      );
+      if (end == 'CLOSED') {
+        expect(find.textContaining('Check the original sale'), findsOneWidget);
+      }
+      await _leave(tester);
+    });
+  }
+
+  for (final correct in [true, false]) {
+    testWidgets(
+      'a six digit phone must agree with the scoped branch (match $correct)',
+      (tester) async {
+        final server = _Shop()
+          ..branches = twoBranches
+          ..connectedBy = 'CODE'
+          ..locationId = correct ? 'tema' : 'osu';
+        server.door = {
+          ...server.door,
+          'branches': [twoBranches.last],
+          'branchRequired': true,
+        };
+        await _show(tester, server);
+        await tapKey(tester, 'till-branch-tema');
+        await _connectByCode(tester);
+        expect(server.said.first.body, {
+          'code': '482913',
+          'locationId': 'tema',
+        });
+        if (correct) {
+          expect(find.text('Ama'), findsOneWidget);
+        } else {
+          expect(server.said.last.path, '/pos/live/k1/let-go');
+          expect(server.changes, isEmpty);
+          expect(find.text('Ama'), findsNothing);
+        }
+        await _leave(tester);
+      },
+    );
+  }
   testWidgets('four digits ask only at the chosen branch and keep zeroes', (
     tester,
   ) async {

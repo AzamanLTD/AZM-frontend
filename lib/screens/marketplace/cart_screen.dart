@@ -87,6 +87,9 @@ enum _OrderStep {
   /// the payment).
   placed,
 
+  /// An order exists, but its price could not be matched to the review.
+  checkPrice,
+
   /// The server answered that the order was not taken.
   refused,
 
@@ -524,7 +527,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           );
       case _OrderStep.refused || _OrderStep.unknown:
         _backToBasket();
-      case _OrderStep.placed:
+      case _OrderStep.placed || _OrderStep.checkPrice:
         break;
     }
   }
@@ -765,8 +768,36 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
       final storeName = cart.businessName;
 
-      // The order exists now (paid or not): the cart's job is done. An
-      // unpaid order is paid from My orders.
+      // A receipt and its price are separate facts. The checkout boundary
+      // returns the order on creation and replay. Do not round a fractional
+      // pesewa or substitute the basket's own price when the answer is sparse.
+      final orderData = result['order'] as Map<String, dynamic>?;
+      final reviewed = price?.total;
+      final checkDiscount =
+          currency == 'GHS' &&
+          price != null &&
+          (price.hasOffer || price.code?.applied == true);
+      final matchesShop =
+          (orderData?['businessProfileId'] == null ||
+              orderData?['businessProfileId'] == cart.businessProfileId) &&
+          (orderData?['customerId'] == null ||
+              orderData?['customerId'].toString() == ask?.owner);
+      final actual = StoreOrderAmount.fromParts(
+        currency: orderData?['currency'],
+        amountGhs: orderData?['amountGhs']?.toString(),
+      )?.ghs;
+      final checkPrice =
+          checkDiscount &&
+          (!matchesShop ||
+              actual == null ||
+              actual != reviewed ||
+              (ask?.selected != null &&
+                  orderData?['paymentMode'] != null &&
+                  orderData?['paymentMode'] != 'DIRECT'));
+
+      // Once the service confirms an order id and reference, retire only
+      // that submitted snapshot. Offering another checkout here could create
+      // a second order even when the price still needs attention.
       if (!notifier.finishCheckout(snapshot, confirmed: true)) {
         if (mounted) setState(() => _progress = null);
         if (mounted && identical(ref.read(cartProvider.notifier), notifier)) {
@@ -783,9 +814,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
       if (!mounted) {
         if (messenger.mounted) {
           messenger.showSnackBar(
-            const SnackBar(
+            SnackBar(
               content: Text(
-                'Order saved. Check My orders for payment and status.',
+                checkPrice
+                    ? 'Check the discount in My orders before paying. Do not order again.'
+                    : 'Order saved. Check My orders for payment and status.',
               ),
             ),
           );
@@ -793,9 +826,22 @@ class _CartScreenState extends ConsumerState<CartScreen> {
         return;
       }
 
-      // The service returns the backend's UNWRAPPED data map
-      // ({order: {...}, idempotent?}).
-      final orderData = result['order'] as Map<String, dynamic>?;
+      if (checkPrice) {
+        AzamanHaptics.warn();
+        setState(
+          () => _progress = _OrderProgress(
+            step: _OrderStep.checkPrice,
+            basket: cart,
+            title: 'Check the order total',
+            message:
+                'We could not confirm your discount. Check the saved order before paying. Do not order again.',
+            orderId: matchesShop ? (orderData?['id'] as String?) : null,
+            orderRef: matchesShop ? (orderData?['orderRef'] as String?) : null,
+            total: AzMoney.ghsExact(reviewed),
+          ),
+        );
+        return;
+      }
       final totalLabel = orderData == null
           ? null
           : StoreOrderAmount.labelFor(orderData, (_) => '—');
@@ -1027,8 +1073,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           detail: from,
           body: 'It is not paid until you see it here.',
         );
-      case _OrderStep.refused || _OrderStep.unknown:
-        final unknown = p.step == _OrderStep.unknown;
+      case _OrderStep.refused || _OrderStep.unknown || _OrderStep.checkPrice:
+        final unknown = p.step != _OrderStep.refused;
         return OrderSurfaceHeadline(
           key: ValueKey('order-step-${p.step.name}'),
           tone: tone,
@@ -1150,9 +1196,15 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     return OrderSurfaceLines(
       tone: tone,
       basket: p.basket,
-      total: p.step == _OrderStep.placed ? p.total : _displayTotal(p.basket),
+      total: p.step == _OrderStep.placed || p.step == _OrderStep.checkPrice
+          ? p.total
+          : _displayTotal(p.basket),
       fee: p.fee,
-      totalWord: p.outcome == _OrderOutcome.paid ? 'Paid' : 'Total',
+      totalWord: p.step == _OrderStep.checkPrice
+          ? 'You reviewed'
+          : p.outcome == _OrderOutcome.paid
+          ? 'Paid'
+          : 'Total',
       hideUsdc: widget.external,
       orderRef: p.orderRef,
       style: p.receipt,
@@ -1172,6 +1224,21 @@ class _CartScreenState extends ConsumerState<CartScreen> {
           key: 'order-back-to-basket',
           label: 'Back to your basket',
           onPressed: _backToBasket,
+        ),
+      ],
+      _OrderStep.checkPrice => [
+        _surfaceButton(
+          tone,
+          key: 'order-check-price',
+          label: p.orderId == null ? 'Check My orders' : 'Check order',
+          onPressed: () {
+            final id = p.orderId;
+            if (id == null) {
+              _openMyOrders();
+            } else {
+              _track(id);
+            }
+          },
         ),
       ],
       _OrderStep.unknown => [
@@ -1387,7 +1454,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     final progress = _progress;
     if (progress != null) {
       return _guardBack(
-        leaves: progress.step == _OrderStep.placed,
+        leaves:
+            progress.step == _OrderStep.placed ||
+            progress.step == _OrderStep.checkPrice,
         child: Scaffold(
           backgroundColor: colors.background,
           body: AzTwoToneFrame(

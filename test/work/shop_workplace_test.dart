@@ -65,7 +65,8 @@ class _Stores extends ApiClient {
     return http.Response(
       jsonEncode({
         'success': true,
-        if (endpoint == '/business-os/pos/settlement?includeTax=1') ...{
+        if (endpoint ==
+            '/business-os/pos/settlement?includeTax=1&includeBranches=1') ...{
           'available': cashAvailable,
           'currency': 'GHS',
           'methods': ['CASH'],
@@ -195,7 +196,85 @@ Future<void> _frames(WidgetTester tester, [int n = 8]) async {
   }
 }
 
+class _ShopAccess extends ApiClient {
+  _ShopAccess(this.grant, this.permissions);
+  final Object? grant;
+  final List<String> permissions;
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    expect(headers?['x-azaman-business'], 'west');
+    return http.Response(
+      jsonEncode({
+        'success': true,
+        'business': {
+          'id': 'west',
+          'bizId': 'BIZ-west',
+          'businessName': 'West',
+          'category': 'RETAIL',
+        },
+        'access': {
+          'isOwner': false,
+          'permissions': permissions,
+          'canUseTill': grant,
+        },
+      }),
+      200,
+    );
+  }
+}
+
 void main() {
+  test(
+    'the workplace reads an explicit branch till grant independently from broad rights',
+    () async {
+      for (final grant in [true, false, null, 'true', 1]) {
+        final permissions = grant == true ? <String>[] : ['orders.manage'];
+        final access = await BusinessService(
+          apiClient: _ShopAccess(grant, permissions),
+        ).getStaffAccess(workplaceId: 'west');
+        expect(access?.canUseTill, grant == true);
+        expect(access?.can('orders.manage'), grant != true);
+        expect(access?.can('orders.refund'), isFalse);
+      }
+    },
+  );
+  test(
+    'an outlet-only till does not grant all orders or carry over to food',
+    () {
+      final staff = StaffAccess(
+        business: _access('shop').business,
+        permissions: const {},
+        tillGranted: true,
+      );
+      expect(staff.canUseTill, isTrue);
+      final suspended = StaffAccess(
+        business: staff.business,
+        permissions: const {'orders.manage'},
+        tillGranted: false,
+      );
+      expect(suspended.canUseTill, isFalse);
+      expect(_access('shop').canUseTill, isTrue);
+      expect(staff.can('orders.manage'), isFalse);
+      expect(staff.can('orders.refund'), isFalse);
+      expect(_access('shop', const {}).canUseTill, isFalse);
+      final eat = StaffAccess(
+        business: BusinessProfile.fromJson({
+          'id': 'eat',
+          'bizId': 'BIZ-eat',
+          'businessName': 'Eat',
+          'category': 'FOOD_BEVERAGE',
+        }),
+        permissions: const {},
+        tillGranted: true,
+      );
+      expect(eat.canUseTill, isFalse);
+    },
+  );
+
   test('the till rounds each tax line in pesewas and preserves unknowns', () {
     const rate = {'type': 'PERCENTAGE', 'value': '2.5'};
     expect(
@@ -567,7 +646,7 @@ void main() {
         await _frames(tester);
         expect(find.byKey(const ValueKey('intent-paid')), findsOneWidget);
         expect(api.staff.map((call) => call.path), [
-          '/business-os/pos/settlement?includeTax=1',
+          '/business-os/pos/settlement?includeTax=1&includeBranches=1',
           '/business-os/pos/order',
         ]);
         expect(api.staff.first.store, 'west');

@@ -169,6 +169,7 @@ class ShopOrderView {
     required this.steps,
     required this.nextStages,
     required this.canHandOver,
+    this.dispatchRequired = false,
     required this.lines,
     this.deliveryAddress,
     this.currency,
@@ -218,6 +219,7 @@ class ShopOrderView {
   final List<ShopStep> steps;
   final List<String> nextStages;
   final bool canHandOver;
+  final bool dispatchRequired;
   final List<ShopOrderLine> lines;
   final SavedAddress? deliveryAddress;
   final String? currency;
@@ -350,7 +352,12 @@ class ShopOrderView {
 
   // The shop can still pack, progress or cancel an order during a code lock.
   bool get canRelease =>
-      canHandOver && !pickupLocked && !_closed && !handedOver && !awaitingShop;
+      canHandOver &&
+      !dispatchRequired &&
+      !pickupLocked &&
+      !_closed &&
+      !handedOver &&
+      !awaitingShop;
 
   bool matchesPickup(ShopOrderView reviewed) =>
       id == reviewed.id &&
@@ -407,6 +414,7 @@ class ShopOrderView {
           .map((s) => s.toString())
           .toList(growable: false),
       canHandOver: json['canHandOver'] == true,
+      dispatchRequired: json['dispatchRequired'] == true,
       lines: readList(json['items'], ShopOrderLine.fromJson),
       deliveryAddress: json['deliveryAddress'] is Map
           ? SavedAddress.fromJson(

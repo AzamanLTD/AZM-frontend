@@ -3,6 +3,8 @@
 
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
     show myShopOrderProvider;
@@ -47,6 +49,16 @@ class _DeniedOrder extends ShopServer {
     }
     return super.read(path, query);
   }
+}
+
+class _Buyer extends AuthProvider {
+  @override
+  final user = User.fromJson({
+    'id': 'buyer',
+    'username': 'buyer',
+    'token': 'test',
+    'role': 'USER',
+  });
 }
 
 class _Questions extends ShopServer {
@@ -274,6 +286,36 @@ void main() {
     expect(find.text('Delivery fee accepted.'), findsNothing);
     expect(byKey('delivery-fee-accept'), findsNothing);
   });
+
+  testWidgets(
+    'store chat opens the latest fee without agreeing or losing the draft',
+    (t) async {
+      final server = _Questions(delivery());
+      await showPage(
+        t,
+        server,
+        const ShopOrderScreen(orderId: 'a'),
+        more: [authProvider.overrideWith((_) => _Buyer())],
+      );
+      await tapKey(t, 'my-order-message');
+      await t.enterText(find.byType(TextField), 'How soon can you deliver?');
+      await t.pump();
+      const other = {'kind': 'COURIER', 'name': 'Rider Two'};
+      server.orders = [
+        delivery({
+          'courier': other,
+          'deliveryFee': {...pendingOffer, 'courier': other, 'version': 4},
+        }),
+      ];
+      await tapKey(t, 'question-review-delivery');
+      expect(find.textContaining('Rider Two'), findsOneWidget);
+      expect(byKey('delivery-fee-accept'), findsOneWidget);
+      expect(server.said, isEmpty);
+      await tapKey(t, 'my-order-message');
+      expect(find.text('How soon can you deliver?'), findsOneWidget);
+      expect(server.said, isEmpty);
+    },
+  );
 
   testWidgets('store chat does not prompt for a locally expired fee', (
     t,

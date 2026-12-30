@@ -116,8 +116,15 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     var choices = const <String, Object>{};
     // A product that cannot be sold says why before anything is asked.
     if (p.sellable && p.hasChoices) {
+      final store = widget.workplaceId;
+      final reviewed = ref.read(tillCartProvider(store));
       final chosen = await chooseOptions(context, p);
-      if (chosen == null || !mounted || stillCurrent?.call() == false) return;
+      if (!mounted ||
+          widget.workplaceId != store ||
+          !identical(reviewed, ref.read(tillCartProvider(store)))) {
+        return;
+      }
+      if (chosen == null || stillCurrent?.call() == false) return;
       choices = chosen;
     }
     final ok = ref
@@ -227,13 +234,22 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   Future<void> _sellAt(ShopBranch? b) async {
     _phone?.letGo();
     ref.read(tillCartProvider(widget.workplaceId).notifier).clear();
-    await rememberTillBranch(widget.workplaceId, b?.id);
+    await rememberTillBranch(
+      widget.workplaceId,
+      b?.id,
+      operatorId: ref.read(authProvider).user?.id,
+    );
     if (mounted) ref.invalidate(tillBranchProvider(widget.workplaceId));
   }
 
   Future<void> _write(TillLine line) async {
+    final store = widget.workplaceId;
+    final reviewed = ref.read(tillCartProvider(store));
     final note = await askLineNote(context, line);
-    if (note != null && mounted) {
+    if (note != null &&
+        mounted &&
+        widget.workplaceId == store &&
+        identical(reviewed, ref.read(tillCartProvider(store)))) {
       ref.read(tillCartProvider(widget.workplaceId).notifier).write(line, note);
     }
   }
@@ -254,6 +270,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     final branch = ref.read(tillBranchProvider(store)).asData?.value;
     final phone = _phone;
     final nearbyBranch = phone?.presenceBranch;
+    final basketId = phone?.idForSale;
     final account = ref.read(authProvider).user?.id;
     final authorised = ref.read(staffAccessProvider).asData?.value;
     // The modal can outlive the station or the entire Work tab.
@@ -270,23 +287,22 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         }
       }
       final saved = ref.read(tillBranchProvider(store));
-      final available = ref.read(shopBranchesProvider(store));
+      final available = ref.read(tillAccessProvider(store));
       if (saved.isLoading || saved.hasError || saved.asData?.value != branch) {
         return false;
       }
-      if (available.isLoading || (branch != null && available.hasError)) {
+      if (available.isLoading || available.hasError || !available.hasValue) {
         return false;
       }
-      final branches = available.asData?.value ?? const <ShopBranch>[];
+      final scope = available.requireValue;
+      final branches = scope.branches;
       if (branch == null
-          ? branches.length > 1
+          ? scope.mustChoose || branches.length > 1
           : !branches.any((b) => b.id == branch)) {
         return false;
       }
-      if (nearbyBranch != null &&
-          (available.hasError ||
-              !branches.any((b) => b.id == nearbyBranch) ||
-              !identical(phone, _phone))) {
+      if (!identical(phone, _phone)) return false;
+      if (nearbyBranch != null && !branches.any((b) => b.id == nearbyBranch)) {
         return false;
       }
       return ref.read(tillCartProvider(store)).saleKey == cart.saleKey;
@@ -307,6 +323,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         stillCurrent: stillCurrent,
         mayUndo: _mayUndo,
         phone: phone,
+        basketId: basketId,
       ),
     );
     if (done == true &&
@@ -323,21 +340,30 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     final store = widget.workplaceId;
     final cart = ref.watch(tillCartProvider(store));
     final live = store != null && !widget.demo;
-    final options = live ? ref.watch(shopBranchesProvider(store)) : null;
+    final options = live ? ref.watch(tillAccessProvider(store)) : null;
     final saved = ref.watch(tillBranchProvider(store));
-    final branches = options?.asData?.value ?? const <ShopBranch>[];
+    final scope = options?.asData?.value;
+    final branches = scope?.branches ?? const <ShopBranch>[];
     final at = saved.asData?.value;
     final here = branches.where((b) => b.id == at).firstOrNull;
     if (live && (saved.isLoading || options!.isLoading)) {
       return const AzLoadingRows();
     }
-    if (live && (saved.hasError || (at != null && options!.hasError))) {
+    if (live && (saved.hasError || options!.hasError)) {
       return TextButton(
         onPressed: () {
           ref.invalidate(tillBranchProvider(store));
           ref.invalidate(shopBranchesProvider(store));
+          ref.invalidate(tillDoorProvider(store));
+          ref.invalidate(tillAccessProvider(store));
         },
         child: const Text('Could not check branches. Try again'),
+      );
+    }
+    if (live && scope?.mustChoose == true && branches.isEmpty) {
+      return TextButton(
+        onPressed: () => ref.invalidate(tillDoorProvider(store)),
+        child: const Text('No branch assigned to this till. Check again'),
       );
     }
     if (live && at != null && branches.isEmpty) {
@@ -346,7 +372,9 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         child: const Text('This branch is unavailable. Reset the basket'),
       );
     }
-    if (live && (branches.length > 1 || at != null) && here == null) {
+    if (live &&
+        (scope?.mustChoose == true || branches.length > 1 || at != null) &&
+        here == null) {
       return _WhichBranch(branches: branches, onChoose: _sellAt);
     }
     final shelf = ref.watch(
@@ -386,7 +414,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
           ),
           const SizedBox(height: 10),
         ],
-        if (here != null && branches.length > 1)
+        if (here != null && (scope?.mustChoose == true || branches.length > 1))
           TillRow(
             key: const ValueKey('till-branch'),
             icon: HugeIconsStroke.store01,
@@ -898,6 +926,7 @@ class _TenderSheet extends ConsumerStatefulWidget {
     required this.poll,
     required this.branchId,
     required this.stillCurrent,
+    required this.basketId,
     required this.mayUndo,
     required this.phone,
   });
@@ -906,6 +935,7 @@ class _TenderSheet extends ConsumerStatefulWidget {
   final CustomerPhone? phone;
   final String? branchId;
   final bool Function() stillCurrent;
+  final String? basketId;
   final bool mayUndo;
   final WorkTone tone;
 
@@ -919,8 +949,11 @@ class _TenderSheet extends ConsumerStatefulWidget {
 }
 
 class _TenderSheetState extends ConsumerState<_TenderSheet> {
-  late Future<({bool available, bool testing, int? tax})> _cashAvailable =
-      widget.service.cashTerms(widget.cart.pesewas);
+  Future<TillTerms> _reviewTerms() => widget.service.cashTerms(
+    widget.cart.pesewas,
+    includeBranches: widget.service.workplaceId != null && !widget.demo,
+  );
+  late Future<TillTerms> _cashAvailable = _reviewTerms();
   _Stage _stage = _Stage.choose;
   final _given = TextEditingController();
   final _phone = TextEditingController();
@@ -955,7 +988,9 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   }
 
   bool _canSubmit() {
-    if (widget.stillCurrent()) return true;
+    if (widget.stillCurrent() && widget.phone?.idForSale == widget.basketId) {
+      return true;
+    }
     setState(
       () => _problem =
           'The till changed. Close this sheet and check the branch and basket.',
@@ -987,11 +1022,25 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         given: given,
         key: '$_saleKey-cash',
         branchId: widget.branchId,
-        liveBasketId: widget.phone?.idForSale,
+        liveBasketId: widget.basketId,
       );
+      if (!mounted) return;
+      final phone = widget.phone;
+      final expected = widget.basketId;
+      // The server can retire this exact basket via socket before HTTP
+      // returns. A different connection must never receive this receipt.
+      if (!widget.stillCurrent() ||
+          (phone?.idForSale != expected &&
+              !(expected != null && phone?.completed(expected) == true))) {
+        setState(
+          () => _problem =
+              'The till changed. Check the original sale before taking cash again.',
+        );
+        return;
+      }
       HapticFeedback.mediumImpact();
-      final watching = widget.phone?.customerName;
-      widget.phone?.sold();
+      final watching = phone?.customerName;
+      if (expected != null && phone?.idForSale == expected) phone?.sold();
       if (mounted) {
         setState(() {
           _customer = watching;
@@ -1187,11 +1236,28 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     switch (_stage) {
       case _Stage.choose:
         if (!widget.demo) {
-          body = FutureBuilder<({bool available, bool testing, int? tax})>(
+          body = FutureBuilder<TillTerms>(
             future: _cashAvailable,
             builder: (context, state) {
               if (state.connectionState != ConnectionState.done) {
                 return const Text('Checking this till...');
+              }
+              final scope = state.data?.scope;
+              if (scope != null &&
+                  (widget.branchId == null
+                      ? scope.mustChoose || scope.branches.length > 1
+                      : !scope.branches.any((b) => b.id == widget.branchId))) {
+                return TextButton(
+                  onPressed: () {
+                    ref.invalidate(
+                      tillDoorProvider(widget.service.workplaceId),
+                    );
+                    Navigator.of(context).pop(false);
+                  },
+                  child: const Text(
+                    'Till access changed. Check branches again',
+                  ),
+                );
               }
               if (state.data?.available != true) {
                 return Column(
@@ -1203,9 +1269,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                     ),
                     TextButton(
                       onPressed: () => setState(() {
-                        _cashAvailable = widget.service.cashTerms(
-                          widget.cart.pesewas,
-                        );
+                        _cashAvailable = _reviewTerms();
                       }),
                       child: const Text('Check again'),
                     ),

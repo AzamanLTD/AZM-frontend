@@ -44,6 +44,7 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
        businessId = null,
        name = null,
        orderId = null,
+       feeReviewDraft = null,
        tripId = null,
        tripLabel = null,
        canReply = true;
@@ -53,6 +54,7 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required String this.name,
     required this.canReply,
     this.orderId,
+    this.feeReviewDraft,
   }) : cart = null,
        business = null,
        tripId = null,
@@ -71,6 +73,7 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
        business = null,
        product = null,
        orderId = null,
+       feeReviewDraft = null,
        canReply = true;
 
   /// The first question shares a reviewed copy of the lines. Later replies
@@ -81,6 +84,7 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
     required CartQuestion this.cart,
   }) : businessId = null,
        orderId = null,
+       feeReviewDraft = null,
        tripId = null,
        tripLabel = null,
        canReply = true,
@@ -89,6 +93,9 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
   final CartQuestion? cart;
   final String? businessId, name;
   final String? orderId;
+  // Only the order page supplies this. It takes back any unsent words
+  // when the customer follows a current fee review.
+  final String? feeReviewDraft;
 
   /// The trip asked about, and how the passenger sees it named.
   final String? tripId, tripLabel;
@@ -368,6 +375,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _draft.text = widget.feeReviewDraft ?? '';
     _scroll.addListener(_checkVisible);
     ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
       if (!_active) return;
@@ -616,6 +624,16 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         ? null
         : ref.watch(myShopOrderProvider(widget.orderId!));
     final order = _matchingOrder(orderState);
+    final review =
+        order != null &&
+        widget.feeReviewDraft != null &&
+        order.openProblem == null &&
+        !order.isCancelled &&
+        !order.awaitingShop &&
+        ref.watch(deliveryFeeReviewProvider(order)) &&
+        _stopped == null &&
+        !_expired;
+
     final canReport =
         order != null &&
         order.mayAskShop &&
@@ -687,16 +705,43 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(
-                        order == null
-                            ? orderState.isLoading
-                                  ? 'Checking order…'
-                                  : 'Order unavailable. Refresh to check again.'
-                            : '${order.orderRef} · ${_progress(order)}${_orderNamed || compact ? '' : '\nYour first message includes the order ID.'}',
-                        style: TextStyle(color: c.textPrimary),
-                        maxLines: compact ? 1 : 3,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      child: review
+                          ? TextButton.icon(
+                              key: const ValueKey('question-review-delivery'),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                alignment: Alignment.centerLeft,
+                                foregroundColor: c.textPrimary,
+                              ),
+                              onPressed:
+                                  _busy ||
+                                      _checkingHelp ||
+                                      _uncertainDraft != null
+                                  ? null
+                                  : () {
+                                      if (ref.read(
+                                        deliveryFeeReviewProvider(order),
+                                      )) {
+                                        Navigator.of(context).pop(_draft.text);
+                                      }
+                                    },
+                              icon: const Icon(HugeIconsStroke.arrowLeft01),
+                              label: Text(
+                                '${order.orderRef} · Review delivery fee',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            )
+                          : Text(
+                              order == null
+                                  ? orderState.isLoading
+                                        ? 'Checking order…'
+                                        : 'Order unavailable. Refresh to check again.'
+                                  : '${order.orderRef} · ${_progress(order)}${_orderNamed || compact ? '' : '\nYour first message includes the order ID.'}',
+                              style: TextStyle(color: c.textPrimary),
+                              maxLines: compact ? 1 : 3,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                     ),
                     if (canReport)
                       ConstrainedBox(
