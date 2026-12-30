@@ -397,8 +397,10 @@ class TripMoney {
     required this.toCollect,
     required this.unknown,
     required this.totals,
+    this.cancellationReview,
   });
 
+  final String? cancellationReview;
   final String status;
   final DateTime leaves;
   final int sold;
@@ -431,6 +433,7 @@ class TripMoney {
   bool get hasDirect => _some(direct) || direct == null;
 
   bool sameFigures(TripMoney other) =>
+      cancellationReview == other.cancellationReview &&
       sold == other.sold &&
       counterSeats == other.counterSeats &&
       totals == other.totals &&
@@ -455,6 +458,11 @@ class TripMoney {
     final sold = seats['sold'];
     final counter = seats['counter'];
     final unknown = money['amountUnknown'];
+    final review = j['cancellationReview'];
+    if (j.containsKey('cancellationReview') &&
+        (review is! String || !RegExp(r'^[0-9a-f]{64}$').hasMatch(review))) {
+      throw incomplete;
+    }
     if (leaves == null ||
         status is! String ||
         status.trim().isEmpty ||
@@ -479,6 +487,7 @@ class TripMoney {
     }
 
     return TripMoney(
+      cancellationReview: review as String?,
       status: status,
       leaves: leaves,
       sold: sold,
@@ -692,12 +701,16 @@ class TripApi {
     );
   }
 
-  Future<Cancelled> cancel(String id, {required String reason}) async =>
-      Cancelled.fromJson(
-        await _api.post('$_root/trips/${inPath(id)}/cancel', {
-          'reason': reason,
-        }),
-      );
+  Future<Cancelled> cancel(
+    String id, {
+    required String reason,
+    required String? cancellationReview,
+  }) async => Cancelled.fromJson(
+    await _api.post('$_root/trips/${inPath(id)}/cancel', {
+      'reason': reason,
+      if (cancellationReview != null) 'cancellationReview': cancellationReview,
+    }),
+  );
 
   Future<Json> _report(String id) async {
     final body = await _api.read('$_root/trips/${inPath(id)}/report');
