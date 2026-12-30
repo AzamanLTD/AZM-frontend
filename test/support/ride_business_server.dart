@@ -175,10 +175,25 @@ class RideServer extends BusinessServer {
   List<Json> people = [];
   bool sms = false;
   Json money = {
-    'trip': {'departureAt': '2027-01-04T10:00:00.000Z'},
-    'seats': {'sold': 3, 'counter': 1},
-    'money': {'counterCash': '120.00', 'amountUnknown': 0},
-    'direct': {'paid': '240.00', 'toCollect': '120.00'},
+    'trip': <String, dynamic>{
+      'id': 't1',
+      'status': 'SCHEDULED',
+      'departureAt': '2027-01-04T10:00:00.000Z',
+    },
+    'seats': <String, dynamic>{'sold': 3, 'counter': 1},
+    'money': <String, dynamic>{
+      'currency': 'GHS',
+      'sold': '360.00',
+      'held': '0.00',
+      'released': '0.00',
+      'counterCash': '120.00',
+      'amountUnknown': 0,
+    },
+    'direct': <String, dynamic>{
+      'currency': 'GHS',
+      'paid': '240.00',
+      'toCollect': '0.00',
+    },
   };
 
   static Answer yes(Json body, [int status = 200]) =>
@@ -320,6 +335,8 @@ class RideServer extends BusinessServer {
     }
     if (path == '/transit/irops/reassign') {
       trips = [rideTrip('t2')];
+      // The replacement has its own trip report after reassignment.
+      (money['trip'] as Json)['id'] = trips.single['id'];
       return yes({
         'newTripId': 't2',
         'passengersTold': 4,

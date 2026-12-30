@@ -14,6 +14,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/chat_preview_reply.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/socket_service.dart';
 
@@ -120,6 +121,30 @@ void main() {
 
   for (final group in [false, true]) {
     final key = group ? 'group:g1' : 'friend:f1';
+    for (final signOut in [false, true]) {
+      testWidgets(
+        '$key preview sounds only on live confirmation, sign out $signOut',
+        (tester) async {
+          start();
+          final heard = <ChatCue>[];
+          ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+          addTearDown(ChatSounds.resetForTesting);
+          final result = reply(thread: key);
+          await settle(tester);
+          expect(await outcome(tester, result), isTrue);
+          expect(heard, isEmpty);
+          final local = sent().single.$2['localId'];
+          if (signOut) session.end();
+          for (var i = 0; i < 2; i++) {
+            socket.receive('message_ack', {'localId': local, 'id': 'saved'});
+          }
+          expect(heard, signOut ? isEmpty : equals([ChatCue.sent]));
+          expect(socket.sent.where((e) => e.$1.contains('read')), isEmpty);
+          await close(tester);
+        },
+      );
+    }
+
     testWidgets('$key queues once without opening or marking read', (
       tester,
     ) async {

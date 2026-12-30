@@ -46,6 +46,18 @@ class _ManifestServer extends RideServer {
   }
 }
 
+class _MissingReport extends RideServer {
+  @override
+  Answer read(String path, Map<String, String> query) =>
+      path.endsWith('/report') ? RideServer.yes({}) : super.read(path, query);
+}
+
+Future<void> _reviewCancellation(WidgetTester tester) async {
+  await tapKey(tester, 'trip-cancel');
+  await tapKey(tester, 'why-The vehicle broke down');
+  await tapKey(tester, 'cancel-next');
+}
+
 void main() {
   testWidgets('a boarding right alone cannot fetch passenger names', (
     tester,
@@ -285,6 +297,188 @@ void main() {
         findsOneWidget,
       );
       expect(byKey('trip-time'), findsOneWidget);
+    });
+
+    testWidgets('a trip link still opens when totals are unavailable', (
+      tester,
+    ) async {
+      final server = RideServer();
+      server.money.remove('money');
+      await showRide(tester, server, _tripPage);
+      expect(byKey('trip-time'), findsOneWidget);
+      expect(byKey('owed-nothing'), findsNothing);
+    });
+
+    testWidgets('a trip link rejects the wrong trip before using its date', (
+      tester,
+    ) async {
+      final server = RideServer();
+      (server.money['trip'] as Json)['id'] = 'another-trip';
+      await showRide(tester, server, _tripPage);
+      expect(byKey('trip-time'), findsNothing);
+      expect(find.textContaining('report does not match'), findsOneWidget);
+    });
+
+    testWidgets('a missing report cannot promise there is nothing to repay', (
+      tester,
+    ) async {
+      final server = _MissingReport();
+      await showRide(tester, server, _trips);
+      await tapKey(tester, 'trip-t1');
+      await _reviewCancellation(tester);
+      expect(find.textContaining('report did not come'), findsOneWidget);
+      expect(byKey('owed-nothing'), findsNothing);
+      expect(byKey('cancel-do'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+
+    testWidgets(
+      'a report must identify the trip and account for every figure',
+      (tester) async {
+        final server = RideServer();
+        await showRide(tester, server, _trips);
+        final api = TripApi(server.client, 'b1');
+        for (final (section, field, bad) in [
+          ('trip', 'id', 't2'),
+          ('trip', 'status', null),
+          ('trip', 'departureAt', 'not a date'),
+          ('seats', 'sold', 1.5),
+          ('seats', 'counter', -1),
+          ('money', 'amountUnknown', null),
+          ('money', 'counterCash', '-1.00'),
+          ('money', 'currency', 'USD'),
+          ('direct', 'currency', null),
+          ('direct', 'paid', null),
+          ('direct', 'toCollect', 'bad'),
+        ]) {
+          final fields = server.money[section] as Json;
+          final saved = fields[field];
+          fields[field] = bad;
+          await expectLater(
+            api.money('t1'),
+            throwsFormatException,
+            reason: field,
+          );
+          fields[field] = saved;
+        }
+      },
+    );
+
+    for (final (section, field, value) in [
+      ('trip', 'status', 'DEPARTED'),
+      ('trip', 'departureAt', '2027-01-04T11:00:00.000Z'),
+      ('seats', 'sold', 4),
+    ]) {
+      testWidgets('a changed $field stops cancellation after proof', (
+        tester,
+      ) async {
+        final server = RideServer();
+        final phone = await showRide(tester, server, _tripPage);
+        await _reviewCancellation(tester);
+        server.money[section][field] = value;
+        await tapKey(tester, 'cancel-do');
+        expect(phone.asked, 1);
+        expect(server.said, isEmpty);
+        expect(find.textContaining('The trip changed'), findsOneWidget);
+        expect(byKey('cancel-do'), findsNothing);
+      });
+    }
+
+    testWidgets('an incomplete refresh removes the earlier refund and action', (
+      tester,
+    ) async {
+      final server = RideServer();
+      await showRide(tester, server, _tripPage);
+      await _reviewCancellation(tester);
+      expect(byKey('owed-cash'), findsOneWidget);
+      server.money['money'].remove('amountUnknown');
+      await tapKey(tester, 'cancel-do');
+      expect(find.textContaining('report is incomplete'), findsOneWidget);
+      expect(byKey('owed-cash'), findsNothing);
+      expect(byKey('owed-nothing'), findsNothing);
+      expect(byKey('cancel-do'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+
+    testWidgets(
+      'a new booking with identical totals needs fresh proof and the new review',
+      (tester) async {
+        final server = RideServer();
+        server.money['cancellationReview'] = 'a' * 64;
+        final phone = await showRide(tester, server, _tripPage);
+        await _reviewCancellation(tester);
+        server.money['cancellationReview'] = 'b' * 64;
+        await tapKey(tester, 'cancel-do');
+        expect(server.said, isEmpty);
+        expect(find.textContaining('The figures changed'), findsOneWidget);
+        await tapKey(tester, 'cancel-do');
+        expect(phone.asked, 2);
+        expect(server.last.body, {
+          'reason': 'The vehicle broke down',
+          'cancellationReview': 'b' * 64,
+        });
+      },
+    );
+
+    testWidgets('a review cannot disappear during cancellation or on retry', (
+      tester,
+    ) async {
+      final server = RideServer();
+      server.money['cancellationReview'] = 'a' * 64;
+      await showRide(tester, server, _tripPage);
+      await _reviewCancellation(tester);
+      server.money.remove('cancellationReview');
+      for (var i = 0; i < 2; i++) {
+        await tapKey(tester, 'cancel-do');
+        expect(server.said, isEmpty);
+        expect(find.textContaining('review is unavailable'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a malformed review cannot authorize cancellation', (
+      tester,
+    ) async {
+      final server = RideServer();
+      server.money['cancellationReview'] = 'malformed';
+      await showRide(tester, server, _tripPage);
+      await _reviewCancellation(tester);
+      expect(find.textContaining('report is incomplete'), findsOneWidget);
+      expect(byKey('cancel-do'), findsNothing);
+    });
+
+    testWidgets('a revised refund needs another review and fresh proof', (
+      tester,
+    ) async {
+      final server = RideServer();
+      final phone = await showRide(tester, server, _tripPage);
+      await _reviewCancellation(tester);
+      server.money['direct']['paid'] = '200.00';
+      server.money['money']['sold'] = '320.00';
+      await tapKey(tester, 'cancel-do');
+      expect(server.said, isEmpty);
+      expect(find.textContaining('The figures changed'), findsOneWidget);
+      expect(find.text('GH₵\u00A0200.00'), findsOneWidget);
+      await tapKey(tester, 'cancel-do');
+      expect(phone.asked, 2);
+      expect(server.said, hasLength(1));
+      expect(server.last.path, '/transit/trips/t1/cancel');
+    });
+
+    testWidgets('an explicitly unpriced ticket warns and still needs proof', (
+      tester,
+    ) async {
+      final server = RideServer();
+      server.money['money']['amountUnknown'] = 1;
+      server.money['money']['counterCash'] = null;
+      server.money['money']['sold'] = null;
+      final phone = await showRide(tester, server, _tripPage, proves: false);
+      await _reviewCancellation(tester);
+      expect(find.text('1 ticket has no amount'), findsOneWidget);
+      expect(byKey('owed-nothing'), findsNothing);
+      await tapKey(tester, 'cancel-do');
+      await tapKey(tester, 'unlock-close');
+      expect(phone.asked, 1);
+      expect(server.said, isEmpty);
     });
 
     testWidgets('cancelling says what is owed, asks who it is, and then lists '

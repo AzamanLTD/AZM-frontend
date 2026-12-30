@@ -17,6 +17,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/settings_controls.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -543,6 +544,7 @@ class _SoundAndTouch extends ConsumerWidget {
             ),
           ],
         ),
+        _SentSoundCheck(look: look, enabled: prefs.soundEnabled),
         SettingsSwitchRow(
           key: const ValueKey('appearance-vibration'),
           look: look,
@@ -566,6 +568,64 @@ class _SoundAndTouch extends ConsumerWidget {
               ref.read(launcherHabitsProvider.notifier).setOneTap(v),
         ),
       ],
+    );
+  }
+}
+
+class _SentSoundCheck extends StatefulWidget {
+  const _SentSoundCheck({required this.look, required this.enabled});
+
+  final SettingsLook look;
+  final bool enabled;
+
+  @override
+  State<_SentSoundCheck> createState() => _SentSoundCheckState();
+}
+
+class _SentSoundCheckState extends State<_SentSoundCheck> {
+  bool _checking = false;
+  SoundCheck? _result;
+
+  @override
+  void didUpdateWidget(_SentSoundCheck oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled) _result = null;
+  }
+
+  Future<void> _check() async {
+    if (_checking || !widget.enabled) return;
+    setState(() => _checking = true);
+    final result = await ChatSounds.checkSentSound();
+    if (!mounted) return;
+    setState(() {
+      _checking = false;
+      _result = widget.enabled ? result : null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hint = switch (widget.enabled ? _result : SoundCheck.disabled) {
+      SoundCheck.disabled => 'Turn on sounds to try it.',
+      SoundCheck.busy => 'Try again after a call, recording or voice note.',
+      SoundCheck.unavailable => 'Could not play the sound. Tap to try again.',
+      SoundCheck.requested
+          when Theme.of(context).platform == TargetPlatform.android =>
+        'No sound? Check notification volume, silent mode and Do Not Disturb.',
+      SoundCheck.requested => 'No sound? Check your volume and silent mode.',
+      null => null,
+    };
+    return Semantics(
+      liveRegion: _result != null,
+      child: SettingsRow(
+        key: const ValueKey('appearance-sent-sound'),
+        look: widget.look,
+        icon: HugeIconsStroke.playCircle,
+        title: 'Play sent message sound',
+        subtitle: hint,
+        trailing: const SizedBox.shrink(),
+        onTap: widget.enabled && !_checking ? _check : null,
+      ),
     );
   }
 }
