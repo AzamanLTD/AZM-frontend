@@ -15,10 +15,10 @@ class RunnerTests: XCTestCase {
 
 final class ChatStorageTests: XCTestCase {
   func testScope() {
-    for key in ["azm.chat.outbox", "az.friend.device.1.7", "az.friend.device.1.7.inbox"] {
+    for key in ["azm.chat.outbox", "azm.chat.direct.v1", "az.friend.device.1.7", "az.friend.device.1.7.inbox"] {
       XCTAssertTrue(ChatStorage.accepts(key))
     }
-    for key in ["", "az.friend.device.1.", "az.friend.device.1.07", "az.friend.device.1.-1",
+    for key in ["", "azm.chat.direct", "azm.chat.direct.v1.other", "az.friend.device.1.", "az.friend.device.1.07", "az.friend.device.1.-1",
                 "az.friend.device.1.0", "az.friend.device.1.7.inbox.other", "token", "azm.chat.outbox.1"] {
       XCTAssertFalse(ChatStorage.accepts(key))
     }
@@ -44,8 +44,15 @@ final class ChatStorageTests: XCTestCase {
   }
 
   func testKeepsExistingBytesDuringKeyUpgrade() throws {
+    checkKeyUpgrade("az.friend.device.1.101")
+  }
+
+  func testKeepsExistingDirectHistoryOnThisDevice() {
+    checkKeyUpgrade("azm.chat.direct.v1")
+  }
+
+  private func checkKeyUpgrade(_ key: String) {
     let service = "test." + UUID().uuidString
-    let key = "az.friend.device.1.101"
     let lookup: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,

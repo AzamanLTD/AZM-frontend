@@ -192,7 +192,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
     setState(() => _loadingOlder = true);
     try {
       final part = await _api.lines(widget.customerId, before: lines.first.at);
-      if (!mounted) return;
+      if (!mounted || _lines == null) return;
       setState(() {
         _lines = _joined(part.lines);
         _more = part.more;
@@ -218,6 +218,10 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   Future<void> _send(_Draft draft) async {
     final window = cueWindow;
     final firstTry = draft.problem == null;
+    // A poll can see our saved reply before its receipt reaches this phone.
+    // History is replaced on refresh and never plays a sent sound.
+    final beforeSend = _lines;
+    if (beforeSend == null) return;
     setState(() => draft.problem = null);
     try {
       final line = await _api.send(
@@ -227,15 +231,17 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
       );
       if (!mounted) return;
       if (firstTry &&
+          _lines != null &&
           line.ours &&
           line.by == null &&
           line.text == draft.text &&
-          _lines?.any((l) => l.id == line.id) == false) {
+          !beforeSend.any((l) => l.id == line.id)) {
         cueConfirmed(window, line.id);
       }
       setState(() {
         _going.remove(draft);
-        _lines = _joined([line]);
+        // A delayed receipt must not reopen a chat after access was denied.
+        if (_lines != null) _lines = _joined([line]);
       });
     } catch (e) {
       if (mounted) setState(() => draft.problem = plainError(e));

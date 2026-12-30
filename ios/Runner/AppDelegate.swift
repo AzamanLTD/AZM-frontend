@@ -15,8 +15,13 @@ import UserNotifications
     if let key = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String, !key.isEmpty {
       GMSServices.provideAPIKey(key)
     }
-    // Cover staged files from earlier versions before the next attachment.
-    ChatStorage.queue.async { _ = ChatStorage.protectFolder(create: false) }
+    // Protect existing files and ordinary offline text even before opening
+    // a chat. A locked phone retries the upgrade on the next history access.
+    let unlocked = application.isProtectedDataAvailable
+    ChatStorage.queue.async {
+      _ = ChatStorage.protectFolder(create: false)
+      if unlocked { _ = ChatStorage.prepare(ChatStorage.historyKey) }
+    }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -95,6 +100,7 @@ import UserNotifications
 }
 
 enum ChatStorage {
+  static let historyKey = "azm.chat.direct.v1"
   static let queue = DispatchQueue(label: "com.azaman.app.chat-storage", qos: .userInitiated)
 
   static func protectFolder(create: Bool, under root: URL? = nil) -> Bool {
@@ -119,7 +125,7 @@ enum ChatStorage {
   }
 
   static func accepts(_ key: String) -> Bool {
-    if key == "azm.chat.outbox" { return true }
+    if key == "azm.chat.outbox" || key == historyKey { return true }
     let prefix = "az.friend.device.1."
     guard key.hasPrefix(prefix) else { return false }
     let suffix = String(key.dropFirst(prefix.count))

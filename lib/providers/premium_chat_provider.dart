@@ -53,7 +53,7 @@ class ChatContextParams {
       };
 
   bool acceptsEvent(String event, Map data) => switch (event) {
-    'friend_message' =>
+    'friend_message' || 'new_friend_message' =>
       context == ChatContext.friend &&
           contextId.isNotEmpty &&
           data['friendshipId']?.toString() == contextId,
@@ -1700,14 +1700,16 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   bool get _canCue => _cueAllowed(preview: false);
 
-  bool _cueAllowed({required bool preview}) {
+  bool _cueAllowed({required bool preview, bool reaction = false}) {
     if (!mounted || _denied || !_sameSession || state.noLongerMember) {
       return false;
     }
     final auth = _ref.read(authProvider);
     if (auth.user?.id != _myUserId ||
         (preview && (!auth.isAuthenticated || auth.sessionUnconfirmed)) ||
-        (!preview && !OpenConversations.isInFront(_chatKey))) {
+        (!preview &&
+            !OpenConversations.isInFront(_chatKey) &&
+            !(reaction && OpenConversations.hasReactionMenu(_chatKey)))) {
       return false;
     }
     if (_direct && _ref.exists(friendProvider)) {
@@ -1736,15 +1738,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void _rememberSend(String localId, {bool preview = false}) {
     if (_cueAllowed(preview: preview)) {
       _audibleSends[localId] = (at: DateTime.now(), preview: preview);
+      ChatSounds.note(ChatCue.sent, CueOutcome.waiting);
+    } else if (_sameSession) {
+      ChatSounds.note(ChatCue.sent, CueOutcome.quietChat);
     }
   }
 
   void _soundConfirmed(String localId, String id) {
     final sent = _audibleSends.remove(localId);
-    if (sent != null &&
-        DateTime.now().difference(sent.at).abs() <
-            const Duration(seconds: 30) &&
-        _cueAllowed(preview: sent.preview)) {
+    if (sent == null || !_sameSession) return;
+    if (DateTime.now().difference(sent.at).abs() >=
+        const Duration(seconds: 30)) {
+      ChatSounds.note(ChatCue.sent, CueOutcome.delayed);
+    } else if (!_cueAllowed(preview: sent.preview)) {
+      ChatSounds.note(ChatCue.sent, CueOutcome.quietChat);
+    } else {
       ChatSounds.sent(threadKey: _chatKey, messageId: id);
     }
   }
@@ -2645,6 +2653,20 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (index < 0) return;
       final messages = [...state.messages];
       final previous = messages[index];
+      // A room update may be the only confirmation that reaches this
+      // device. Only settle a reaction that this session actually added.
+      final me = int.tryParse(_myUserId);
+      if (me != null && !previous.isDeleted && !previous.isExpired) {
+        for (final entry in snapshot.entries) {
+          final key = ('react_to_message', '$msgId ${entry.key}');
+          if (_acts[key]?.addingReaction == true &&
+              entry.value.contains(me) &&
+              !(previous.reactions[entry.key]?.contains(me) ?? false) &&
+              _settleAct(key)) {
+            _playMyReaction();
+          }
+        }
+      }
       if (previous.isMe &&
           !previous.isDeleted &&
           !previous.isExpired &&
@@ -2776,7 +2798,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   List<String> _incomingEventNames() {
     switch (_params.context) {
       case ChatContext.friend:
-        return ['friend_message'];
+        return ['friend_message', 'new_friend_message'];
       case ChatContext.trade:
         return ['new_trade_message', 'new_message'];
       case ChatContext.group:
@@ -2960,8 +2982,22 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   final _acts =
       <
         (String, String),
-        ({Timer timer, Completer<bool>? editResult, String? editText})
+        ({
+          Timer timer,
+          Completer<bool>? editResult,
+          String? editText,
+          bool addingReaction,
+        })
       >{};
+
+  void _playMyReaction() {
+    if (!_sameSession) return;
+    if (_cueAllowed(preview: false, reaction: true)) {
+      ChatSounds.reaction();
+    } else {
+      ChatSounds.note(ChatCue.reaction, CueOutcome.quietChat);
+    }
+  }
 
   void _act(
     String event,
@@ -2989,14 +3025,19 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final socket = SocketService.instance.rawSocket;
     if (socket == null && AppConfig.demoMode) {
       if (editResult == null) {
-        _demoEcho(messageId, demo);
+        _demoEcho(messageId, demo, reaction: addingReaction);
         return;
       }
       final timer = Timer(const Duration(milliseconds: 350), () {
         if (!mounted || !_settleAct(key)) return;
         _updateMessageById(messageId, demo);
       });
-      _acts[key] = (timer: timer, editResult: editResult, editText: null);
+      _acts[key] = (
+        timer: timer,
+        editResult: editResult,
+        editText: null,
+        addingReaction: false,
+      );
       return;
     }
     // Sent now, it would wait in the socket and happen at some later moment.
@@ -3004,6 +3045,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _notices.add(_actRefused(event, 'offline'));
       editResult?.complete(false);
       return;
+    }
+    if (addingReaction && _sameSession) {
+      ChatSounds.note(ChatCue.reaction, CueOutcome.waiting);
     }
     final attempt = Timer(_actTimeout, () {
       if (!_settleAct(key, reason: 'no_answer')) return;
@@ -3014,6 +3058,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       timer: attempt,
       editResult: editResult,
       editText: extra['newContent'] as String?,
+      addingReaction: addingReaction,
     );
     socket.emitWithAck(
       event,
@@ -3035,7 +3080,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         );
         // The room's event says the same; this does not wait for it. A
         // reaction adds up, so only the event with the full count draws it.
-        if (settled && done && addingReaction && _canCue) ChatSounds.reaction();
+        if (settled && done && addingReaction) _playMyReaction();
         if (settled && done && event != 'react_to_message') {
           _updateMessageById(messageId, demo);
         }
@@ -3112,10 +3157,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Demo mode only: the simulated server confirms a reaction, an edit or a
   /// delete a moment after it was asked, the way the real server's update event
   /// would. Nothing changes on screen until this "server" answers.
-  void _demoEcho(String messageId, ChatMessage Function(ChatMessage) apply) {
+  void _demoEcho(
+    String messageId,
+    ChatMessage Function(ChatMessage) apply, {
+    bool reaction = false,
+  }) {
     final t = Timer(const Duration(milliseconds: 350), () {
       if (!mounted) return;
       _updateMessageById(messageId, apply);
+      if (reaction && _canCue) ChatSounds.reaction();
     });
     _demoTimers.add(t);
   }

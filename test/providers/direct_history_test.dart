@@ -8,6 +8,7 @@ import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/direct_history.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,76 @@ void main() {
         myUserId: '$me',
         initialStatus: MessageStatus.sent,
       );
+
+  test(
+    'iOS keeps existing history and acknowledges only protected writes',
+    () async {
+      // Seed the exact key and format written before device-only storage.
+      final history = DirectHistory();
+      await history.save('$me', 'f1', '$friend', [message(1)]);
+      final original = kept[DirectHistory.key]!;
+      const phone = MethodChannel('azaman/phone');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      final calls = <String>[];
+      var locked = true;
+      var refuseWrite = true;
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        messenger.setMockMethodCallHandler(phone, null);
+      });
+      messenger.setMockMethodCallHandler(phone, (call) async {
+        calls.add(call.method);
+        if (call.method == 'prepareChatKey') {
+          expect(call.arguments, DirectHistory.key);
+          if (locked) throw PlatformException(code: 'CHAT_LOCKED');
+          return kept.containsKey(DirectHistory.key) ? 'present' : 'absent';
+        }
+        expect(call.method, 'saveChatKey');
+        final args = call.arguments as Map;
+        expect(args['key'], DirectHistory.key);
+        if (refuseWrite) return false;
+        kept[DirectHistory.key] = args['value'] as String;
+        return true;
+      });
+
+      final upgraded = DirectHistory();
+      final receipts = <String>[];
+      Future<void> append() => upgraded.save(
+        '$me',
+        'f1',
+        '$friend',
+        [message(2)],
+        prepend: true,
+        onStored: receipts.addAll,
+      );
+      expect(await upgraded.restore('$me', 'f1', '$friend'), isEmpty);
+      await append();
+      expect(calls, ['prepareChatKey', 'prepareChatKey']);
+      expect(receipts, isEmpty);
+      expect(kept[DirectHistory.key], original);
+
+      locked = false;
+      expect(
+        (await upgraded.restore('$me', 'f1', '$friend')).single.text,
+        'Message 1',
+      );
+      await append();
+      expect(calls.last, 'saveChatKey');
+      expect(receipts, isEmpty);
+      expect(kept[DirectHistory.key], original);
+      refuseWrite = false;
+      await append();
+      expect(receipts, ['m2']);
+      expect(
+        (await upgraded.restore('$me', 'f1', '$friend')).map((m) => m.id),
+        ['m2', 'm1'],
+      );
+      expect(await upgraded.restore('99', 'f1', '$friend'), isEmpty);
+      expect(kept, isNot(contains(DirectHistory.key)));
+    },
+  );
 
   test(
     'encrypted messages never enter fallback history or receipt acknowledgements',

@@ -115,6 +115,73 @@ void main() {
       },
     );
 
+    groupTests(
+      'a confirmed reaction can arrive through the room before its callback',
+      (tester) async {
+        chat.reactToMessage('m5', '❤️');
+        final ack = socket.acks['react_to_message']!;
+        void room(List<int> ids) => socket.receive('reaction_updated', {
+          'context': kind.name,
+          'messageId': 'm5',
+          'reactions': {'❤️': ids},
+        });
+        room([friend]);
+        expect(heard, isEmpty);
+        room([friend, me]);
+        expect(heard, [ChatCue.reaction]);
+        await settle(tester);
+        ack({'ok': true});
+        room([friend, me]);
+        chat.reactToMessage('m5', '❤️');
+        room([friend]);
+        socket.acks['react_to_message']!({'ok': true});
+        expect(heard, [ChatCue.reaction]);
+      },
+    );
+
+    groupTests(
+      'returning from a second copy restores the original chat sound',
+      (tester) async {
+        route.isCurrent = false;
+        final newer = _ChatRoute();
+        OpenConversations.entered(key, newer);
+        OpenConversations.left(key, newer);
+        expect(OpenConversations.isInFront(key), isFalse);
+        route.isCurrent = true;
+        socket.receive(event, row(8));
+        expect(heard, [ChatCue.incoming]);
+      },
+    );
+
+    groupTests(
+      'the room copy alone can confirm a send once in the right chat',
+      (tester) async {
+        await chat.sendTextMessage('confirmed in the room');
+        await settle(tester);
+        final local = container
+            .read(premiumChatProvider(params))
+            .messages
+            .firstWhere((m) => m.isMe)
+            .localId;
+        final copy = {...row(6, from: me), 'localId': local};
+        final live = group ? 'new_group_message' : 'new_friend_message';
+        socket.receive(live, {
+          ...copy,
+          'friendshipId': 'other',
+          'groupId': 'other',
+        });
+        expect(heard, isEmpty);
+        socket.receive(live, copy);
+        expect(heard, [ChatCue.sent]);
+        await settle(tester);
+        socket.receive('message_ack', {'localId': local, 'id': 'm6'});
+        socket.receive(event, copy);
+        final rows = container.read(premiumChatProvider(params)).messages;
+        expect(rows.where((m) => m.id == 'm6'), hasLength(1));
+        expect(heard, [ChatCue.sent]);
+      },
+    );
+
     groupTests('reaction taps need approval and removing a reaction is quiet', (
       tester,
     ) async {

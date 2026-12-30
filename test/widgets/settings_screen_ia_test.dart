@@ -39,6 +39,7 @@ import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/screens/settings/storage_screen.dart';
 import 'package:azaman/screens/settings/your_account_screen.dart';
 import 'package:azaman/services/phone_lock.dart';
+import 'package:azaman/services/phone_storage.dart';
 import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -370,15 +371,32 @@ void main() {
   ) async {
     final p = (await tester.runAsync(loadedProvider))!;
     Future<void> clear(Future<int> Function() run) async {
+      var measured = 5 * 1024 * 1024;
       await tester.pumpWidget(
         harness(
           p,
           home: const StorageScreen(),
-          more: [clearSavedPicturesProvider.overrideWithValue(run)],
+          more: [
+            // Clearing requires a measured cache for this session. The cache
+            // can shrink between measurement and the member pressing Clear.
+            phoneStorageProvider.overrideWith(
+              (ref) async => PhoneStorage(
+                pictures: measured,
+                chat: 0,
+                stories: 0,
+                total: measured,
+              ),
+            ),
+            clearSavedPicturesProvider.overrideWithValue(() async {
+              final freed = await run();
+              measured = 0;
+              return freed;
+            }),
+          ],
         ),
       );
       await tester.pump();
-      await tester.tap(find.text('Clear'));
+      await tester.tap(find.text('Clear 5.0 MB'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
     }

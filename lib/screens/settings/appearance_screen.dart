@@ -544,7 +544,9 @@ class _SoundAndTouch extends ConsumerWidget {
             ),
           ],
         ),
-        _SentSoundCheck(look: look, enabled: prefs.soundEnabled),
+        _ChatSoundCheck(look: look, enabled: prefs.soundEnabled),
+        if (prefs.soundEnabled)
+          _ChatSoundCheck(look: look, enabled: true, reaction: true),
         SettingsSwitchRow(
           key: const ValueKey('appearance-vibration'),
           look: look,
@@ -572,22 +574,27 @@ class _SoundAndTouch extends ConsumerWidget {
   }
 }
 
-class _SentSoundCheck extends StatefulWidget {
-  const _SentSoundCheck({required this.look, required this.enabled});
+class _ChatSoundCheck extends StatefulWidget {
+  const _ChatSoundCheck({
+    required this.look,
+    required this.enabled,
+    this.reaction = false,
+  });
+  final bool reaction;
 
   final SettingsLook look;
   final bool enabled;
 
   @override
-  State<_SentSoundCheck> createState() => _SentSoundCheckState();
+  State<_ChatSoundCheck> createState() => _ChatSoundCheckState();
 }
 
-class _SentSoundCheckState extends State<_SentSoundCheck> {
+class _ChatSoundCheckState extends State<_ChatSoundCheck> {
   bool _checking = false;
   SoundCheck? _result;
 
   @override
-  void didUpdateWidget(_SentSoundCheck oldWidget) {
+  void didUpdateWidget(_ChatSoundCheck oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled != widget.enabled) _result = null;
   }
@@ -595,7 +602,9 @@ class _SentSoundCheckState extends State<_SentSoundCheck> {
   Future<void> _check() async {
     if (_checking || !widget.enabled) return;
     setState(() => _checking = true);
-    final result = await ChatSounds.checkSentSound();
+    final result = await (widget.reaction
+        ? ChatSounds.checkReactionSound()
+        : ChatSounds.checkSentSound());
     if (!mounted) return;
     setState(() {
       _checking = false;
@@ -621,14 +630,27 @@ class _SentSoundCheckState extends State<_SentSoundCheck> {
       SoundCheck.requested => 'No sound? Check your volume and silent mode.',
       null => null,
     };
+    final last = _result == SoundCheck.requested && widget.enabled
+        ? ChatSounds.lastOutcome(
+            widget.reaction ? ChatCue.reaction : ChatCue.sent,
+          )
+        : null;
     return Semantics(
       liveRegion: _result != null,
       child: SettingsRow(
-        key: const ValueKey('appearance-sent-sound'),
+        key: ValueKey(
+          widget.reaction
+              ? 'appearance-reaction-sound'
+              : 'appearance-sent-sound',
+        ),
         look: widget.look,
         icon: HugeIconsStroke.playCircle,
-        title: 'Play sent message sound',
-        subtitle: hint,
+        title: widget.reaction
+            ? 'Play reaction sound'
+            : 'Play sent message sound',
+        subtitle: last == null
+            ? hint
+            : "Last ${widget.reaction ? 'reaction' : 'send'} · ${last.message}",
         trailing: const SizedBox.shrink(),
         onTap: widget.enabled && !_checking ? _check : null,
       ),

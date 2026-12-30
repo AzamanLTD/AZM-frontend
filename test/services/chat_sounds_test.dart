@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
@@ -216,9 +217,41 @@ void main() {
     expect(heard, [ChatCue.incoming, ChatCue.incoming]);
   });
 
+  test(
+    'the last live result distinguishes a busy chat from a playback request',
+    () async {
+      final microphone = Object();
+      ChatSounds.setBusy(microphone, true);
+      ChatSounds.sent(threadKey: 'friend:a', messageId: '1');
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.busy);
+      ChatSounds.setBusy(microphone, false);
+      ChatSounds.reaction();
+      await Future<void>.delayed(Duration.zero);
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), CueOutcome.requested);
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.busy);
+      ChatSounds.sessionChanged();
+      expect(ChatSounds.lastOutcome(ChatCue.sent), isNull);
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), isNull);
+    },
+  );
+
+  test(
+    'a delayed player cannot leave diagnostics in another account',
+    () async {
+      final held = Completer<void>();
+      ChatSounds.debugPlayer = (_) => held.future;
+      ChatSounds.reaction();
+      ChatSounds.sessionChanged();
+      held.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), isNull);
+    },
+  );
+
   test('a device playback failure never fails a chat action', () async {
     ChatSounds.debugPlayer = (_) async => throw StateError('unavailable');
     ChatSounds.reaction();
     await Future<void>.delayed(Duration.zero);
+    expect(ChatSounds.lastOutcome(ChatCue.reaction), CueOutcome.unavailable);
   });
 }

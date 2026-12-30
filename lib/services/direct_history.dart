@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/services/chat_device_storage.dart';
 
 final directHistoryProvider = Provider<DirectHistory>((ref) => DirectHistory());
 
@@ -26,7 +26,9 @@ class DirectHistory {
   static const key = 'azm.chat.direct.v1';
   static const limit = 6;
   static const lifetime = Duration(hours: 12);
-  static const _storage = FlutterSecureStorage();
+  // Retain the key so an existing iOS history is upgraded in place before
+  // it can be read. The cached words must stay on the original device.
+  static const _storage = ChatDeviceStorage();
   Future<void> _tail = Future.value();
   int _generation = 0;
   final _pending = <_PendingPage>{};

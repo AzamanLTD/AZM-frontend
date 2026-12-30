@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
@@ -45,6 +46,15 @@ class _ObservedStorage extends MapBase<String, String> {
 }
 
 class _Member extends SignedInMember {
+  int activeId = me;
+  bool unconfirmed = false;
+
+  @override
+  User? get user => super.user?.copyWith(id: '$activeId');
+
+  @override
+  bool get sessionUnconfirmed => unconfirmed;
+
   @override
   bool get isAuthenticated => true;
 }
@@ -131,6 +141,9 @@ void main() {
       final peer = _Peer();
       final requests = <String>[];
       var loseReceipt = false;
+      final accepted = Completer<void>();
+      final deliverReceipt = Completer<void>();
+      var holdReceipt = false;
       var historyStarted = Completer<void>();
       var releaseHistory = Completer<void>();
       var holdHistory = false;
@@ -187,6 +200,10 @@ void main() {
               final id = prior.isEmpty
                   ? peer.save(me, body['localId'], body['e2ee'])
                   : prior.single['id'];
+              if (holdReceipt) {
+                accepted.complete();
+                await deliverReceipt.future;
+              }
               if (loseReceipt) response['success'] = false;
               response.addAll({
                 'encrypted': true,
@@ -453,6 +470,33 @@ void main() {
         container.read(provider).messages.where((m) => m.isDeleted),
         hasLength(2),
       );
+      // The relay stored this send, but an account change beat the receipt.
+      // Neither the new member nor an unconfirmed return can open or resend it.
+      final member = container.read(authProvider) as _Member;
+      final sentCount = peer.messages.length;
+      final feedback = heard.length;
+      holdReceipt = true;
+      final sending = active.sendPrivateText('account switch private text');
+      await accepted.future.timeout(const Duration(seconds: 3));
+      member.activeId = 77;
+      deliverReceipt.complete();
+      expect(await sending, isFalse);
+      expect(active.canReviewEncryption, isFalse);
+      expect(await active.retryPrivateText(), isFalse);
+      member.activeId = me;
+      member.unconfirmed = true;
+      expect(active.canReviewEncryption, isFalse);
+      expect(await active.retryPrivateText(), isFalse);
+      expect(heard, hasLength(feedback));
+      expect(peer.messages, hasLength(sentCount + 1));
+      expect(
+        container
+            .read(provider)
+            .messages
+            .any((m) => m.id == peer.messages.last['id']),
+        isFalse,
+      );
+
       expect(stored.leaked, isFalse);
       final preferences = await SharedPreferences.getInstance();
       for (final visible in [

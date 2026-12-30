@@ -10,6 +10,20 @@ import 'foreground_alert.dart';
 
 enum ChatCue { sent, reaction, incoming }
 
+enum CueOutcome {
+  waiting('Waiting for confirmation.'),
+  quietChat('The conversation was muted or no longer open.'),
+  disabled('Sounds were off.'),
+  background('The app was in the background.'),
+  busy('Other audio was active.'),
+  delayed('Confirmation arrived late.'),
+  requested('Playback was requested.'),
+  unavailable('The audio player failed.');
+
+  const CueOutcome(this.message);
+  final String message;
+}
+
 enum SoundCheck {
   requested,
   disabled,
@@ -39,6 +53,30 @@ abstract final class ChatSounds {
   static final _busy = Set<Object>.identity();
   static final _recent = <(ChatCue, String?, String), DateTime>{};
   static final _last = <ChatCue, DateTime>{};
+
+  // Diagnostics for a manual Settings check only. Never keep the message,
+  // chat, sender or emoji. A preview cannot replace the last live result.
+  static final _outcomes = <ChatCue, (DateTime, CueOutcome)>{};
+
+  static void note(ChatCue cue, CueOutcome outcome) {
+    if (cue == ChatCue.incoming) return;
+    _outcomes[cue] = (DateTime.now(), outcome);
+  }
+
+  static CueOutcome? lastOutcome(ChatCue cue) {
+    final item = _outcomes[cue];
+    if (item == null ||
+        DateTime.now().difference(item.$1).abs() > const Duration(minutes: 5)) {
+      return null;
+    }
+    return item.$2;
+  }
+
+  static void sessionChanged() {
+    _outcomes.clear();
+    _last.clear();
+    _recent.clear();
+  }
 
   @visibleForTesting
   static Future<void> Function(ChatCue cue)? debugPlayer;
@@ -84,23 +122,46 @@ abstract final class ChatSounds {
       if (_recent.length >= 256) _recent.remove(_recent.keys.first);
       _recent[key] = now;
     }
-    if (!_audible) return;
+    if (!_audible) {
+      note(
+        cue,
+        !AzSensory.soundEnabled
+            ? CueOutcome.disabled
+            : _busy.isNotEmpty
+            ? CueOutcome.busy
+            : CueOutcome.background,
+      );
+      return;
+    }
     final prior = _last[cue];
     if (prior != null &&
         now.difference(prior).abs() < const Duration(milliseconds: 150)) {
       return;
     }
     _last[cue] = now;
-    unawaited(_play(cue, now));
+    unawaited(
+      _play(cue, now).then((result) {
+        if (!identical(_last[cue], now)) return;
+        note(cue, switch (result) {
+          SoundCheck.requested => CueOutcome.requested,
+          SoundCheck.busy => CueOutcome.busy,
+          _ => CueOutcome.unavailable,
+        });
+      }),
+    );
   }
 
   /// Preview the same clip and volume policy without creating a message or
   /// consuming a chat's deduplication key. A player can confirm a request,
   /// but only the listener can tell whether the device produced sound.
-  static Future<SoundCheck> checkSentSound() async {
+  static Future<SoundCheck> checkSentSound() => _check(ChatCue.sent);
+
+  static Future<SoundCheck> checkReactionSound() => _check(ChatCue.reaction);
+
+  static Future<SoundCheck> _check(ChatCue cue) async {
     if (!AzSensory.soundEnabled) return SoundCheck.disabled;
     if (!_audible) return SoundCheck.busy;
-    final result = await _play(ChatCue.sent, _last[ChatCue.sent]);
+    final result = await _play(cue, _last[cue]);
     if (result != SoundCheck.requested ||
         kIsWeb ||
         defaultTargetPlatform != TargetPlatform.android) {
@@ -198,8 +259,7 @@ abstract final class ChatSounds {
     debugPlayer = null;
     _newPlayer = AudioPlayer.new;
     _players.clear();
-    _last.clear();
-    _recent.clear();
+    sessionChanged();
     _busy.clear();
   }
 }
