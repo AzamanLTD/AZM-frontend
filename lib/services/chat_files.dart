@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -65,6 +66,8 @@ class ChatFileGone implements Exception {
 }
 
 class ChatFiles {
+  static const _phone = MethodChannel('azaman/phone');
+
   ChatFiles({Future<Directory?> Function()? folder, ChatFileSender? send})
     : _folder = folder ?? _privateFolder,
       _send = send ?? ChatMediaService.instance.uploadMessageFile;
@@ -107,6 +110,16 @@ class ChatFiles {
 
   static String nameOf(String path) => path.split(RegExp(r'[/\\]')).last;
 
+  // A regular-looking child can be outside the app's outbox when the
+  // directory itself has been replaced by a link.
+  static Future<bool> _realDirectory(Directory folder) async =>
+      await FileSystemEntity.type(folder.path, followLinks: false) ==
+      FileSystemEntityType.directory;
+
+  static Future<bool> _regularFile(String path) async =>
+      await FileSystemEntity.type(path, followLinks: false) ==
+      FileSystemEntityType.file;
+
   /// Copies [from] for the message [localId]. Null when it could not be kept.
   Future<String?> keep(String localId, String from) {
     final generation = _generation;
@@ -121,7 +134,13 @@ class ChatFiles {
     File? partial;
     try {
       final folder = await _folder();
-      if (folder == null) return null;
+      if (folder == null ||
+          localId.isEmpty ||
+          localId == '.' ||
+          localId == '..' ||
+          nameOf(localId) != localId) {
+        return null;
+      }
       final name = nameOf(from);
       final dot = name.lastIndexOf('.');
       final ending = dot < 0 ? '' : name.substring(dot).toLowerCase();
@@ -130,12 +149,28 @@ class ChatFiles {
       final source = File(from);
       final bytes = await source.length();
       if (bytes <= 0) return null;
-      await folder.create(recursive: true);
+      // Signing out removes the directory, so an earlier success cannot
+      // authorize a later copy. On iOS only the native method creates it
+      // and verifies backup exclusion before even a partial file is stored.
+      // Existing uploads remain discoverable if protection is unavailable.
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+        if (await _phone.invokeMethod<bool>('protectChatOutbox') != true) {
+          return null;
+        }
+      } else {
+        await folder.create(recursive: true);
+      }
+      if (!await _realDirectory(folder)) return null;
       final target = '${folder.path}/$kept';
       // Do not expose an interrupted copy under the durable outbox name.
       // A staging suffix cannot be mistaken for a saved extension, even
       // when the source is an extensionless recording.
-      partial = File('$target.incomplete');
+      final staging = '$target.incomplete';
+      if (await FileSystemEntity.isLink(staging) ||
+          await FileSystemEntity.isLink(target)) {
+        return null;
+      }
+      partial = File(staging);
       await source.copy(partial.path);
       if (await partial.length() != bytes) return null;
       await partial.rename(target);
@@ -161,7 +196,13 @@ class ChatFiles {
   Future<String?> find(String name) async {
     try {
       final folder = await _folder();
-      return folder == null ? null : '${folder.path}/${nameOf(name)}';
+      if (folder == null ||
+          name != nameOf(name) ||
+          !await _realDirectory(folder)) {
+        return null;
+      }
+      final path = '${folder.path}/$name';
+      return await _regularFile(path) ? path : null;
     } catch (_) {
       return null;
     }
@@ -171,9 +212,12 @@ class ChatFiles {
   Future<void> drop(String path) => _ordered(() async {
     try {
       final folder = await _folder();
-      if (folder == null || path != '${folder.path}/${nameOf(path)}') return;
-      final file = File(path);
-      if (await file.exists()) await file.delete();
+      if (folder == null ||
+          path != '${folder.path}/${nameOf(path)}' ||
+          !await _realDirectory(folder)) {
+        return;
+      }
+      if (await _regularFile(path)) await File(path).delete();
       _fresh.remove(nameOf(path));
     } catch (e) {
       debugPrint('[ChatFiles] could not be deleted: ${e.runtimeType}');
@@ -184,8 +228,9 @@ class ChatFiles {
   Future<void> keepOnly(Set<String> names) => _ordered(() async {
     try {
       final folder = await _folder();
-      if (folder == null || !await folder.exists()) return;
-      await for (final entry in folder.list()) {
+      if (folder == null || !await _realDirectory(folder)) return;
+      await for (final entry in folder.list(followLinks: false)) {
+        if (entry is! File) continue;
         final name = nameOf(entry.path);
         if (names.contains(name) || _fresh.containsKey(name)) continue;
         await entry.delete();
@@ -206,7 +251,7 @@ class ChatFiles {
       _fresh.clear();
       try {
         final folder = await _folder();
-        if (folder != null && await folder.exists()) {
+        if (folder != null && await _realDirectory(folder)) {
           await folder.delete(recursive: true);
         }
       } catch (e) {
@@ -230,8 +275,7 @@ class ChatFiles {
       // After an interrupted write, a matching filename alone is not enough.
       // Never send a partial recording, an empty document or a linked file.
       final file = File(path);
-      if (await FileSystemEntity.type(path, followLinks: false) !=
-          FileSystemEntityType.file) {
+      if (!await _realDirectory(file.parent) || !await _regularFile(path)) {
         throw const ChatFileGone();
       }
       final expected = message.mediaSize ?? keptSize(path);

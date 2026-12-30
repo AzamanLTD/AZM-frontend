@@ -1,6 +1,7 @@
 import Flutter
 import GoogleMaps
 import LocalAuthentication
+import Security
 import UIKit
 import UserNotifications
 
@@ -14,6 +15,8 @@ import UserNotifications
     if let key = Bundle.main.object(forInfoDictionaryKey: "GMSApiKey") as? String, !key.isEmpty {
       GMSServices.provideAPIKey(key)
     }
+    // Cover staged files from earlier versions before the next attachment.
+    ChatStorage.queue.async { _ = ChatStorage.protectFolder(create: false) }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -36,6 +39,38 @@ import UserNotifications
     )
     phone.setMethodCallHandler { call, result in
       switch call.method {
+      case "protectChatOutbox":
+        ChatStorage.queue.async {
+          let ok = ChatStorage.protectFolder(create: true)
+          DispatchQueue.main.async { result(ok) }
+        }
+      case "saveChatKey":
+        guard UIApplication.shared.isProtectedDataAvailable,
+              let request = call.arguments as? [String: String], let key = request["key"],
+              let value = request["value"], !value.isEmpty, ChatStorage.accepts(key) else {
+          result(false)
+          return
+        }
+        ChatStorage.queue.async {
+          let saved = ChatStorage.save(key, bytes: Data(value.utf8))
+          DispatchQueue.main.async { result(saved) }
+        }
+      case "prepareChatKey":
+        guard UIApplication.shared.isProtectedDataAvailable, let key = call.arguments as? String,
+              ChatStorage.accepts(key) else {
+          result(FlutterError(code: "CHAT_LOCKED", message: "Chat storage unavailable.", details: nil))
+          return
+        }
+        ChatStorage.queue.async {
+          let outcome = ChatStorage.prepare(key)
+          DispatchQueue.main.async {
+            if let outcome = outcome, UIApplication.shared.isProtectedDataAvailable {
+              result(outcome)
+            } else {
+              result(FlutterError(code: "CHAT_LOCKED", message: "Chat storage unavailable.", details: nil))
+            }
+          }
+        }
       case "clearDeliveredChatAlerts":
         DeliveredChat.clear(call.arguments, result: result)
       case "timeZone":
@@ -56,6 +91,86 @@ import UserNotifications
       }
     }
     ReadTextChannel.register(with: engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+enum ChatStorage {
+  static let queue = DispatchQueue(label: "com.azaman.app.chat-storage", qos: .userInitiated)
+
+  static func protectFolder(create: Bool, under root: URL? = nil) -> Bool {
+    let files = FileManager.default
+    do {
+      let base = try root ?? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                               appropriateFor: nil, create: create)
+      var folder = base.appendingPathComponent("chat_outbox", isDirectory: true)
+      if create && !files.fileExists(atPath: folder.path) {
+        try files.createDirectory(at: folder, withIntermediateDirectories: false)
+      }
+      let type = try folder.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+      guard type.isDirectory == true, type.isSymbolicLink == false else { return false }
+      var flags = URLResourceValues()
+      flags.isExcludedFromBackup = true
+      try folder.setResourceValues(flags)
+      folder.removeAllCachedResourceValues()
+      return try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true
+    } catch {
+      return false
+    }
+  }
+
+  static func accepts(_ key: String) -> Bool {
+    if key == "azm.chat.outbox" { return true }
+    let prefix = "az.friend.device.1."
+    guard key.hasPrefix(prefix) else { return false }
+    let suffix = String(key.dropFirst(prefix.count))
+    let account = suffix.hasSuffix(".inbox") ? String(suffix.dropLast(6)) : suffix
+    guard let id = Int(account), id > 0 else { return false }
+    return account == String(id)
+  }
+
+  private static func address(_ key: String, service: String) -> [String: Any] {
+    return [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: service,
+      kSecAttrAccount as String: key,
+      kSecAttrSynchronizable as String: false
+    ]
+  }
+
+  // A write failure must leave the old queue or device identity intact.
+  // Never fall back to deleting the item and inserting it again.
+  static func save(_ key: String, bytes: Data, service: String = "flutter_secure_storage_service") -> Bool {
+    guard !bytes.isEmpty, let existing = prepare(key, service: service) else { return false }
+    var item = address(key, service: service)
+    item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    if existing == "absent" {
+      item[kSecValueData as String] = bytes
+      return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+    }
+    let changes = [kSecValueData as String: bytes]
+    return SecItemUpdate(item as CFDictionary, changes as CFDictionary) == errSecSuccess
+  }
+
+  // Query attributes only. The plugin reads data only after this upgrade succeeds.
+  // Never delete or recreate an identity when an upgrade cannot be verified.
+  static func prepare(_ key: String, service: String = "flutter_secure_storage_service") -> String? {
+    guard accepts(key) else { return nil }
+    let identity = address(key, service: service)
+    var lookup = identity
+    lookup[kSecReturnAttributes as String] = true
+    lookup[kSecMatchLimit as String] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    let status = SecItemCopyMatching(lookup as CFDictionary, &item)
+    if status == errSecItemNotFound { return "absent" }
+    guard status == errSecSuccess, let fields = item as? [String: Any],
+          let level = fields[kSecAttrAccessible as String] as? String else { return nil }
+    if level == (kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String) { return "present" }
+    guard level == (kSecAttrAccessibleWhenUnlocked as String) else { return nil }
+    var legacy = identity
+    legacy[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+    let changes = [kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+    guard SecItemUpdate(legacy as CFDictionary, changes as CFDictionary) == errSecSuccess else { return nil }
+    return "present"
   }
 }
 

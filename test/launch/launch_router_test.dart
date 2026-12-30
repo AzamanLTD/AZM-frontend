@@ -54,6 +54,14 @@ void main() {
     return router;
   }
 
+  // Unmount MaterialApp and its providers while the router is still alive.
+  // The registered teardown can then dispose it without mounted listeners.
+  Future<void> closeRoute(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  }
+
   const cases = <String, LaunchFeature>{
     '/savings': LaunchFeature.save,
     '/round-up': LaunchFeature.save,
@@ -120,6 +128,7 @@ void main() {
       expect(find.byType(SusuHubScreen), findsNothing);
       expect(find.byType(DepositScreen), findsNothing);
       expect(find.byType(SendMoneyScreen), findsNothing);
+      await closeRoute(tester);
     });
   }
 
@@ -140,5 +149,6 @@ void main() {
     expect(find.byType(ComingSoonScreen), findsOneWidget);
     expect(launchFeatureForPath('/bills'), LaunchFeature.bills);
     expect(LaunchEdition.active, isFalse);
+    await closeRoute(tester);
   });
 }

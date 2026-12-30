@@ -184,6 +184,27 @@ void main() {
       expect(retained.single.body, 'Do not interrupt');
       await container.read(notificationProvider.notifier).fetchNotifications();
       expect(container.read(notificationProvider).single.title, 'Ama');
+      ChatPreviews.show(
+        ctx,
+        intendedFor: '$me',
+        title: 'Sensitive name',
+        body: 'Sensitive body',
+        data: {
+          'type': 'FRIEND_CHAT',
+          'friendshipId': 'f1',
+          'messageId': 'private',
+          'privateDelivery': '1',
+          'senderName': 'Sensitive name',
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Sensitive name'), findsNothing);
+      expect(find.text('Sensitive body'), findsNothing);
+      final generic = tester.widget<AzAvatar>(find.byType(AzAvatar));
+      expect(generic.name, 'Azaman');
+      expect(generic.imageUrl, isNull);
+      expect(container.read(notificationProvider).single.title, 'Azaman');
+      expect(container.read(notificationProvider).single.body, 'New message');
       show('e');
       await tester.pumpAndSettle();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -191,6 +212,37 @@ void main() {
       expect(find.byType(ChatPreviewBanner), findsNothing);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pump();
+    },
+  );
+
+  testWidgets(
+    'pulling down a private alert opens the chat without a plain reply',
+    (tester) async {
+      var opened = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Stack(
+            children: [
+              ChatPreviewBanner(
+                tier: AzTier.still,
+                privateDelivery: true,
+                title: 'Azaman',
+                body: 'New message',
+                onDismiss: () {},
+                onOpen: () => opened++,
+                onEdit: () => fail('Private reply opened a plain editor'),
+                reply: (_) async => false,
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(ChatPreviewBanner), const Offset(0, 72));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(find.byType(TextField), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 

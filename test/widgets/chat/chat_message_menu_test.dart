@@ -9,6 +9,8 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
+import 'package:azaman/widgets/chat/chat_link_text.dart';
+import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
@@ -91,6 +93,49 @@ Future<void> _longPress(WidgetTester tester) async {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('decrypted text stays in a plain non-selectable bubble', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const secret = 'https://example.org/private';
+    final calls = _Calls();
+    final encrypted = _msg().copyWith(
+      metadata: {
+        'e2ee': {'example': true},
+      },
+    );
+    await tester.pumpWidget(_forwardHost(encrypted, calls));
+    await tester.pumpAndSettle();
+    expect(find.text('Encrypted message'), findsOneWidget);
+    final opened = encrypted.copyWith(decryptedText: secret);
+    await tester.pumpWidget(_forwardHost(opened, calls));
+    await tester.pumpAndSettle();
+    expect(find.text(secret), findsOneWidget);
+    expect(find.byType(ChatLinkText), findsNothing);
+    expect(find.byType(InlineLinkPreview), findsNothing);
+    expect(chatMessageCanForward(opened), isFalse);
+    final menu = ChatMenuActions.of(opened, isMe: true);
+    expect([
+      menu.edit,
+      menu.forward,
+      menu.star,
+      menu.reply,
+      menu.copy,
+    ], everyElement(isFalse));
+    expect(menu.delete, isTrue);
+    await tester.drag(find.text(secret), const Offset(-120, 0));
+    await tester.pumpAndSettle();
+    expect(calls.replies, isEmpty);
+    await tester.longPress(find.text(secret));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete for everyone'), findsOneWidget);
+    for (final action in ['Reply', 'Edit', 'Forward', 'Copy']) {
+      expect(find.text(action), findsNothing);
+    }
+  });
 
   testWidgets('pulled aside it answers, and springs back to its place', (
     tester,

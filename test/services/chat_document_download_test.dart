@@ -1,12 +1,37 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/config.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/chat_document_download.dart';
 import 'package:azaman/services/chat_picture_index.dart';
+
+class _Auth extends AuthProvider {
+  @override
+  User? user;
+  @override
+  bool get isAuthenticated => user != null;
+  @override
+  bool sessionUnconfirmed = false;
+
+  void switchTo(String? id, {bool confirmed = true}) {
+    sessionUnconfirmed = !confirmed;
+    user = id == null
+        ? null
+        : User.fromJson({
+            'id': id,
+            'username': 'person$id',
+            'token': 'test',
+            'role': 'USER',
+          });
+    notifyListeners();
+  }
+}
 
 class _DownloadClient extends http.BaseClient {
   _DownloadClient(this.sendResponse, {this.observe});
@@ -58,6 +83,34 @@ void main() {
   tearDown(() async {
     await downloads.close();
     await root.delete(recursive: true);
+  });
+
+  test('switching accounts invalidates downloads before another frame', () {
+    final auth = _Auth();
+    final container = ProviderContainer(
+      overrides: [authProvider.overrideWith((ref) => auth)],
+    );
+    addTearDown(container.dispose);
+    ChatDocumentDownloads current() =>
+        container.read(chatDocumentDownloadsProvider);
+    expect(current().active, isFalse);
+    auth.switchTo('7', confirmed: false);
+    expect(current().active, isFalse);
+    auth.switchTo('7');
+    final first = current();
+    expect(first.active, isTrue);
+    auth.switchTo(null);
+    auth.switchTo('7');
+    expect(first.active, isFalse);
+    final second = current();
+    expect(second.active, isTrue);
+    auth.switchTo('8');
+    expect(second.active, isFalse);
+    final third = current();
+    expect(third.active, isTrue);
+    auth.switchTo('8', confirmed: false);
+    expect(third.active, isFalse);
+    expect(current().active, isFalse);
   });
 
   test(

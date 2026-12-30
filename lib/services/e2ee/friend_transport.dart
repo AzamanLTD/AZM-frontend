@@ -9,6 +9,8 @@ typedef Packet = Map<String, dynamic>;
 /// failed delivery, never a reason to retry via the normal text endpoint.
 abstract interface class FriendTransport {
   Future<String> register(Packet publicDevice);
+  Future<Packet> review(String friendship);
+  Future<Packet> approve(String friendship, Packet snapshot);
   Future<Packet> claim(String friendship, int peer);
   Future<String> relay(String friendship, String localId, Packet envelope);
 }
@@ -30,6 +32,21 @@ class FriendApi implements FriendTransport {
   Future<String> register(Packet publicDevice) async {
     final r = await client.post('/e2ee/devices', publicDevice);
     return _body(r.statusCode, r.body)['data']['deviceId'] as String;
+  }
+
+  String _path(String friendship) =>
+      '/e2ee/friendships/${Uri.encodeComponent(friendship)}';
+
+  @override
+  Future<Packet> review(String friendship) async {
+    final r = await client.get(_path(friendship));
+    return _body(r.statusCode, r.body)['data'] as Packet;
+  }
+
+  @override
+  Future<Packet> approve(String friendship, Packet snapshot) async {
+    final r = await client.post(_path(friendship), snapshot);
+    return _body(r.statusCode, r.body)['data'] as Packet;
   }
 
   @override

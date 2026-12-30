@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/e2ee/e2ee_service.dart';
+import 'package:azaman/services/e2ee/friend_consent.dart';
 import 'package:azaman/services/e2ee/friend_device.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,12 +23,49 @@ class _Vault implements DeviceVault {
 Packet _copy(Packet input) => jsonDecode(jsonEncode(input)) as Packet;
 
 class _Network implements FriendTransport {
-  _Network(this.me, this.users, this.messages);
+  _Network(this.me, this.users, this.messages, this.approved);
+  final Set<int> approved;
   final int me;
   final Map<int, Packet> users;
   final List<Packet> messages;
   bool loseAck = false;
   bool connected = true;
+  @override
+  Future<Packet> review(String friendship) async {
+    final other = 3 - me;
+    final yes = approved.contains(me);
+    final theirs = approved.contains(other);
+    return _copy({
+      'accountId': me,
+      'friendshipId': friendship,
+      'peerId': other,
+      'device': users[me],
+      'peerDevice': users[other],
+      'enabled': true,
+      'required': yes && theirs,
+      'ready': yes && theirs,
+      'consented': yes,
+      'peerConsented': theirs,
+    });
+  }
+
+  @override
+  Future<Packet> approve(String friendship, Packet snapshot) async {
+    expect(
+      snapshot.keys,
+      unorderedEquals([
+        'deviceId',
+        'identityPublicKey',
+        'signingPublicKey',
+        'peerDeviceId',
+        'peerIdentityPublicKey',
+        'peerSigningPublicKey',
+      ]),
+    );
+    approved.add(me);
+    return review(friendship);
+  }
+
   final attempts = <String>[];
   @override
   Future<String> register(Packet publicDevice) async {
@@ -155,6 +193,61 @@ void main() {
         device(bob).cachedIncoming(friendship: chat, peer: 1, id: id);
 
     test(
+      'sent history needs its own confirmed row and shares local erasure',
+      () async {
+        final writer = device(alice);
+        const text = 'Keep this on my phone';
+        final id = await writer.send(
+          friendship: 'f1',
+          peer: 2,
+          localId: 'sent',
+          text: text,
+        );
+        final original = {...messages.single, 'messageType': 'TEXT'};
+        Future<String?> record(Packet row) => writer.sentText(
+          friendship: 'f1',
+          peer: 2,
+          message: row,
+          confirmedText: text,
+        );
+        for (final row in [
+          {...original}..remove('expiresAt'),
+          {
+            ...original,
+            'expiresAt': DateTime.now()
+                .add(const Duration(hours: 2))
+                .toIso8601String(),
+          },
+          {...original, 'deletedAt': '2026-12-29T00:00:00Z'},
+          {...original, 'friendshipId': 'f2'},
+          {...original, 'receiverId': 3},
+          {...original, 'senderId': 2},
+          {...original, 'localId': 'other'},
+          {...original, 'id': 'other'},
+        ]) {
+          expect(await record(row), isNull);
+        }
+        Future<String?> reopen() => device(
+          alice,
+        ).sentText(friendship: 'f1', peer: 2, message: original);
+        expect(await reopen(), isNull);
+        expect(await record(original), text);
+        expect(await reopen(), text);
+        expect(
+          await device(alice).cachedIncoming(friendship: 'f1', peer: 2, id: id),
+          isNull,
+        );
+        expect(jsonEncode(av.data), isNot(contains(text)));
+        await device(alice).forgetIncoming(friendship: 'f1', peer: 2);
+        expect(await reopen(), isNull);
+        expect(await record(original), isNull);
+        await send(alice, 'later', 'Still works');
+        expect(await receive(bob, messages.first), text);
+        expect(await receive(bob, messages.last), 'Still works');
+      },
+    );
+
+    test(
       'received text reopens after restart and clearing preserves the session',
       () async {
         await send(alice, 'first', 'Local copy only');
@@ -207,12 +300,20 @@ void main() {
     setUp(() async {
       final users = <int, Packet>{};
       messages = [];
-      alice = _Network(1, users, messages);
-      bob = _Network(2, users, messages);
+      final approvals = <int>{};
+      alice = _Network(1, users, messages, approvals);
+      bob = _Network(2, users, messages, approvals);
       av = _Vault();
       bv = _Vault();
       await device(alice).enroll();
       await device(bob).enroll();
+      for (final n in [alice, bob]) {
+        final review = await device(
+          n,
+        ).inspect(friendship: 'f1', peer: 3 - n.me);
+        final receipt = await device(n).approve(review);
+        expect(receipt.ready, n == bob);
+      }
     });
     test(
       'restores sessions across restarts and receives a reply without exposing message bodies',
@@ -291,6 +392,64 @@ void main() {
         expect(messages, isEmpty);
       },
     );
+    test(
+      'one-sided consent and a new device block delivery before claiming a key',
+      () async {
+        final peer = alice.users[2]!;
+        bob.approved.remove(2);
+        await expectLater(send(alice, 'a', 'Secret'), invalid);
+        bob.approved.add(2);
+        final snapshot = await device(alice).inspect(friendship: 'f1', peer: 2);
+        peer['deviceId'] = 'different-device';
+        await expectLater(device(alice).approve(snapshot), invalid);
+        await expectLater(send(alice, 'b', 'Private'), invalid);
+        expect(peer['oneTimePreKeys'], hasLength(12));
+        expect(messages, isEmpty);
+      },
+    );
+    test(
+      'a changed phone blocks an established chat even if both consented',
+      () async {
+        final writer = device(alice);
+        Future<FriendReview> review() =>
+            writer.inspect(friendship: 'f1', peer: 2);
+        final peer = alice.users[2]!;
+        final original = peer['deviceId'];
+        expect((await review()).change, PhoneChange.none);
+        peer['deviceId'] = 'other-device';
+        expect((await review()).change, PhoneChange.afterApproval);
+        peer['deviceId'] = original;
+        await send(alice, 'l1', 'Hello');
+        final saved = Map.of(av.data);
+        peer['deviceId'] = 'other-device';
+        final changed = await review();
+        expect(changed.ready, isTrue);
+        expect(changed.change, PhoneChange.afterSession);
+        await expectLater(
+          writer.approve(changed),
+          throwsA(
+            isA<E2eeException>().having(
+              (e) => e.code,
+              'code',
+              'CONTACT_CHANGED',
+            ),
+          ),
+        );
+        expect(av.data, saved);
+        expect(alice.attempts, hasLength(1));
+      },
+    );
+    test('revoked approval prevents retry or decryption', () async {
+      alice.loseAck = true;
+      await expectLater(send(alice, 'xx', 'Hello'), throwsA(anything));
+      alice.approved.remove(1);
+      await expectLater(
+        device(alice).retry(friendship: 'f1', peer: 2),
+        invalid,
+      );
+      await expectLater(receive(bob, messages.single), invalid);
+      expect(alice.attempts, hasLength(1));
+    });
     test('lost account and failed durable storage both stop sending', () async {
       alice.connected = false;
       await expectLater(send(alice, 'l1', 'Hi'), invalid);

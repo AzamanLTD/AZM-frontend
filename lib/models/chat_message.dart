@@ -64,8 +64,18 @@ class ChatMessage {
   final bool isMe;
 
   // ── Content ──────────────────────────────────────────────────────────
+  /// Network content, quotes and caches never contain decrypted text. The
+  /// presence of a marker is authoritative even for a malformed envelope.
+  static const encryptedLabel = 'Encrypted message';
   final String text;
   final MessageKind kind;
+  final bool isEncrypted;
+  final String? _decryptedText;
+
+  /// For plain Text inside a direct conversation only. Never linkify, quote,
+  /// forward, serialize, or make a notification out of this value.
+  String? get decryptedText =>
+      isEncrypted && !isDeleted && !isExpired ? _decryptedText : null;
 
   bool get isTransactionRecord => switch (kind) {
     MessageKind.transaction ||
@@ -209,36 +219,75 @@ class ChatMessage {
     this.senderAvatar,
     this.senderBadge,
     required this.isMe,
-    required this.text,
-    required this.kind,
+    required String text,
+    required MessageKind kind,
     required this.timestamp,
     this.status = MessageStatus.sending,
-    this.mediaUrl,
-    this.localFile,
-    this.mediaType,
-    this.mediaMimeType,
-    this.mediaSize,
-    this.mediaDuration,
-    this.waveformPeaks,
-    this.linkPreview,
-    this.replyToId,
-    this.replyToText,
-    this.replyToSenderName,
-    this.forwardedFromUser,
+    String? mediaUrl,
+    String? localFile,
+    String? mediaType,
+    String? mediaMimeType,
+    int? mediaSize,
+    int? mediaDuration,
+    List<int>? waveformPeaks,
+    Map<String, dynamic>? linkPreview,
+    String? replyToId,
+    String? replyToText,
+    String? replyToSenderName,
+    String? forwardedFromUser,
     this.isDeleted = false,
-    this.isEdited = false,
-    this.editedContent,
+    bool isEdited = false,
+    String? editedContent,
     this.reactions = const {},
     this.isStarred,
     this.isPinned,
-    this.amount,
-    this.currency,
-    this.stickerAssetPath,
-    this.isAnimatedSticker = false,
-    this.metadata,
+    double? amount,
+    String? currency,
+    String? stickerAssetPath,
+    bool isAnimatedSticker = false,
+    Map<String, dynamic>? metadata,
+    String? decryptedText,
     this.disappearAfterSeconds,
     this.expiresAt,
-  });
+  }) : isEncrypted = _sealed(metadata),
+       metadata = _sealed(metadata)
+           ? Map<String, dynamic>.unmodifiable(_envelope(metadata!))
+           : metadata,
+       _decryptedText =
+           _sealed(metadata) &&
+               !isDeleted &&
+               decryptedText?.trim().isNotEmpty == true
+           ? decryptedText
+           : null,
+       text = _sealed(metadata) ? encryptedLabel : text,
+       kind = _sealed(metadata) ? MessageKind.text : kind,
+       mediaUrl = _sealed(metadata) ? null : mediaUrl,
+       localFile = _sealed(metadata) ? null : localFile,
+       mediaType = _sealed(metadata) ? null : mediaType,
+       mediaMimeType = _sealed(metadata) ? null : mediaMimeType,
+       mediaSize = _sealed(metadata) ? null : mediaSize,
+       mediaDuration = _sealed(metadata) ? null : mediaDuration,
+       waveformPeaks = _sealed(metadata) ? null : waveformPeaks,
+       linkPreview = _sealed(metadata) ? null : linkPreview,
+       replyToId = _sealed(metadata) ? null : replyToId,
+       replyToText = _sealed(metadata) ? null : replyToText,
+       replyToSenderName = _sealed(metadata) ? null : replyToSenderName,
+       forwardedFromUser = _sealed(metadata) ? null : forwardedFromUser,
+       isEdited = _sealed(metadata) ? false : isEdited,
+       editedContent = _sealed(metadata) ? null : editedContent,
+       amount = _sealed(metadata) ? null : amount,
+       currency = _sealed(metadata) ? null : currency,
+       stickerAssetPath = _sealed(metadata) ? null : stickerAssetPath,
+       isAnimatedSticker = _sealed(metadata) ? false : isAnimatedSticker;
+
+  static Map<String, dynamic> _envelope(Map<dynamic, dynamic> metadata) => {
+    'e2ee': metadata['e2ee'],
+    for (final key in const ['signingPublicKey', 'bindingSignature'])
+      if (metadata[key] is String) key: metadata[key],
+  };
+
+  static bool _sealed(Map<String, dynamic>? metadata) =>
+      metadata?.containsKey('e2ee') == true;
 
   /// One entry per member per emoji, for both history and live events.
   static Map<String, List<int>>? parseReactions(Object? raw) {
@@ -269,6 +318,33 @@ class ChatMessage {
     required String myUserId,
     MessageStatus initialStatus = MessageStatus.sent,
   }) {
+    final metadata = json['metadata'];
+    if (metadata is Map && metadata.containsKey('e2ee')) {
+      // Do not even parse mixed attachment data, URLs or payment fields.
+      // Only trusted local decryption may supply the display-only value.
+      json = {
+        for (final key in const [
+          'id',
+          'localId',
+          'tempId',
+          'senderId',
+          'sender',
+          'senderDisplayName',
+          'senderUsername',
+          'senderAvatar',
+          'senderTeamBadge',
+          'createdAt',
+          'isRead',
+          'status',
+          'deletedAt',
+          'reactions',
+          'disappearAfterSeconds',
+          'expiresAt',
+        ])
+          key: json[key],
+        'metadata': _envelope(metadata),
+      };
+    }
     final rawSenderId =
         json['senderId']?.toString() ?? json['sender']?['id']?.toString() ?? '';
     final rawType = (json['messageType'] ?? json['type'] ?? 'TEXT')
@@ -468,6 +544,7 @@ class ChatMessage {
     required String senderId,
     String? senderUsername,
     required String text,
+    String? decryptedText,
     MessageKind kind = MessageKind.text,
     String? mediaUrl,
     String? localFile,
@@ -493,6 +570,7 @@ class ChatMessage {
       senderUsername: senderUsername,
       isMe: true,
       text: text,
+      decryptedText: decryptedText,
       kind: kind,
       timestamp: DateTime.now(),
       status: MessageStatus.sending,
@@ -537,6 +615,8 @@ class ChatMessage {
     String? senderUsername,
     bool? isMe,
     String? text,
+    String? decryptedText,
+    bool clearDecryptedText = false,
     MessageKind? kind,
     DateTime? timestamp,
     MessageStatus? status,
@@ -568,6 +648,15 @@ class ChatMessage {
       senderUsername: senderUsername ?? this.senderUsername,
       isMe: isMe ?? this.isMe,
       text: text ?? this.text,
+      decryptedText: clearDecryptedText
+          ? null
+          : decryptedText ??
+                ((metadata == null || identical(metadata, this.metadata)) &&
+                        (id == null || this.id.isEmpty || id == this.id) &&
+                        (senderId == null || senderId == this.senderId) &&
+                        (localId == null || localId == this.localId)
+                    ? this.decryptedText
+                    : null),
       kind: kind ?? this.kind,
       timestamp: timestamp ?? this.timestamp,
       status: status ?? this.status,
@@ -585,7 +674,10 @@ class ChatMessage {
       reactions: reactions ?? this.reactions,
       isStarred: isStarred ?? this.isStarred,
       isPinned: isPinned ?? this.isPinned,
-      metadata: metadata ?? this.metadata,
+      // A stale edit or partial socket update cannot downgrade a sealed row.
+      metadata: isEncrypted && !_sealed(metadata)
+          ? this.metadata
+          : metadata ?? this.metadata,
       mediaSize: mediaSize ?? this.mediaSize,
       mediaMimeType: mediaMimeType ?? this.mediaMimeType,
       senderAvatar: senderAvatar,

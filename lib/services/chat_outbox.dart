@@ -14,6 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/services/chat_device_storage.dart';
 import 'package:azaman/services/chat_files.dart';
 
 /// One unconfirmed message and what is known about its attempts.
@@ -142,7 +143,7 @@ class UnsentMessage {
 
 class ChatOutbox extends ChangeNotifier {
   ChatOutbox({FlutterSecureStorage? storage, ChatFiles? files})
-    : _storage = storage ?? const FlutterSecureStorage(),
+    : _storage = ChatDeviceStorage(storage ?? const FlutterSecureStorage()),
       _files = files ?? ChatFiles();
 
   /// The files of the messages here.
@@ -150,7 +151,7 @@ class ChatOutbox extends ChangeNotifier {
 
   static const storageKey = 'azm.chat.outbox';
 
-  final FlutterSecureStorage _storage;
+  final ChatDeviceStorage _storage;
   final Map<String, UnsentMessage> _items = {};
   String? _userId;
 

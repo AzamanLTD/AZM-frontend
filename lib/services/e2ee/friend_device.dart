@@ -1,10 +1,11 @@
 import 'dart:convert';
 
+import 'package:azaman/services/chat_device_storage.dart';
 import 'package:azaman/services/e2ee/e2ee_service.dart';
+import 'package:azaman/services/e2ee/friend_consent.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 abstract interface class DeviceVault {
   Future<String?> read(String key);
@@ -13,7 +14,7 @@ abstract interface class DeviceVault {
 
 class NativeDeviceVault implements DeviceVault {
   const NativeDeviceVault();
-  static const _vault = FlutterSecureStorage();
+  static const _vault = ChatDeviceStorage();
 
   @override
   Future<String?> read(String key) {
@@ -155,6 +156,106 @@ class FriendDevice {
     }
   }
 
+  Future<FriendReview> inspect({
+    required String friendship,
+    required int peer,
+  }) => _run(() async {
+    _validate(friendship, peer);
+    final state = await _read();
+    final current = await _review(state, friendship, peer);
+    if (_sessionChanged(state, current)) {
+      return current.withChange(PhoneChange.afterSession);
+    }
+    final pin = state['approvals']?[friendship] as Packet?;
+    if (pin != null && !mapEquals(pin, {'peer': peer, ...current.submission})) {
+      return current.withChange(PhoneChange.afterApproval);
+    }
+    return current;
+  });
+
+  Future<FriendReview> _review(
+    Packet state,
+    String friendship,
+    int peer,
+  ) async {
+    final response = await transport.review(friendship);
+    final checked = await FriendReview.read(
+      response,
+      account,
+      peer,
+      friendship,
+      state['public'],
+    );
+    _guard();
+    return checked;
+  }
+
+  bool _sessionChanged(Packet state, FriendReview current) {
+    final session = state['sessions'][current.friendship] as Packet?;
+    return session != null &&
+        (session['peer'] != current.peer ||
+            session['device'] != current.theirs.device ||
+            session['identity'] != current.theirs.identity ||
+            session['signing'] != current.theirs.signing);
+  }
+
+  void _matchSession(Packet state, FriendReview current) {
+    if (_sessionChanged(state, current)) {
+      throw E2eeException('CONTACT_CHANGED');
+    }
+  }
+
+  /// Confirmation only applies to the two identities the user compared.
+  /// Never replace a live session or a sealed pending delivery on a new key.
+  Future<FriendReview> approve(FriendReview checked) => _run(() async {
+    _validate(checked.friendship, checked.peer);
+    final state = await _read();
+    if (checked.account != account || !checked.mine.matches(state['public'])) {
+      throw E2eeException('DEVICE_CHANGED');
+    }
+    _matchSession(state, checked);
+    final response = await transport.approve(
+      checked.friendship,
+      checked.submission,
+    );
+    final receipt = await FriendReview.read(
+      response,
+      account,
+      checked.peer,
+      checked.friendship,
+      state['public'],
+    );
+    if (!mapEquals(checked.submission, receipt.submission)) {
+      throw E2eeException('CONTACT_CHANGED');
+    }
+    if (!receipt.consented) throw E2eeException('CHAT_UNCONFIRMED');
+    final approvals = state['approvals'] ??= <String, dynamic>{};
+    approvals[checked.friendship] = {
+      'peer': checked.peer,
+      ...checked.submission,
+    };
+    await _save(state);
+    return receipt;
+  });
+
+  Future<FriendReview> _authorized(
+    Packet state,
+    String friendship,
+    int peer,
+  ) async {
+    final pin = state['approvals']?[friendship] as Packet?;
+    if (pin == null || pin['peer'] != peer) {
+      throw E2eeException('REVIEW_REQUIRED');
+    }
+    final current = await _review(state, friendship, peer);
+    if (!current.ready ||
+        !mapEquals(pin, {'peer': peer, ...current.submission})) {
+      throw E2eeException('REVIEW_REQUIRED');
+    }
+    _matchSession(state, current);
+    return current;
+  }
+
   Future<String> send({
     required String friendship,
     required int peer,
@@ -175,11 +276,15 @@ class FriendDevice {
     if (session['lastLocalId'] == localId) {
       throw E2eeException('ALREADY_CONFIRMED');
     }
+    final approved = await _authorized(state, friendship, peer);
     late final DoubleRatchetSession ratchet;
     Packet? init;
     if (session.isEmpty) {
       final bundle = await transport.claim(friendship, peer);
       _guard();
+      if (!approved.theirs.matches(bundle)) {
+        throw E2eeException('CONTACT_CHANGED');
+      }
       final spk = bundle['signedPreKey'] as Packet;
       final otp = bundle['oneTimePreKey'] as Packet?;
       await _binding(
@@ -247,6 +352,24 @@ class FriendDevice {
     return _deliver(state, friendship, session);
   });
 
+  /// Revalidate the active pair once before revealing any cached page.
+  Future<void> verifyAccess({required String friendship, required int peer}) =>
+      _run(() async {
+        _validate(friendship, peer);
+        final state = await _read();
+        await _authorized(state, friendship, peer);
+      });
+
+  Future<bool> hasPending({required String friendship, required int peer}) =>
+      _run(() async {
+        _validate(friendship, peer);
+        final state = await _read();
+        final session = state['sessions'][friendship] as Packet?;
+        return session != null &&
+            session['peer'] == peer &&
+            session['pending'] != null;
+      });
+
   Future<String> retry({required String friendship, required int peer}) =>
       _run(() async {
         _validate(friendship, peer);
@@ -257,6 +380,7 @@ class FriendDevice {
             session['pending'] == null) {
           throw E2eeException('NO_PENDING_MESSAGE');
         }
+        await _authorized(state, friendship, peer);
         return _deliver(state, friendship, session);
       });
 
@@ -276,12 +400,52 @@ class FriendDevice {
     session['lastLocalId'] = pending['localId'];
     session.remove('pending');
     await _save(state);
+    _sentProof = (
+      id: id,
+      scope: _sentScope(
+        friendship,
+        session['peer'],
+        id,
+        pending['localId'],
+        pending['e2ee'],
+      ),
+    );
     return id;
+  }
+
+  // Ephemeral proof for the sending instance. It contains no message text.
+  // A relay acknowledgment alone does not prove retention is permitted.
+  ({String id, String scope})? _sentProof;
+
+  String _sentScope(
+    String friendship,
+    int peer,
+    String id,
+    String localId,
+    Packet envelope,
+  ) {
+    // jsonb need not preserve object key order.
+    Object? ordered(Object? value) {
+      if (value is! Packet) return value;
+      return {
+        for (final key in value.keys.toList()..sort()) key: ordered(value[key]),
+      };
+    }
+
+    return jsonEncode([
+      'sent-v1',
+      account,
+      friendship,
+      peer,
+      id,
+      localId,
+      ordered(envelope),
+    ]);
   }
 
   // Reopening an already authenticated message must not consume its receive
   // key twice. Bound this pilot cache across all contacts, outside the ratchet.
-  // Only retain incoming text when the server explicitly reports no expiry.
+  // Only retain text when the server explicitly reports no expiry.
   Future<SecretKey> _historyKey({required bool create}) async {
     final storageKey = '$_key.inbox';
     final encoded = await vault.read(storageKey);
@@ -304,20 +468,24 @@ class FriendDevice {
     String friendship,
     int peer,
     String id,
-    String text,
-  ) async {
+    String text, {
+    String? sentScope,
+  }) async {
     final entries = (state['inbox'] ??= <dynamic>[]) as List;
     final key = await _historyKey(create: entries.isEmpty);
     final box = await AesGcm.with256bits().encrypt(
       utf8.encode(text),
       secretKey: key,
-      aad: _scope(friendship, peer, id),
+      aad: sentScope == null
+          ? _scope(friendship, peer, id)
+          : utf8.encode(sentScope),
     );
     entries.removeWhere((e) => e['id'] == id);
     entries.add({
       'id': id,
       'friendship': friendship,
       'peer': peer,
+      if (sentScope != null) 'sent': true,
       'box': b64(box.concatenation()),
     });
     while (entries.length > 48 || jsonEncode(entries).length > 128 * 1024) {
@@ -334,9 +502,68 @@ class FriendDevice {
   }) => _run(() async {
     _validate(friendship, peer);
     final state = await _read();
+    return _cached(state, friendship, peer, id);
+  });
+
+  // As for received text, the caller verifies current access once per page.
+  // Sent and received copies share a size limit and one erasure path.
+  Future<String?> sentText({
+    required String friendship,
+    required int peer,
+    required Packet message,
+    String? confirmedText,
+  }) => _run(() async {
+    _validate(friendship, peer);
+    final id = message['id'];
+    final localId = message['localId'];
+    final metadata = message['metadata'];
+    if (id is! String ||
+        id.isEmpty ||
+        id.length > 128 ||
+        localId is! String ||
+        localId.isEmpty ||
+        localId.length > 100 ||
+        message['friendshipId'] != friendship ||
+        message['senderId'] != account ||
+        message['receiverId'] != peer ||
+        message['content'] != '' ||
+        message['messageType'] != 'TEXT' ||
+        message['deletedAt'] != null ||
+        !message.containsKey('expiresAt') ||
+        message['expiresAt'] != null ||
+        metadata is! Packet ||
+        metadata['e2ee'] is! Packet) {
+      return null;
+    }
+    final scope = _sentScope(friendship, peer, id, localId, metadata['e2ee']);
+    final state = await _read();
+    if (confirmedText != null && _sentProof == (id: id, scope: scope)) {
+      _sentProof = null;
+      await _remember(
+        state,
+        friendship,
+        peer,
+        id,
+        confirmedText,
+        sentScope: scope,
+      );
+      await _save(state);
+      return confirmedText;
+    }
+    return _cached(state, friendship, peer, id, sentScope: scope);
+  });
+
+  Future<String?> _cached(
+    Packet state,
+    String friendship,
+    int peer,
+    String id, {
+    String? sentScope,
+  }) async {
     final entries = state['inbox'] as List? ?? const [];
     for (final entry in entries) {
-      if (entry['id'] != id ||
+      if ((entry['sent'] == true) != (sentScope != null) ||
+          entry['id'] != id ||
           entry['peer'] != peer ||
           entry['friendship'] != friendship) {
         continue;
@@ -349,13 +576,15 @@ class FriendDevice {
           macLength: 16,
         ),
         secretKey: key,
-        aad: _scope(friendship, peer, id),
+        aad: sentScope == null
+            ? _scope(friendship, peer, id)
+            : utf8.encode(sentScope),
       );
       _guard();
       return utf8.decode(bytes);
     }
     return null;
-  });
+  }
 
   /// Forget a withdrawn item or clear this chat without losing session keys
   /// or a pending encrypted delivery.
@@ -396,7 +625,11 @@ class FriendDevice {
     final envelope = meta['e2ee'] as Packet;
     final state = await _read();
     final pub = state['public'] as Packet;
-    if (envelope['v'] != 1 ||
+    final approved = await _authorized(state, friendship, peer);
+    if (envelope['deviceId'] != approved.theirs.device ||
+        envelope['ik'] != approved.theirs.identity ||
+        meta['signingPublicKey'] != approved.theirs.signing ||
+        envelope['v'] != 1 ||
         envelope['recipientDeviceId'] != pub['deviceId'] ||
         envelope['recipientIdentity'] != pub['identityPublicKey']) {
       throw E2eeException('DEVICE_CHANGED');

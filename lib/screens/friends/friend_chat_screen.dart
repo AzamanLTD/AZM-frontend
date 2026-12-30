@@ -29,6 +29,7 @@ import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/tickets/ticket_create_sheet.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/e2ee/e2ee_service.dart' show E2eeException;
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/screens/friends/transfer_modal.dart';
@@ -51,6 +52,11 @@ import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
 import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/chat/friend_consent_dialog.dart';
+import 'package:azaman/widgets/chat/message_input_style.dart';
+import 'package:azaman/widgets/azaman_send_button.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
 import 'package:azaman/widgets/top_edge_fade.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
@@ -591,6 +597,114 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
         (ref.read(premiumChatProvider(_chat)).peer ?? _listed)?.pictureUrl,
   );
 
+  bool _reviewing = false;
+
+  bool _sameChat(PremiumChatNotifier chat) =>
+      mounted &&
+      _ownerId != null &&
+      ref.read(authProvider).user?.id == _ownerId &&
+      identical(chat, ref.read(premiumChatProvider(_chat).notifier)) &&
+      !ref.read(isBlockedProvider(widget.friendId));
+
+  Future<void> _chatSettings() async {
+    if (_reviewing) return;
+    _composerFocus.unfocus();
+    final chat = ref.read(premiumChatProvider(_chat).notifier);
+    if (!_sameChat(chat) || !chat.canReviewEncryption) return;
+    final locked = chat.encryptionRequired || chat.privateTextPending;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialog) => SimpleDialog(
+        title: const Text('Chat settings'),
+        children: [
+          if (!locked)
+            ListTile(
+              leading: const Icon(HugeIconsStroke.timer02),
+              title: const Text('Disappearing messages'),
+              onTap: () => Navigator.pop(dialog, 'timer'),
+            ),
+          ListTile(
+            key: const ValueKey('friend-private-review'),
+            leading: const Icon(HugeIconsStroke.lockKey),
+            title: const Text('Encrypted texts'),
+            subtitle: const Text('Review the two phones in this chat.'),
+            onTap: () => Navigator.pop(dialog, 'review'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !_sameChat(chat) || choice == null) return;
+    if (choice == 'timer') {
+      if (!chat.encryptionRequired && !chat.privateTextPending) {
+        showDisappearTimerSheet(context, _chat);
+      }
+      return;
+    }
+    if (!chat.canReviewEncryption) return;
+    await _reviewPhones(chat);
+  }
+
+  Future<void> _reviewPhones(PremiumChatNotifier chat) async {
+    if (_reviewing || !_sameChat(chat) || !chat.canReviewEncryption) return;
+    setState(() => _reviewing = true);
+    try {
+      final proceed = await AzamanConfirmSheet.show(
+        context,
+        title: 'Review encrypted texts?',
+        message:
+            'This registers this phone’s public keys if needed. After you confirm the two phones, ordinary sending stops while you wait for your friend. Text only. No backups.',
+        confirmKey: const ValueKey('friend-private-enrol'),
+        confirmLabel: 'Register and review',
+      );
+      if (proceed != true ||
+          !mounted ||
+          !_sameChat(chat) ||
+          !chat.canReviewEncryption) {
+        return;
+      }
+      final review = await chat.inspectEncryption();
+      if (!mounted ||
+          !_sameChat(chat) ||
+          !chat.canReviewEncryption ||
+          review.account.toString() != _ownerId ||
+          review.peer != widget.friendId ||
+          review.friendship != widget.friendshipId) {
+        return;
+      }
+      final consent = await showFriendConsentDialog(context, review);
+      if (!consent ||
+          !mounted ||
+          !_sameChat(chat) ||
+          !chat.canReviewEncryption) {
+        return;
+      }
+      final saved = await chat.approveEncryption(review);
+      if (!mounted || !_sameChat(chat)) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        azMessage(
+          saved.ready
+              ? 'Encrypted texts are ready.'
+              : 'Waiting for your friend to confirm both phones.',
+        ),
+      );
+    } catch (error) {
+      if (mounted && _sameChat(chat)) {
+        final changed =
+            error is E2eeException &&
+            (error.code == 'DEVICE_CHANGED' || error.code == 'CONTACT_CHANGED');
+        ScaffoldMessenger.of(context).showSnackBar(
+          azMessage(
+            changed
+                ? 'A phone’s identity changed. Check with your friend in person or on a trusted call.'
+                : 'Could not confirm both phones. Ask your friend to open Encrypted texts and try again.',
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _reviewing = false);
+    }
+  }
+
   void _openSafetyMenu() {
     _composerFocus.unfocus();
     showSafetyMenu(
@@ -622,7 +736,13 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
   /// Quotes [m] above the composer and opens the keyboard.
   void _startReply(ChatMessage m) {
-    if (_editingId != null) return;
+    final chat = ref.read(premiumChatProvider(_chat).notifier);
+    if (_editingId != null ||
+        m.isEncrypted ||
+        chat.encryptionRequired ||
+        chat.privateTextPending) {
+      return;
+    }
     if (m.id.isEmpty) {
       // The server does not have this message yet, so a reply to it would
       // reach the friend without its quote.
@@ -643,7 +763,9 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
   /// Opens the forward picker for [m]. Called after the menu has closed, so
   /// it uses the screen's context, not the bubble's.
   void _forward(ChatMessage m) {
-    if (!mounted) return;
+    if (!mounted || m.isEncrypted) return;
+    final chat = ref.read(premiumChatProvider(_chat).notifier);
+    if (chat.encryptionRequired || chat.privateTextPending) return;
     ForwardDialog.show(
       context: context,
       messageId: m.id,
@@ -683,6 +805,21 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     final c = ref.watch(themeProvider).colors;
     final params = _chat;
     final chatState = ref.watch(premiumChatProvider(params));
+    final thread = ref.watch(premiumChatProvider(params).notifier);
+    final privateMode = thread.encryptionRequired || thread.privateTextPending;
+    // An attachment picker or animated send can outlive the ordinary
+    // composer. Do not apply its result to a protected or replaced chat.
+    bool acceptsOrdinaryMessage() =>
+        mounted &&
+        _ownerId == ref.read(authProvider).user?.id &&
+        identical(thread, ref.read(premiumChatProvider(_chat).notifier)) &&
+        !thread.encryptionRequired &&
+        !thread.privateTextPending &&
+        !ref.read(isBlockedProvider(widget.friendId));
+    if (privateMode) {
+      _editingId = null;
+      _replyTo = null;
+    }
     final peer = chatState.peer ?? _listed;
     final presence = ref.watch(presenceProvider(widget.friendId));
     final online = presence?.online ?? peer?.isOnline == true;
@@ -694,6 +831,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
     final tone = ChatTone.of(ref.watch(themeProvider));
     final blocked = ref.watch(isBlockedProvider(widget.friendId));
+    final canReview = !blocked && thread.canReviewEncryption;
 
     final moneyLocked = !ref.watch(moneyAccessProvider).canViewMoney;
     final sendWaits = ref.watch(featureLockedProvider(LaunchFeature.send));
@@ -735,6 +873,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
             candidate != null &&
             candidate.isMe &&
             candidate.senderId == '$myUserId' &&
+            !candidate.isEncrypted &&
             !candidate.isDeleted &&
             !candidate.isExpired &&
             candidate.kind == MessageKind.text
@@ -788,16 +927,25 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                   tooltip: 'Search messages',
                   onTap: _openSearch,
                 ),
-                ChatHeaderAction(
-                  icon: HugeIconsStroke.timer02,
-                  tooltip: chatState.disappearAfterSeconds != null
-                      ? 'Disappearing: ${chatState.disappearLabel}'
-                      : 'Disappearing messages',
-                  color: chatState.disappearAfterSeconds != null
-                      ? c.accent
-                      : null,
-                  onTap: () => showDisappearTimerSheet(context, params),
-                ),
+                if (canReview)
+                  ChatHeaderAction(
+                    icon: privateMode
+                        ? HugeIconsStroke.lockKey
+                        : HugeIconsStroke.settings02,
+                    tooltip: 'Chat settings',
+                    onTap: _chatSettings,
+                  )
+                else if (!privateMode)
+                  ChatHeaderAction(
+                    icon: HugeIconsStroke.timer02,
+                    tooltip: chatState.disappearAfterSeconds != null
+                        ? 'Disappearing: ${chatState.disappearLabel}'
+                        : 'Disappearing messages',
+                    color: chatState.disappearAfterSeconds != null
+                        ? c.accent
+                        : null,
+                    onTap: () => showDisappearTimerSheet(context, params),
+                  ),
                 ChatHeaderAction(
                   icon: HugeIconsStroke.moreVertical,
                   tooltip: 'Report or block',
@@ -806,6 +954,11 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
               ],
             ),
             children: [
+              if (_reviewing)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: Text('Checking phones…', textAlign: TextAlign.center),
+                ),
               // Banner for ticket presence
               if (_ticketPresenceTicketId != null)
                 Container(
@@ -906,7 +1059,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
                                   // Nothing is sent to someone they blocked;
                                   // an unsent message can still be deleted.
-                                  final retry = blocked
+                                  final retry =
+                                      blocked || privateMode || msg.isEncrypted
                                       ? null
                                       : () => chat.retryMessage(msg.localId);
 
@@ -934,21 +1088,27 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                     },
                                     peerName: widget.friendUsername,
                                     peerAvatar: peer?.pictureUrl,
-                                    onRequestAgain: _openRequestModal,
-                                    onReply: (_) => _startReply(msg),
+                                    onRequestAgain: privateMode
+                                        ? null
+                                        : _openRequestModal,
+                                    onReply: privateMode || msg.isEncrypted
+                                        ? null
+                                        : (_) => _startReply(msg),
                                     onReact: (id, emoji) => ref
                                         .read(
                                           premiumChatProvider(params).notifier,
                                         )
                                         .reactToMessage(id, emoji),
-                                    onEdit: (m) {
-                                      if (!mounted ||
-                                          blocked ||
-                                          editing != null) {
-                                        return;
-                                      }
-                                      setState(() => _editingId = m.id);
-                                    },
+                                    onEdit: privateMode || msg.isEncrypted
+                                        ? null
+                                        : (m) {
+                                            if (!mounted ||
+                                                blocked ||
+                                                editing != null) {
+                                              return;
+                                            }
+                                            setState(() => _editingId = m.id);
+                                          },
                                     onDelete: (id) => id.isEmpty
                                         ? chat.discardMessage(msg.localId)
                                         : chat.deleteMessage(id),
@@ -971,7 +1131,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
                                   return Column(
                                     children: [
-                                      if (money == null)
+                                      if (privateMode || msg.isEncrypted)
+                                        ChatSafetyScope(
+                                          onReport: _reportMessage,
+                                          child: bubble,
+                                        )
+                                      else if (money == null)
                                         ChatForwardScope(
                                           key: ValueKey(
                                             'forward-${msg.localId}',
@@ -1025,6 +1190,46 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
               if (blocked)
                 BlockedChatBar(person: _friendAsPerson, tone: tone)
+              else if (privateMode &&
+                  (!canReview || _ownerId != myUserId.toString()))
+                const SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: Text(
+                      'Encrypted texts are unavailable on this phone.',
+                    ),
+                  ),
+                )
+              else if (privateMode)
+                PrivateTextBar(
+                  key: ValueKey((
+                    myUserId,
+                    widget.friendshipId,
+                    widget.friendId,
+                    thread,
+                  )),
+                  focus: _composerFocus,
+                  pending: thread.privateTextPending,
+                  send: (text) async {
+                    if (!_sameChat(thread) ||
+                        !thread.canReviewEncryption ||
+                        !thread.encryptionRequired ||
+                        thread.privateTextPending) {
+                      return false;
+                    }
+                    return thread.sendPrivateText(text);
+                  },
+                  retry: () async {
+                    if (!_sameChat(thread) ||
+                        !thread.canReviewEncryption ||
+                        !thread.privateTextPending) {
+                      return false;
+                    }
+                    return thread.retryPrivateText();
+                  },
+                  review: () => _reviewPhones(thread),
+                )
               else
                 PremiumChatInput(
                   key: ValueKey((myUserId, widget.friendId)),
@@ -1069,6 +1274,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                       ? null
                       : _openTicketSheet,
                   onSendText: (text) {
+                    if (!acceptsOrdinaryMessage()) return;
                     ref
                         .read(premiumChatProvider(params).notifier)
                         .sendTextMessage(
@@ -1089,6 +1295,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                   onSendSticker: !params.allowsStickers
                       ? null
                       : (assetPath) {
+                          if (!acceptsOrdinaryMessage()) return;
                           final sent = ref
                               .read(premiumChatProvider(params).notifier)
                               .sendSticker(
@@ -1107,6 +1314,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                           }
                         },
                   onSendFile: (file) {
+                    if (!acceptsOrdinaryMessage()) return;
                     ref
                         .read(premiumChatProvider(params).notifier)
                         .sendFile(
@@ -1129,6 +1337,161 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// This composer intentionally has no media picker, typing broadcast,
+/// quote, or regular send callback. The draft belongs only to this screen.
+class PrivateTextBar extends ConsumerStatefulWidget {
+  const PrivateTextBar({
+    super.key,
+    required this.focus,
+    required this.pending,
+    required this.send,
+    required this.retry,
+    required this.review,
+  });
+  final FocusNode focus;
+  final bool pending;
+  final Future<bool> Function(String) send;
+  final Future<bool> Function() retry;
+  final VoidCallback review;
+  @override
+  ConsumerState<PrivateTextBar> createState() => _PrivateTextBarState();
+}
+
+class _PrivateTextBarState extends ConsumerState<PrivateTextBar> {
+  final _draft = TextEditingController();
+  bool _busy = false;
+  bool _failed = false;
+  String? _attempted;
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit({required bool retry}) async {
+    if (!mounted || _busy || retry != widget.pending) return;
+    final value = _draft.text.trim();
+    if (!retry && value.isEmpty) return;
+    if (!retry) _attempted = value;
+    setState(() => _busy = true);
+    var accepted = false;
+    try {
+      accepted = await (retry ? widget.retry() : widget.send(value));
+    } catch (_) {
+      // Keep the draft until the server acknowledges this exact send.
+    }
+    if (!mounted) return;
+    if (accepted && _attempted == _draft.text.trim()) {
+      _draft.clear();
+      _attempted = null;
+    }
+    setState(() {
+      _busy = false;
+      _failed = !accepted;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ref.watch(themeProvider).colors;
+    final tier = azTierOf(context, ref);
+    final pending = widget.pending;
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!_busy && (_failed || pending))
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    pending
+                        ? 'Encrypted text unconfirmed.'
+                        : 'Could not send. Check both phones.',
+                    style: TextStyle(color: colors.textSecondary),
+                  ),
+                ),
+                TextButton(
+                  key: const ValueKey('friend-private-check'),
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: widget.review,
+                  child: const Text('Review'),
+                ),
+              ],
+            ),
+          Row(
+            children: [
+              Expanded(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: TextField(
+                    key: const ValueKey('friend-private-text'),
+                    focusNode: widget.focus,
+                    controller: _draft,
+                    minLines: 1,
+                    maxLines: 4,
+                    readOnly: _busy || pending,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    enableIMEPersonalizedLearning: false,
+                    enableSuggestions: false,
+                    autocorrect: false,
+                    style: messageInputStyle(colors.textPrimary),
+                    decoration: messageInputDecoration(
+                      hintColor: colors.textTertiary,
+                      hint: _busy ? 'Sending…' : 'Encrypted text',
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (pending)
+                IconButton(
+                  key: const ValueKey('friend-private-retry'),
+                  tooltip: 'Retry encrypted text',
+                  icon: Icon(HugeIconsStroke.refresh, color: colors.accent),
+                  onPressed: _busy ? null : () => _submit(retry: true),
+                )
+              else
+                ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _draft,
+                  builder: (context, value, child) {
+                    if (_busy || value.text.trim().isEmpty) {
+                      return IconButton(
+                        tooltip: 'Review phones',
+                        icon: const Icon(HugeIconsStroke.lockKey),
+                        onPressed: _busy ? null : widget.review,
+                      );
+                    }
+                    return AzamanSendButton(
+                      key: const ValueKey('friend-private-send'),
+                      animate:
+                          tier == AzTier.full &&
+                          !MediaQuery.disableAnimationsOf(context),
+                      accentColor: colors.accent,
+                      outlineColor: colors.onAccent,
+                      fillColor: colors.onAccent,
+                      onSend: () => _submit(retry: false),
+                      isDark: colors.isDark,
+                      size: 48,
+                      margin: EdgeInsets.zero,
+                    );
+                  },
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
