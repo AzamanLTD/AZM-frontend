@@ -5,6 +5,7 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/stock_overview.dart';
 import 'package:azaman/work/shop/stock_transfer_data.dart';
+import 'package:azaman/work/shop/stock_transfer_recovery.dart';
 import 'package:azaman/work/shop/till_branch.dart';
 import 'package:azaman/work/shop/till_scan_page.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
@@ -16,7 +17,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-typedef _Scope = ({String user, String profile, String store, String? branch});
+typedef _Scope = TransferScope;
 
 final transferScannerProvider =
     Provider<Future<String?> Function(BuildContext)>(
@@ -60,34 +61,40 @@ final _scope = Provider.autoDispose.family<_Scope?, String>((ref, store) {
 });
 
 final stockTransfersProvider = FutureProvider.autoDispose
-    .family<TransferBoard, String>((ref, store) {
+    .family<TransferBoard, String>((ref, store) async {
       // A new grant can cover different outlets with the same store rights.
       ref.watch(staffAccessProvider);
-      if (ref.watch(_scope(store)) == null) {
+      final scope = ref.watch(_scope(store));
+      if (scope == null) {
         throw StateError('Select a shop with stock permissions.');
       }
-      return StockTransferApi(ref.watch(apiClientProvider), store).load();
+      final recovery = ref.watch(transferRecoveryProvider(scope));
+      final board = await StockTransferApi(
+        ref.watch(apiClientProvider),
+        store,
+      ).load();
+      await recovery.load();
+      recovery.visible(board);
+      return board;
     });
 
-// Hold an uncertain write in memory across station switches. Only this worker
-// at this branch can explicitly retry the exact action. Never resend on load.
+// Only the signed-in worker at the reviewed branch can explicitly retry.
+// Loading the board or restoring a saved request never sends a transfer.
 typedef _Attempt = ({TransferOrder order, bool busy});
-// Hidden attempts must neither block the worker's remaining routes nor be
-// overwritten by work there. Restore the original key only on a matching board.
-final _attempts = StateProvider.family<Map<TransferOrder, bool>, _Scope>(
-  (ref, key) => const {},
+final _sending = StateProvider.family<Set<TransferOrder>, _Scope>(
+  (ref, key) => const <TransferOrder>{},
 );
 
 _Attempt? _visibleAttempt(
-  Map<TransferOrder, bool> attempts,
+  Set<TransferOrder> sending,
+  TransferRecovery recovery,
   TransferBoard board,
 ) {
-  for (final entry in attempts.entries) {
-    if (entry.key.visibleOn(board)) {
-      return (order: entry.key, busy: entry.value);
-    }
+  for (final order in sending) {
+    if (order.visibleOn(board)) return (order: order, busy: true);
   }
-  return null;
+  final restored = recovery.visible(board);
+  return restored == null ? null : (order: restored, busy: false);
 }
 
 final _submit = Provider.family<Future<String?> Function(TransferOrder), _Scope>((
@@ -104,44 +111,74 @@ final _submit = Provider.family<Future<String?> Function(TransferOrder), _Scope>
     if (snapshot.isLoading || board == null || !order.visibleOn(board)) {
       return null;
     }
-    final pending = ref.read(_attempts(scope).notifier);
-    final last = _visibleAttempt(pending.state, board);
-    if (last != null && (last.busy || last.order != order)) return null;
-    pending.state = {...pending.state, order: true};
-    BranchTransfer saved;
+    final sending = ref.read(_sending(scope).notifier);
+    final recovery = ref.read(transferRecoveryProvider(scope));
+    final last = _visibleAttempt(sending.state, recovery, board);
+    if (last != null &&
+        (last.busy || last.order.requestId != order.requestId)) {
+      return null;
+    }
+    final grant = ref.read(staffAccessProvider).asData?.value;
+    final client = ref.read(apiClientProvider);
+    sending.state = {...sending.state, order};
+    Future<bool> retire() async {
+      try {
+        await recovery.retire(order);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
     try {
-      saved = await StockTransferApi(
-        ref.read(apiClientProvider),
-        store,
-      ).submit(order);
-    } catch (error) {
-      if (disposed) return null;
-      if (error is ApiException &&
-          const {400, 401, 403, 404, 409}.contains(error.statusCode)) {
+      try {
+        await recovery.prepare(order);
+      } catch (_) {
+        return 'Transfer not sent. Check secure storage and try again.';
+      }
+      // An account, grant or board can be replaced while storage is busy.
+      if (disposed ||
+          scope != ref.read(_scope(store)) ||
+          !identical(grant, ref.read(staffAccessProvider).asData?.value) ||
+          !identical(client, ref.read(apiClientProvider)) ||
+          ref.read(stockTransfersProvider(store)).isLoading ||
+          ref.read(stockTransfersProvider(store)).asData?.value != board) {
+        if (last == null) await retire();
+        return null;
+      }
+      final BranchTransfer saved;
+      try {
+        saved = await StockTransferApi(client, store).submit(order);
+      } catch (error) {
+        if (error is! ApiException ||
+            !const {400, 401, 403, 404, 409}.contains(error.statusCode)) {
+          return null;
+        }
         final denied = ApiClient.sessionRefusedBy(error.statusCode);
-        // Losing access on a retry says nothing about the original write.
-        pending.state = denied && last != null
-            ? {...pending.state, order: false}
-            : ({...pending.state}..remove(order));
+        if (!denied || last == null) await retire();
+        if (disposed) return null;
         ref.invalidate(stockTransfersProvider(store));
         if (denied) ref.invalidate(staffAccessProvider);
         return 'Transfer not confirmed. Check branch access and the latest quantities.';
       }
-      pending.state = {...pending.state, order: false};
-      return null;
+      final cleared = await retire();
+      if (disposed) return null;
+      ref.invalidate(stockTransfersProvider(store));
+      ref.invalidate(lowStockProvider(store));
+      ref.invalidate(stockOverviewProvider(store));
+      ref.invalidate(
+        workShelfProvider((bizId: scope.profile, workplaceId: store)),
+      );
+      for (final kind in StockHistoryKind.values) {
+        ref.invalidate(stockHistoryProvider((workplaceId: store, kind: kind)));
+      }
+      if (!cleared) {
+        return 'Transfer confirmed. Check device storage before leaving.';
+      }
+      return '${saved.state} · ${saved.remaining} in transit';
+    } finally {
+      if (!disposed) sending.state = {...sending.state}..remove(order);
     }
-    if (disposed) return null;
-    pending.state = {...pending.state}..remove(order);
-    ref.invalidate(stockTransfersProvider(store));
-    ref.invalidate(lowStockProvider(store));
-    ref.invalidate(stockOverviewProvider(store));
-    ref.invalidate(
-      workShelfProvider((bizId: scope.profile, workplaceId: store)),
-    );
-    for (final kind in StockHistoryKind.values) {
-      ref.invalidate(stockHistoryProvider((workplaceId: store, kind: kind)));
-    }
-    return '${saved.state} · ${saved.remaining} in transit';
   };
 });
 
@@ -267,7 +304,12 @@ class _EditorState extends ConsumerState<_Editor> {
         ModalRoute.of(context)?.isCurrent == true &&
         scope == ref.read(_scope(scope.store)) &&
         board == ref.read(stockTransfersProvider(scope.store)).asData?.value &&
-        _visibleAttempt(ref.read(_attempts(scope)), board) == null &&
+        _visibleAttempt(
+              ref.read(_sending(scope)),
+              ref.read(transferRecoveryProvider(scope)),
+              board,
+            ) ==
+            null &&
         draft == (action, source, destination, size, prior, qty) &&
         review == null;
     if (_scanning || qty >= limit || qty >= 1000000 || !current()) return;
@@ -339,8 +381,12 @@ class _EditorState extends ConsumerState<_Editor> {
     final scope = widget.scope;
     final snapshot = ref.read(stockTransfersProvider(scope.store));
     if (snapshot.isLoading || snapshot.asData?.value != widget.board) return;
-    final attempt = _visibleAttempt(ref.read(_attempts(scope)), widget.board);
-    if (order != (attempt?.order ?? review)) return;
+    final attempt = _visibleAttempt(
+      ref.read(_sending(scope)),
+      ref.read(transferRecoveryProvider(scope)),
+      widget.board,
+    );
+    if (order.requestId != (attempt?.order ?? review)?.requestId) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final result = await ref.read(_submit(scope))(order);
     if (!mounted ||
@@ -393,7 +439,8 @@ class _EditorState extends ConsumerState<_Editor> {
   @override
   Widget build(BuildContext context) {
     final attempt = _visibleAttempt(
-      ref.watch(_attempts(widget.scope)),
+      ref.watch(_sending(widget.scope)),
+      ref.watch(transferRecoveryProvider(widget.scope)),
       widget.board,
     );
     final order = attempt?.order ?? review;

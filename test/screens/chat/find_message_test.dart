@@ -4,9 +4,11 @@ import 'dart:async';
 
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/chat/message_search_screen.dart';
+import 'package:azaman/screens/friends/friend_chat_gate.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/services/chat_files.dart';
@@ -228,6 +230,60 @@ void main() {
       expect(lit(tester, id), isTrue);
       await end(tester);
     });
+  }
+
+  for (final stacked in [false, true]) {
+    testWidgets(
+      'a search link opens the result through the friend gate (stacked $stacked)',
+      (tester) async {
+        const home = Scaffold(body: Text('Home'));
+        const link = '/chat/f1/search';
+        final router = GoRouter(
+          initialLocation: stacked ? '/' : link,
+          routes: [
+            GoRoute(path: '/', builder: (_, _) => home),
+            GoRoute(
+              path: '/chat/:conversationId/search',
+              builder: (_, state) {
+                expect(state.extra, isNull);
+                return MessageSearchScreen(
+                  conversationId: state.pathParameters['conversationId'],
+                );
+              },
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        if (stacked) server.directMode['encryptionPending'] = true;
+        await open(tester, home, router: router);
+        if (stacked) {
+          unawaited(router.push<void>(link));
+          await settle(tester);
+        }
+        final context = tester.element(find.byType(MessageSearchScreen));
+        expect(Navigator.of(context).canPop(), stacked);
+        final container = ProviderScope.containerOf(context, listen: false);
+        container.read(friendProvider).friends = [
+          {'friendshipId': 'f1', 'friend': server.person, 'blockedByMe': false},
+        ];
+        final id = stacked ? 213 : 77;
+        await tester.enterText(find.byType(TextField), 'message $id');
+        await settle(tester);
+        expect(server.searches, hasLength(stacked ? 0 : 1));
+        await tester.tap(find.byKey(ValueKey('found-m$id')));
+        await settle(tester);
+        expect(find.byType(FriendChatGate), findsOneWidget);
+        final chat = tester.widget<FriendChatScreen>(
+          find.byType(FriendChatScreen),
+        );
+        expect(chat.friendshipId, 'f1');
+        expect(chat.friendId, friend);
+        expect(chat.messageId, 'm$id');
+        expectOnScreen(tester, id);
+        expect(lit(tester, id), isTrue);
+        await end(tester);
+      },
+    );
   }
 
   const directSearch = MessageSearchScreen(conversationId: 'f1');

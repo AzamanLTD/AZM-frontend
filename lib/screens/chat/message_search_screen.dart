@@ -47,7 +47,12 @@ class MessageSearchScreen extends ConsumerWidget {
       );
     }
     if (conversationContext == 'group') {
-      return _Search(key: ValueKey(id), conversationId: id, group: true);
+      return _Search(
+        key: ValueKey(id),
+        conversationId: id,
+        group: true,
+        returnToChat: true,
+      );
     }
     final provider = premiumChatProvider(
       ChatContextParams(context: ChatContext.friend, contextId: id),
@@ -78,6 +83,7 @@ class MessageSearchScreen extends ConsumerWidget {
     return _Search(
       key: ValueKey((thread, mode)),
       conversationId: id,
+      returnToChat: conversationContext == 'direct',
       canOpen: (messageId) =>
           thread.friendSearch == mode && thread.canOpenFriendResult(messageId),
       loaded: mode == FriendSearch.onDevice ? state.messages : null,
@@ -89,12 +95,14 @@ class _Search extends ConsumerStatefulWidget {
   const _Search({
     required super.key,
     required this.conversationId,
+    required this.returnToChat,
     this.group = false,
     this.loaded,
     this.canOpen,
   });
 
   final String conversationId;
+  final bool returnToChat;
   final bool group;
   final List<ChatMessage>? loaded;
   final bool Function(String)? canOpen;
@@ -228,16 +236,16 @@ class _SearchState extends ConsumerState<_Search> {
               final id = found[i].id;
               if (widget.canOpen?.call(id) == false) return;
               final navigator = Navigator.of(context);
-              if (navigator.canPop()) {
+              if (widget.returnToChat && navigator.canPop()) {
                 navigator.pop(id);
               } else if (!widget.group) {
-                // A restored search has no chat below it to receive the id.
+                // A link can open above any screen. Only a chat that pushed
+                // this search explicitly can receive a message ID by popping.
+                final friendship = widget.conversationId;
                 navigator.push(
                   MaterialPageRoute<void>(
-                    builder: (_) => FriendChatGate(
-                      friendshipId: widget.conversationId,
-                      messageId: id,
-                    ),
+                    builder: (_) =>
+                        FriendChatGate(friendshipId: friendship, messageId: id),
                   ),
                 );
               }

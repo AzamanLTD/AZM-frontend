@@ -10,6 +10,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/stock_transfer_data.dart';
+import 'package:azaman/work/shop/stock_transfer_recovery.dart';
 import 'package:azaman/work/shop/stock_transfers.dart';
 import 'package:azaman/work/shop/till_branch.dart';
 import 'package:azaman/work/shop/till_scan_page.dart';
@@ -145,8 +146,37 @@ class _Api extends ApiClient {
 }
 
 class _Auth extends AuthProvider {
+  _Auth(this.worker);
+  final String worker;
   @override
-  User get user => User.fromJson({'id': 'staff', 'token': 'test'});
+  User get user => User.fromJson({'id': worker, 'token': 'test'});
+}
+
+class _Storage implements TransferStorage {
+  final values = <String, String>{};
+  Completer<void>? saving;
+  bool failWrite = false;
+  bool failRead = false;
+  bool failDelete = false;
+
+  @override
+  Future<String?> read(String key) async {
+    if (failRead) throw StateError('Locked');
+    return values[key];
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    if (saving != null) await saving!.future;
+    if (failWrite) throw StateError('Full');
+    values[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    if (failDelete) throw StateError('Unavailable');
+    values.remove(key);
+  }
 }
 
 StaffAccess _access({bool allowed = true, String store = 'shop'}) =>
@@ -168,6 +198,8 @@ Future<void> _pump(
   WidgetTester tester,
   _Api api, {
   Future<String?> Function(BuildContext)? scan,
+  _Storage? storage,
+  String worker = 'staff',
 }) async {
   tester.view.physicalSize = const Size(320, 2400);
   tester.view.devicePixelRatio = 1;
@@ -177,7 +209,8 @@ Future<void> _pump(
     ProviderScope(
       overrides: [
         themeProvider.overrideWith((_) => ThemeProvider()),
-        authProvider.overrideWith((_) => _Auth()),
+        authProvider.overrideWith((_) => _Auth(worker)),
+        transferStorageProvider.overrideWithValue(storage ?? _Storage()),
         apiClientProvider.overrideWithValue(api),
         if (scan != null) transferScannerProvider.overrideWithValue(scan),
         workBusinessIdProvider.overrideWith((ref) => ref.watch(_currentStore)),
@@ -225,6 +258,170 @@ ProviderContainer _root(WidgetTester tester) => ProviderScope.containerOf(
 );
 
 void main() {
+  Future<void> reopen(
+    WidgetTester tester,
+    _Api api,
+    _Storage storage, {
+    String worker = 'staff',
+  }) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _frames(tester);
+    await _pump(tester, api, storage: storage, worker: worker);
+    await _tap(tester, 'Transfers');
+  }
+
+  Future<void> sendReturn(WidgetTester tester) async {
+    await _tap(tester, 'Return');
+    await tester.enterText(find.byType(TextField), '1');
+    await _frames(tester);
+    await _tap(tester, 'Review');
+    await _tap(tester, 'Confirm return');
+  }
+
+  testWidgets(
+    'a lost reply survives restart only for the original worker on an authorized board',
+    (tester) async {
+      final storage = _Storage();
+      final api = _Api()
+        ..transfer = _transfer
+        ..fail = 503;
+      await reopen(tester, api, storage);
+      await sendReturn(tester);
+      final first = api.calls.single;
+      expect(storage.values.values.single, contains(first.key!));
+      for (final sensitive in [
+        'Town',
+        'Hill',
+        'Shirt',
+        'A1',
+        'B1',
+        '0123',
+        'staff',
+        'test',
+      ]) {
+        expect(
+          storage.values.values.single,
+          isNot(contains(jsonEncode(sensitive))),
+        );
+      }
+      await reopen(tester, api, storage, worker: 'other');
+      expect(find.text('Retry transfer'), findsNothing);
+      api.transfer = null;
+      await reopen(tester, api, storage);
+      expect(find.text('Retry transfer'), findsNothing);
+      // A colleague has received another unit since the first submission.
+      api.transfer = {
+        ..._transfer,
+        'receivedQty': 1,
+        'returnedQty': 1,
+        'remainingQty': 1,
+      };
+      api.fail = null;
+      await reopen(tester, api, storage);
+      expect(find.text('Retry transfer'), findsOneWidget);
+      expect(api.calls, hasLength(1));
+      storage.failDelete = true;
+      await _tap(tester, 'Retry transfer');
+      expect(api.calls.last.key, first.key);
+      expect(api.calls.last.path, first.path);
+      expect(api.calls.last.body, first.body);
+      expect(api.calls.last.body['expectedRemaining'], 3);
+      await reopen(tester, api, storage);
+      expect(find.text('Retry transfer'), findsNothing);
+      expect(api.calls, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'a grant replacement during persistence cancels the unsent transfer',
+    (tester) async {
+      final storage = _Storage()..saving = Completer<void>();
+      final api = _Api()..transfer = _transfer;
+      await reopen(tester, api, storage);
+      await sendReturn(tester);
+      expect(api.calls, isEmpty);
+      _root(tester).read(_accessState.notifier).state = _access();
+      await _frames(tester);
+      storage.saving!.complete();
+      await _frames(tester);
+      expect(api.calls, isEmpty);
+      await reopen(tester, api, storage);
+      expect(find.text('Retry transfer'), findsNothing);
+      expect(api.calls, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'unreadable or unwritable secure storage never sends an untracked transfer',
+    (tester) async {
+      final storage = _Storage()..failRead = true;
+      final api = _Api()..transfer = _transfer;
+      await reopen(tester, api, storage);
+      expect(find.text('Retry transfers'), findsOneWidget);
+      expect(find.text('Return'), findsNothing);
+      storage.failRead = false;
+      storage.failWrite = true;
+      await _tap(tester, 'Retry transfers');
+      await sendReturn(tester);
+      expect(api.calls, isEmpty);
+      expect(find.textContaining('Transfer not sent'), findsOneWidget);
+      expect(find.text('Retry transfer'), findsNothing);
+      expect(storage.values, isEmpty);
+    },
+  );
+
+  test(
+    'the same sold-out dispatch is restored only within its exact scope',
+    () async {
+      final storage = _Storage();
+      const scope = (
+        user: 'staff',
+        store: 'shop',
+        profile: 'BIZ-shop',
+        branch: 'town',
+      );
+      final original = TransferRecovery(storage, scope);
+      final source = BranchStock.read(_a), destination = BranchStock.read(_b);
+      final order = TransferOrder.dispatch(
+        source,
+        destination,
+        quantity: 3,
+        size: 'M',
+      );
+      await original.load();
+      await original.prepare(order);
+      final empty = BranchStock.read({
+        ..._a,
+        'stockQty': 0,
+        'sizes': [
+          {'name': 'M', 'left': 0},
+          {'name': 'S', 'left': 0},
+        ],
+      });
+      final TransferBoard board = (
+        products: [empty, destination],
+        transfers: [],
+      );
+      for (final selection in <TransferScope>[
+        (user: 'other', store: 'shop', profile: 'BIZ-shop', branch: 'town'),
+        (user: 'staff', store: 'other', profile: 'BIZ-shop', branch: 'town'),
+        (user: 'staff', store: 'shop', profile: 'other', branch: 'town'),
+        (user: 'staff', store: 'shop', profile: 'BIZ-shop', branch: 'hill'),
+        (user: 'staff', store: 'shop', profile: 'BIZ-shop', branch: null),
+      ]) {
+        final different = TransferRecovery(storage, selection);
+        await different.load();
+        expect(different.visible(board), isNull);
+      }
+      final restored = TransferRecovery(storage, scope);
+      await restored.load();
+      expect(restored.visible((products: [empty], transfers: [])), isNull);
+      expect(restored.visible(board)!.body, order.body);
+      await restored.retire(order);
+      expect(storage.values, isEmpty);
+    },
+  );
+
   test('the stock camera requires exactly one readable label', () {
     String? scan(List<String?> codes) => singleStockCode(
       BarcodeCapture(
