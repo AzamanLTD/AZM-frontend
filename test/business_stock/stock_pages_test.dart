@@ -1186,6 +1186,176 @@ void main() {
       expect(find.text('It is on the shelf.'), findsOneWidget);
     });
 
+    for (final response in ['same', 'swapped', 'reordered', 'duplicate']) {
+      final rejected = response == 'swapped' || response == 'duplicate';
+      testWidgets(
+        'different batches by size require an exact receipt ($response)',
+        (t) async {
+          final shop = await open(t, [
+            traced({
+              'unitsPerPack': 2,
+              'sizes': ['S', 'M', 'XL'],
+            }),
+          ]);
+          await tapKey(t, 'receive-everything');
+          await typeIn(t, 'size-l1-S', '5');
+          await typeIn(t, 'size-l1-M', '5');
+          expect(byKey('receive-size-details-l1-XL'), findsNothing);
+          for (final (size, code, day) in [
+            ('S', 'S-21', '2028-02-29'),
+            ('M', 'M-42', '2028-03-19'),
+          ]) {
+            await tapKey(t, 'receive-size-details-l1-$size');
+            await typeIn(t, 'receive-batch-l1-$size', ' $code ');
+            await typeIn(t, 'receive-date-l1-$size', day);
+            await tapKey(t, 'receive-size-details-l1-$size');
+          }
+          await tapKey(t, 'receive-next');
+          await tapKey(t, 'paid-yes');
+          Json trace({required bool reverse}) => {
+            'l1': {
+              'locationId': 'loc-1',
+              'batches': [
+                {
+                  'quantity': 5,
+                  'size': 'S',
+                  'batch': reverse ? 'M-42' : 'S-21',
+                  'bestBefore': reverse ? '2028-03-19' : '2028-02-29',
+                },
+                {
+                  'quantity': 5,
+                  'size': 'M',
+                  'batch': reverse ? 'S-21' : 'M-42',
+                  'bestBefore': reverse ? '2028-02-29' : '2028-03-19',
+                },
+              ],
+            },
+          };
+          if (response != 'same') {
+            final reply = trace(reverse: response == 'swapped');
+            final batches = reply['l1']['batches'] as List;
+            if (response == 'reordered') {
+              reply['l1']['batches'] = batches.reversed.toList();
+            }
+            if (response == 'duplicate') batches[1] = batches.first;
+            shop.receiptTraceReply = {'receiptTrace': reply};
+          }
+          await tapKey(t, 'receive-next');
+          expect(shop.said.first.body, {
+            'status': 'RECEIVED',
+            'sizes': {
+              'l1': {'S': 5, 'M': 5},
+            },
+            'receiptTrace': trace(reverse: false),
+          });
+          expect(shop.said.map((s) => s.path), [
+            '/retail/purchase-orders/1',
+            if (!rejected) '/finance/spending',
+          ]);
+          expect(
+            byKey('receive-error'),
+            rejected ? findsOneWidget : findsNothing,
+          );
+          expect(
+            find.text('It is on the shelf.'),
+            rejected ? findsNothing : findsOneWidget,
+          );
+        },
+      );
+    }
+
+    testWidgets(
+      'a changed batch never inherits a date and clearing it restores both line defaults',
+      (t) async {
+        final shop = await open(t, [
+          traced({
+            'sizes': ['S', 'M', 'L'],
+          }),
+        ]);
+        await tapKey(t, 'receive-line-l1');
+        await typeIn(t, 'receive-batch-l1', 'Shared');
+        await typeIn(t, 'receive-date-l1', '2029-01-01');
+        await tapKey(t, 'receive-everything');
+        await typeIn(t, 'size-l1-S', '1');
+        await typeIn(t, 'size-l1-M', '2');
+        await typeIn(t, 'size-l1-L', '2');
+        await tapKey(t, 'receive-size-details-l1-M');
+        await typeIn(t, 'receive-batch-l1-M', 'Medium');
+        await tapKey(t, 'receive-size-details-l1-M');
+        await tapKey(t, 'receive-size-details-l1-L');
+        await typeIn(t, 'receive-date-l1-L', '2029-03-02');
+        await typeIn(t, 'receive-date-l1-L', '');
+        await tapKey(t, 'receive-next');
+        await tapKey(t, 'paid-no');
+        await tapKey(t, 'receive-next');
+        expect(shop.last.body['receiptTrace'], {
+          'l1': {
+            'locationId': 'loc-1',
+            'batches': [
+              {
+                'quantity': 1,
+                'size': 'S',
+                'batch': 'Shared',
+                'bestBefore': '2029-01-01',
+              },
+              {'quantity': 2, 'size': 'M', 'batch': 'Medium'},
+              {
+                'quantity': 2,
+                'size': 'L',
+                'batch': 'Shared',
+                'bestBefore': '2029-01-01',
+              },
+            ],
+          },
+        });
+      },
+    );
+
+    testWidgets(
+      'all received sizes need valid details once one size is traced',
+      (t) async {
+        final shop = await open(t, [
+          traced({
+            'sizes': ['S', 'M'],
+          }),
+        ]);
+        await tapKey(t, 'receive-everything');
+        await typeIn(t, 'size-l1-S', '2');
+        await typeIn(t, 'size-l1-M', '3');
+        await tapKey(t, 'receive-size-details-l1-S');
+        await typeIn(t, 'receive-date-l1-S', '2027-02-29');
+        await settle(t);
+        await tapKey(t, 'receive-size-details-l1-S');
+        expect(byKey('receive-date-l1-S'), findsNothing);
+        await tapKey(t, 'receive-next');
+        expect(find.textContaining('real best-before date'), findsOneWidget);
+        await typeIn(t, 'receive-date-l1-S', '2027-02-28');
+        await settle(t);
+        await tapKey(t, 'receive-size-details-l1-S');
+        expect(byKey('receive-date-l1-S'), findsNothing);
+        await tapKey(t, 'receive-next');
+        expect(find.textContaining('every received size'), findsOneWidget);
+        expect(byKey('paid-yes'), findsNothing);
+        expect(shop.said, isEmpty);
+        await typeIn(t, 'receive-batch-l1-M', 'Unused');
+        await typeIn(t, 'size-l1-M', '0');
+        await typeIn(t, 'size-l1-S', '5');
+        expect(byKey('receive-size-details-l1-M'), findsNothing);
+        await settle(t);
+        await tapKey(t, 'receive-next');
+        await tapKey(t, 'paid-no');
+        await tapKey(t, 'receive-next');
+        expect(shop.last.body['receiptTrace'], {
+          'l1': {
+            'locationId': 'loc-1',
+            'batches': [
+              {'quantity': 5, 'size': 'S', 'bestBefore': '2027-02-28'},
+            ],
+          },
+        });
+      },
+    );
+
     testWidgets(
       'invalid dates and oversized lot codes are never silently changed',
       (t) async {

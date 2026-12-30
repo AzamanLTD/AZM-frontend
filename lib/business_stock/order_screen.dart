@@ -383,6 +383,10 @@ class _BatchFields {
   String get reference => batch.text.trim();
   String get bestBefore => date.text.trim();
   bool get empty => reference.isEmpty && bestBefore.isEmpty;
+  String get summary => [
+    if (reference.isNotEmpty) 'Batch $reference',
+    if (bestBefore.isNotEmpty) 'Best before $bestBefore',
+  ].join('\n');
 
   String? get error {
     if (reference.runes.length > 64 ||
@@ -428,6 +432,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   bool _missing = false;
   final _sizes = <String, Map<String, TextEditingController>>{};
   final _batches = <String, _BatchFields>{};
+  final _sizeBatches = <(String, String), _BatchFields>{};
   // A receipt, its item counter and a possible expense belong to the worker
   // and grant that opened this particular delivery. Never resume it for a
   // second worker, even when both have the same rights at the same shop.
@@ -509,7 +514,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   @override
   void dispose() {
     _expired.dispose();
-    for (final fields in _batches.values) {
+    for (final fields in [..._batches.values, ..._sizeBatches.values]) {
       fields.dispose();
     }
     for (final fields in _sizes.values) {
@@ -543,7 +548,33 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         return;
       }
     }
-    if (_at + 1 < _asks.length) {
+    final asks = _asks;
+    for (var i = 0; i <= _at && i < asks.length; i++) {
+      final line = asks[i].line;
+      if (line == null || line.traceOutlet == null) continue;
+      final sizes = _receivedSizes(line);
+      if (!sizes.keys.any((size) => _detailsFor(line, size) != null)) continue;
+      if (sizes.length > 100) {
+        _go(i);
+        setState(() => _error = 'A line can have at most 100 batch entries.');
+        return;
+      }
+      for (final size in sizes.keys) {
+        final details = _detailsFor(line, size);
+        final error = details == null
+            ? 'Enter a batch or best-before date for every received size, or clear them all.'
+            : details.error;
+        if (error == null) continue;
+        _go(i);
+        setState(() {
+          _sizeBatches.putIfAbsent((line.id, size), _BatchFields.new).expanded =
+              true;
+          _error = '$size. $error';
+        });
+        return;
+      }
+    }
+    if (_at + 1 < asks.length) {
       _go(_at + 1);
     } else {
       _save();
@@ -558,6 +589,20 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   int _shared(OrderLine l) =>
       _fields(l).values.fold(0, (sum, c) => sum + (int.tryParse(c.text) ?? 0));
 
+  Map<String, int> _receivedSizes(OrderLine line) => {
+    for (final MapEntry(:key, :value) in _fields(line).entries)
+      if ((int.tryParse(value.text) ?? 0) > 0) key: int.parse(value.text),
+  };
+
+  // A different batch must not silently inherit the previous batch's date.
+  // Clearing both size fields restores the common details for this line.
+  _BatchFields? _detailsFor(OrderLine line, [String? size]) {
+    final local = size == null ? null : _sizeBatches[(line.id, size)];
+    if (local != null && !local.empty) return local;
+    final shared = _batches[line.id];
+    return shared == null || shared.empty ? null : shared;
+  }
+
   Future<void> _save() async {
     if (_busy || _denied) return;
     if (!_allowed('retail.manage') || !_o.open || _o.lines.isEmpty) {
@@ -566,32 +611,24 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     }
     final sizes = {
       for (final l in _o.lines)
-        if (l.sizes != null && _of(l) > 0)
-          l.id: {
-            for (final MapEntry(:key, :value) in _fields(l).entries)
-              if ((int.tryParse(value.text) ?? 0) > 0)
-                key: int.parse(value.text),
-          },
+        if (l.sizes != null && _of(l) > 0) l.id: _receivedSizes(l),
     };
     final trace = <String, dynamic>{};
     for (final line in _o.lines) {
       final outlet = line.traceOutlet;
-      final fields = _batches[line.id];
       final count = _of(line);
-      if (outlet == null || fields == null || fields.empty || count == 0) {
-        continue;
-      }
+      if (outlet == null || count == 0) continue;
       final bySize = sizes[line.id];
-      trace[line.id] = {
-        'locationId': outlet.id,
-        'batches': [
-          if (bySize == null)
-            fields.entry(line.units(count))
-          else
-            for (final size in bySize.entries)
-              fields.entry(size.value, size: size.key),
-        ],
-      };
+      final batches = [
+        if (bySize == null)
+          ?_detailsFor(line)?.entry(line.units(count))
+        else
+          for (final size in bySize.entries)
+            ?_detailsFor(line, size.key)?.entry(size.value, size: size.key),
+      ];
+      if (batches.isNotEmpty) {
+        trace[line.id] = {'locationId': outlet.id, 'batches': batches};
+      }
     }
     final paid = _isPaid == true && _asksPaid;
     final cost = _cost;
@@ -779,20 +816,22 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   String? _traceLabel(OrderLine line) {
     final outlet = line.traceOutlet;
     if (outlet == null) return null;
-    final fields = _batches[line.id];
-    return [
-      outlet.name,
-      if (fields == null || fields.empty)
-        'Add batch or best-before date (optional)'
-      else ...[
-        if (fields.reference.isNotEmpty) 'Batch ${fields.reference}',
-        if (fields.bestBefore.isNotEmpty) 'Best before ${fields.bestBefore}',
-      ],
-    ].join('\n');
+    final details =
+        _detailsFor(line)?.summary ??
+        'Add batch or best-before date (optional)';
+    return '${outlet.name}\n$details';
   }
 
-  Widget _batchInputs(OrderLine line, AzTwoTone tone, SettingsLook look) {
-    final fields = _batches[line.id]!;
+  Widget _batchInputs(
+    OrderLine line,
+    AzTwoTone tone,
+    SettingsLook look, {
+    String? size,
+  }) {
+    final fields = size == null
+        ? _batches[line.id]!
+        : _sizeBatches[(line.id, size)]!;
+    final key = size == null ? line.id : '${line.id}-$size';
     void changed() => setState(() => _error = null);
     return AbsorbPointer(
       absorbing: _busy,
@@ -802,12 +841,16 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Only enter details that apply to every unit received on this line.',
+              size != null
+                  ? 'These details replace both line fields for $size. Clear both to use the line details.'
+                  : line.sizes != null
+                  ? 'These details apply to all sizes unless you change them on the sizes step.'
+                  : 'Only enter details that apply to every unit received on this line.',
               style: TextStyle(color: look.quietInk),
             ),
             const SizedBox(height: 10),
             StepField(
-              key: ValueKey('receive-batch-${line.id}'),
+              key: ValueKey('receive-batch-$key'),
               tone: tone,
               look: look,
               controller: fields.batch,
@@ -817,7 +860,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
             ),
             const SizedBox(height: 10),
             StepField(
-              key: ValueKey('receive-date-${line.id}'),
+              key: ValueKey('receive-date-$key'),
               tone: tone,
               look: look,
               controller: fields.date,
@@ -1016,6 +1059,8 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
 
   Widget _sizesPage(AzTwoTone tone, SettingsLook look, OrderLine l) {
     final units = l.units(_of(l)), shared = _shared(l), left = units - shared;
+    final received = _receivedSizes(l);
+    final tracing = received.keys.any((size) => _detailsFor(l, size) != null);
     return Column(
       key: ValueKey('receive-sizes-${l.id}'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1029,18 +1074,82 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
               ? '$units came. $left still to share out.'
               : 'That is ${-left} too many: $units came.',
         ),
+        if (l.traceOutlet != null && received.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              _traceLabel(l)!,
+              style: TextStyle(color: look.quietInk),
+            ),
+          ),
         for (final MapEntry(key: size, value: field) in _fields(l).entries)
           Padding(
+            key: ValueKey(('allocation', l.id, size)),
             padding: const EdgeInsets.only(bottom: 10),
-            child: StepField(
-              key: ValueKey('size-${l.id}-$size'),
-              tone: tone,
-              look: look,
-              controller: field,
-              label: size,
-              keyboard: TextInputType.number,
-              only: _whole,
-              onChanged: () => setState(() {}),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: StepField(
+                        key: ValueKey('size-${l.id}-$size'),
+                        tone: tone,
+                        look: look,
+                        controller: field,
+                        label: size,
+                        keyboard: TextInputType.number,
+                        only: _whole,
+                        onChanged: () => setState(() => _error = null),
+                      ),
+                    ),
+                    if (l.traceOutlet != null && received.containsKey(size))
+                      Semantics(
+                        label: 'Batch details for $size',
+                        expanded: _sizeBatches[(l.id, size)]?.expanded == true,
+                        child: TextButton(
+                          key: ValueKey('receive-size-details-${l.id}-$size'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(56, 48),
+                            foregroundColor: look.ink,
+                          ),
+                          onPressed: _busy
+                              ? null
+                              : () {
+                                  setState(() {
+                                    final key = (l.id, size);
+                                    final fields = _sizeBatches[key];
+                                    if (fields == null) {
+                                      _sizeBatches[key] = _BatchFields();
+                                    } else {
+                                      fields.expanded = !fields.expanded;
+                                    }
+                                  });
+                                },
+                          child: Text(
+                            _sizeBatches[(l.id, size)]?.expanded == true
+                                ? 'Done'
+                                : 'Batch',
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                if (l.traceOutlet != null && received.containsKey(size)) ...[
+                  if (_sizeBatches[(l.id, size)]?.expanded == true)
+                    _batchInputs(l, tone, look, size: size)
+                  else if (_sizeBatches[(l.id, size)]?.empty == false)
+                    Text(
+                      _sizeBatches[(l.id, size)]!.summary,
+                      style: TextStyle(color: look.quietInk),
+                    )
+                  else if (tracing && _detailsFor(l, size) == null)
+                    Text(
+                      'Add a batch or best-before date for $size',
+                      style: TextStyle(color: look.quietInk),
+                    ),
+                ],
+              ],
             ),
           ),
         _buttons(look, ready: left == 0),
