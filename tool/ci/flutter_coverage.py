@@ -46,12 +46,14 @@ def run(files, output):
     output.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         reports = []
-        # Reproduce the Linux engine shutdown failure in a fresh process,
-        # without losing diagnostics or skipping the suite or its coverage.
-        labs = "test/labs/settings_labs_entry_test.dart"
-        separate = [labs] if labs in files else []
-        remaining = [path for path in files if path != labs]
-        batches = [separate] if separate else []
+        # These full-app tests hit Linux engine shutdown failures during
+        # coverage collection. Give each a fresh tester and retain its LCOV.
+        isolated = {
+            "test/labs/settings_labs_entry_test.dart",
+            "test/launch/launch_router_test.dart",
+        }
+        batches = [[path] for path in files if path in isolated]
+        remaining = [path for path in files if path not in isolated]
         batches.extend(remaining[i:i + 80] for i in range(0, len(remaining), 80))
         for start, batch in enumerate(batches):
             report = Path(folder) / f"{start}.info"
