@@ -99,6 +99,7 @@ class CounterTrip {
     this.capacity,
     this.plate,
     this.vehicleType,
+    this.vehicleId,
   });
 
   final String id, origin, destination, status;
@@ -107,7 +108,7 @@ class CounterTrip {
   final bool sellable;
   final DateTime? departureAt;
   final int? fare, available, capacity;
-  final String? plate, vehicleType;
+  final String? plate, vehicleType, vehicleId;
 
   factory CounterTrip.fromJson(Map<String, dynamic> j) {
     final v = j['vehicle'] is Map ? j['vehicle'] as Map : const {};
@@ -123,6 +124,7 @@ class CounterTrip {
       capacity: _int(j['capacity']),
       plate: _text(v['licensePlate']),
       vehicleType: _text(v['type']),
+      vehicleId: _text(v['id']),
     );
   }
 }
@@ -165,6 +167,40 @@ class CounterSeatMap {
 
   CounterSeat? seat(String id) => seats.where((s) => s.id == id).firstOrNull;
 
+  bool agreesWith(CounterSeatMap reviewed, Iterable<String> ids) =>
+      ids.every((id) {
+        final old = reviewed.seat(id);
+        final now = seat(id);
+        return old != null &&
+            now != null &&
+            old.free &&
+            now.free &&
+            now.row == old.row &&
+            now.col == old.col &&
+            now.fare == old.fare;
+      });
+
+  // Some older maps only contain seat labels. Never invent coordinates.
+  List<Map<String, Object>>? quote(List<String> ids) {
+    final result = <Map<String, Object>>[];
+    for (final id in ids) {
+      final cell = seat(id);
+      if (cell == null ||
+          cell.row == null ||
+          cell.col == null ||
+          cell.fare == null) {
+        return null;
+      }
+      result.add({
+        'seatId': id,
+        'row': cell.row!,
+        'col': cell.col!,
+        'fareGhs': rideGhsWire(cell.fare!),
+      });
+    }
+    return result;
+  }
+
   /// The total for [ids], or null when any seat has no cedi fare.
   int? totalFor(Iterable<String> ids) {
     var sum = 0;
@@ -202,6 +238,25 @@ class CounterTicket {
   final List<String> seats;
   final int? total;
   final DateTime? departureAt;
+
+  // A malformed success may still have committed. The desk must reconcile
+  // it instead of printing a different ticket or permitting another sale.
+  CounterTicket checkedAgainst(
+    List<String> selected,
+    String name,
+    int amount,
+    DateTime? leaves,
+  ) {
+    if (seats.length != selected.length ||
+        seats.toSet().length != selected.length ||
+        !seats.toSet().containsAll(selected) ||
+        buyerName != name.trim() ||
+        total != amount ||
+        (leaves != null && departureAt?.isAtSameMomentAs(leaves) != true)) {
+      throw const FormatException('The issued ticket differs from the sale.');
+    }
+    return this;
+  }
 
   factory CounterTicket.fromJson(Map<String, dynamic> j) {
     final id = _text(j['bookingId']);
@@ -361,6 +416,9 @@ class RideLiveService {
     required String buyerName,
     required String buyerPhone,
     required int total,
+    DateTime? departureAt,
+    String? vehicleId,
+    CounterSeatMap? reviewed,
   }) async {
     final res = await _api.post('/business-os/transit/counter/sales', {
       'tripId': tripId,
@@ -368,15 +426,42 @@ class RideLiveService {
       'buyerName': buyerName,
       if (buyerPhone.isNotEmpty) 'buyerPhone': buyerPhone,
       'expectedTotalGhs': rideGhsWire(total),
+      if (departureAt != null)
+        'expectedDepartureAt': departureAt.toUtc().toIso8601String(),
+      if (vehicleId != null) 'expectedVehicleId': vehicleId,
+      if (reviewed?.quote(seats) case final quote?) 'expectedSeats': quote,
     }, headers: _headers);
-    return CounterTicket.fromJson(_part(_ok(res.body), 'ticket'));
+    final body = _ok(res.body);
+    final issued = _confirmed(_part(body, 'ticket'));
+    if (body.containsKey('booking')) {
+      final booking = _part(body, 'booking');
+      if (booking['id'] != issued.bookingId ||
+          (booking.containsKey('bookingRef') &&
+              booking['bookingRef'] != issued.bookingRef) ||
+          (booking.containsKey('status') && booking['status'] != 'CONFIRMED')) {
+        throw const FormatException('Check the booking before selling again.');
+      }
+    }
+    return issued.checkedAgainst(seats, buyerName, total, departureAt);
   }
 
   Future<CounterTicket> ticket(String bookingId) async {
     final b = await _get(
       '/business-os/transit/counter/sales/${_id(bookingId)}/ticket',
     );
-    return CounterTicket.fromJson(_part(b, 'ticket'));
+    final issued = _confirmed(_part(b, 'ticket'));
+    if (issued.bookingId != bookingId) {
+      throw const FormatException('The ticket belongs to a different booking.');
+    }
+    return issued;
+  }
+
+  CounterTicket _confirmed(Map<String, dynamic> ticket) {
+    if (ticket['status'] != 'CONFIRMED' ||
+        (ticket.containsKey('currency') && ticket['currency'] != 'GHS')) {
+      throw const FormatException('The ticket has not been confirmed.');
+    }
+    return CounterTicket.fromJson(ticket);
   }
 
   /// The confirmed counter booking with exactly these seats and this buyer,
@@ -551,7 +636,13 @@ class RideLiveService {
 }
 
 /// A sale that was sent and got no clear answer.
-typedef UnsureSale = ({String tripId, List<String> seats, String buyerName});
+typedef UnsureSale = ({
+  String tripId,
+  List<String> seats,
+  String buyerName,
+  int total,
+  DateTime? departureAt,
+});
 
 /// The counter's sale in progress. It outlives the Seats view, so changing
 /// tab never loses a ticket or a sale whose outcome is not known yet.
@@ -587,6 +678,9 @@ class RideCounterDesk extends ChangeNotifier {
     required String buyerName,
     required String buyerPhone,
     required int total,
+    DateTime? departureAt,
+    String? vehicleId,
+    CounterSeatMap? reviewed,
   }) async {
     if (_gone || working || unsure != null || ticket != null) return;
     working = true;
@@ -599,6 +693,9 @@ class RideCounterDesk extends ChangeNotifier {
         buyerName: buyerName,
         buyerPhone: buyerPhone,
         total: total,
+        departureAt: departureAt,
+        vehicleId: vehicleId,
+        reviewed: reviewed,
       );
     } catch (e) {
       if (rideOutcomeUnknown(e)) {
@@ -606,6 +703,8 @@ class RideCounterDesk extends ChangeNotifier {
           tripId: tripId,
           seats: List.unmodifiable(seats),
           buyerName: buyerName,
+          total: total,
+          departureAt: departureAt,
         );
         unsureSold = false;
         checkNote = null;
@@ -634,7 +733,11 @@ class RideCounterDesk extends ChangeNotifier {
           seats: u.seats,
           buyerName: u.buyerName,
         );
-        if (id != null) ticket = await svc.ticket(id);
+        if (id != null) {
+          ticket = (await svc.ticket(
+            id,
+          )).checkedAgainst(u.seats, u.buyerName, u.total, u.departureAt);
+        }
       }
       if (ticket != null) {
         unsure = null;

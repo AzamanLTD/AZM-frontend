@@ -5,6 +5,8 @@
 import 'dart:convert';
 
 import 'package:azaman/business_ride/fleet_screen.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/models/user_model.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,6 +47,8 @@ class _Server {
   final List<String> rights;
   final said = <(String, String, Json)>[];
   bool mapDecides = false;
+  Json? savedLayout;
+  bool omitConfirmation = false;
   String? replacement = 't3';
   int missed = 0;
   bool wrongVehicle = false;
@@ -100,7 +104,11 @@ class _Server {
       return _json(200, {
         'success': true,
         'vehicle': v,
-        'seats': {'total': v['capacity'], 'decidedByMap': mapDecides},
+        'seats': {
+          'total': v['capacity'],
+          'decidedByMap': mapDecides,
+          'map': savedLayout,
+        },
         'comingTrips': trips,
         'repairs': <Json>[],
         'papers': [
@@ -147,6 +155,20 @@ class _Server {
         'passengersNotReached': missed,
       });
     }
+    if (under.endsWith('/seat-map') && r.method == 'PUT') {
+      savedLayout = {
+        ...body,
+        'vehicleId': under.split('/')[2],
+        'updatedAt': mapDecides
+            ? '2026-12-28T10:00:01.000Z'
+            : '2026-12-28T10:00:00.000Z',
+      }..remove('expectedUpdatedAt');
+      mapDecides = true;
+      return _json(200, {
+        'success': true,
+        if (!omitConfirmation) 'seatMap': savedLayout,
+      });
+    }
     if (under.endsWith('/cancel')) {
       return _json(200, {
         'success': true,
@@ -182,9 +204,23 @@ Future<void> _type(WidgetTester tester, String key, String text) async {
   await tester.pump();
 }
 
+class _Manager extends AuthProvider {
+  @override
+  User? user = User.fromJson({
+    'id': '55',
+    'username': 'Manager',
+    'role': 'USER',
+  });
+  void signOutOfFleet() {
+    user = null;
+    notifyListeners();
+  }
+}
+
 Future<void> _pump(
   WidgetTester tester,
   _Server server, {
+  _Manager? manager,
   double text = 1,
   Size size = const Size(390, 844),
 }) async {
@@ -195,7 +231,10 @@ Future<void> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [apiClientProvider.overrideWithValue(server.client)],
+      overrides: [
+        apiClientProvider.overrideWithValue(server.client),
+        if (manager != null) authProvider.overrideWith((_) => manager),
+      ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
@@ -211,6 +250,112 @@ Future<void> _pump(
 }
 
 void main() {
+  Future<void> review(WidgetTester tester) async {
+    final button = find.text('Review layout');
+    await tester.ensureVisible(button);
+    await tester.pump();
+    await tester.tap(button);
+    await _settle(tester);
+  }
+
+  testWidgets(
+    'a manager reviews the first seat grid and reopens the saved layout',
+    (tester) async {
+      final server = _Server();
+      await _pump(tester, server);
+      await _tap(tester, 'vehicle-v1');
+      await _tap(tester, 'vehicle-seat-layout');
+      await _tap(tester, 'seat-1A');
+      await _tap(tester, 'seat-1A');
+      await review(tester);
+      expect(find.textContaining('Seats removed: 1A'), findsOneWidget);
+      expect(server.said, isEmpty);
+      await _tap(tester, 'seat-confirm');
+      expect(server.said.single.$1, 'PUT');
+      expect(server.said.single.$2, '/vehicles/v1/seat-map');
+      expect(server.said.single.$3, containsPair('expectedUpdatedAt', null));
+      expect((server.said.single.$3['layout'] as List).first['type'], 'NONE');
+      await _tap(tester, 'vehicle-seat-layout');
+      await _tap(tester, 'seat-1A');
+      await review(tester);
+      await _tap(tester, 'seat-confirm');
+      expect(
+        server.said.last.$3['expectedUpdatedAt'],
+        '2026-12-28T10:00:00.000Z',
+      );
+    },
+  );
+
+  testWidgets('the seat sheet cannot save after the manager signs out', (
+    tester,
+  ) async {
+    final manager = _Manager();
+    final server = _Server();
+    await _pump(tester, server, manager: manager);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-seat-layout');
+    await _tap(tester, 'seat-1A');
+    await review(tester);
+    manager.signOutOfFleet();
+    await tester.pump();
+    await _tap(tester, 'seat-confirm');
+    expect(server.said, isEmpty);
+    expect(find.text('Review layout'), findsNothing);
+    expect(find.text('Seat layout saved.'), findsNothing);
+  });
+
+  testWidgets('an unconfirmed write never claims a saved layout', (
+    tester,
+  ) async {
+    final server = _Server()..omitConfirmation = true;
+    await _pump(tester, server);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-seat-layout');
+    await review(tester);
+    await _tap(tester, 'seat-confirm');
+    expect(find.text('Seat layout saved.'), findsNothing);
+    expect(find.text('Return to vehicle'), findsOneWidget);
+  });
+
+  testWidgets('another editor wins. The stale draft cannot be sent twice', (
+    tester,
+  ) async {
+    final server = _Server()
+      ..refuse = (409, 'SEAT_MAP_CHANGED', 'Seat layout changed.');
+    await _pump(tester, server);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-seat-layout');
+    await review(tester);
+    await _tap(tester, 'seat-confirm');
+    expect(find.text('Return to vehicle'), findsOneWidget);
+    expect(find.text('Review layout'), findsNothing);
+    expect(server.said, hasLength(1));
+  });
+
+  testWidgets('a narrow phone can undo a change at large text', (tester) async {
+    final server = _Server();
+    await _pump(tester, server, size: const Size(320, 640), text: 2);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-seat-layout');
+    await _tap(tester, 'seat-1A');
+    await tester.ensureVisible(find.text('Undo', skipOffstage: false));
+    await tester.pump();
+    await tester.tap(find.text('Undo'));
+    await _settle(tester);
+    await review(tester);
+    expect(find.text('Review seat changes'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(server.said, isEmpty);
+  });
+
+  testWidgets('view-only staff never receive the edit action', (tester) async {
+    final server = _Server(owner: false, rights: ['transit.fleet.view']);
+    await _pump(tester, server);
+    await _tap(tester, 'vehicle-v1');
+    expect(_key('vehicle-seat-layout'), findsNothing);
+    expect(server.said, isEmpty);
+  });
+
   testWidgets('what needs somebody stands first, in the server’s words', (
     tester,
   ) async {

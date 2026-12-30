@@ -11,6 +11,7 @@
 // lets a sale of which nothing is known be sold again unchecked.
 // =============================================================================
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -18,6 +19,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
 import 'package:azaman/business_ride/trip_data.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/marketplace/checkin_qr_screen.dart'
     show CheckInCode;
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -67,6 +69,17 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
   final _phone = TextEditingController();
   final Set<String> _picked = {};
   bool _buyer = false;
+  bool _checking = false;
+  bool _reopen = false;
+  bool _accountChanged = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(authProvider.select((s) => s.user?.id), (_, _) {
+      if (mounted) setState(() => _accountChanged = true);
+    });
+  }
 
   (String, String) get _key => (widget.businessId, widget.trip.id);
 
@@ -78,27 +91,94 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
     super.dispose();
   }
 
-  Future<void> _sell(List<String> seats, int total) async {
-    if (_desk.working) return;
+  Future<void> _sell(
+    CounterSeatMap reviewed,
+    List<String> seats,
+    int total,
+  ) async {
+    if (_desk.working || _checking || _reopen || _accountChanged) return;
+    final key = _key;
+    final trip = widget.trip;
+    final service = ref.read(_deskProvider(key.$1));
     final name = _name.text.trim();
+    final phone = _phone.text.trim();
+    bool authorized() =>
+        mounted &&
+        !_accountChanged &&
+        _key == key &&
+        stillMayRide(ref, key.$1, sellSeats) &&
+        identical(service, ref.read(_deskProvider(key.$1)));
+    if (!authorized() || trip.leaves == null) return;
+    bool matches(CounterSeatMap? map) =>
+        map != null &&
+        map.totalFor(seats) == total &&
+        map.agreesWith(reviewed, seats);
+    final sureTrip = '${trip.route} at ${dayAndClock(trip.leaves!)}';
     final sure = await AzamanConfirmSheet.show(
       context,
       title: '${ghsText(total)} in cash received?',
       message:
           'Seat${seats.length == 1 ? '' : 's'} ${seats.join(', ')} for $name. '
-          'It is sold at once.',
+          '$sureTrip. It is sold at once.',
       confirmLabel: 'Cash received',
       cancelLabel: 'Not yet',
       confirmKey: const ValueKey('cash-yes'),
     );
-    if (sure != true || !mounted) return;
+    if (sure != true || !authorized() || _checking || _desk.working) return;
+    setState(() => _checking = true);
+    try {
+      // The vehicle and its layout can change independently of each other.
+      // Re-read both after review. A failed read has no sale to reconcile.
+      final departures = await ref
+          .read(tripApiProvider(key.$1))
+          .day(trip.leaves!);
+      if (!authorized()) return;
+      final fresh = departures.where((t) => t.id == trip.id).firstOrNull;
+      if (fresh == null ||
+          !fresh.waits ||
+          fresh.status != trip.status ||
+          fresh.from != trip.from ||
+          fresh.to != trip.to ||
+          fresh.leaves != trip.leaves ||
+          fresh.vehicle?.id != trip.vehicle?.id) {
+        _reopen = true;
+        _desk.problem =
+            'The departure changed. Nothing was sold. Reopen the trip to check it.';
+        ref.invalidate(dayTripsProvider((key.$1, dayKey(trip.leaves!))));
+        return;
+      }
+      final current = await service.seats(key.$2);
+      if (!authorized()) return;
+      if (!matches(current) ||
+          !matches(ref.read(tripSeatsProvider(key)).asData?.value) ||
+          !_buyer ||
+          !setEquals(_picked, seats.toSet()) ||
+          _name.text.trim() != name ||
+          _phone.text.trim() != phone) {
+        _desk.problem =
+            'The booking changed. Nothing was sold. Check the passenger, seats and fare again.';
+        ref.invalidate(tripSeatsProvider(key));
+        return;
+      }
+    } catch (_) {
+      if (authorized()) {
+        _desk.problem =
+            'Could not check the trip. Nothing was sold. Try again.';
+      }
+      return;
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
     await _desk.sell(
-      ref.read(_deskProvider(widget.businessId)),
-      tripId: widget.trip.id,
+      service,
+      tripId: key.$2,
       seats: seats,
       buyerName: name,
-      buyerPhone: _phone.text.trim(),
+      buyerPhone: phone,
       total: total,
+      departureAt: trip.leaves,
+      vehicleId: trip.vehicle?.id,
+      reviewed: reviewed,
     );
     if (!mounted) return;
     _desk.ticket != null ? AzamanHaptics.confirm() : AzamanHaptics.warn();
@@ -125,6 +205,18 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_accountChanged || !mayRide(ref, widget.businessId, sellSeats)) {
+      return AskPage(
+        title: 'Ticket counter',
+        step: 0,
+        children: (_, look) => [
+          SettingsNote(
+            'Reopen the counter with permission to sell tickets.',
+            look: look,
+          ),
+        ],
+      );
+    }
     final seats = ref.watch(tripSeatsProvider(_key));
     final seesRiders = mayRide(ref, widget.businessId, seeRiders);
     return ListenableBuilder(
@@ -141,7 +233,7 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
               : _buyer
               ? 1
               : 0,
-          busy: _desk.working,
+          busy: _checking || _desk.working,
           onBack: ticket != null
               ? null
               : unsure != null
@@ -198,7 +290,7 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
         StepQuestion(
           'This vehicle has no seat plan',
           look: look,
-          under: 'Draw it once in the business portal, then sell here.',
+          under: 'Ask a manager to set the seat layout in Fleet.',
         ),
       ];
     }
@@ -266,7 +358,12 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
     final total = mine.length < _picked.length ? null : map.totalFor(mine);
     final phone = _phone.text.trim();
     final badPhone = phone.isNotEmpty && !ridePhoneOk(phone);
-    final ready = _name.text.trim().isNotEmpty && !badPhone && (total ?? 0) > 0;
+    final ready =
+        !_reopen &&
+        !_checking &&
+        _name.text.trim().isNotEmpty &&
+        !badPhone &&
+        (total ?? 0) > 0;
     return [
       StepQuestion(
         'Who travels?',
@@ -301,7 +398,7 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
         keyboard: TextInputType.phone,
         onChanged: () => setState(() {}),
         onDone: () {
-          if (ready) _sell(mine, total!);
+          if (ready) _sell(map, mine, total!);
         },
       ),
       if (badPhone && phone.length > 9)
@@ -310,9 +407,9 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
         nextKey: const ValueKey('sell-cash'),
         look: look,
         label: 'Take the cash',
-        busy: _desk.working,
+        busy: _checking || _desk.working,
         onBack: () => setState(() => _buyer = false),
-        onNext: ready ? () => _sell(mine, total!) : null,
+        onNext: ready ? () => _sell(map, mine, total!) : null,
       ),
     ];
   }
@@ -332,7 +429,7 @@ class _CounterScreenState extends ConsumerState<CounterScreen> {
       nextKey: const ValueKey('sell-check'),
       look: look,
       label: 'Check this sale',
-      busy: _desk.working,
+      busy: _checking || _desk.working,
       onNext: () => _check(seesRiders),
     ),
     if (_desk.unsureSold)

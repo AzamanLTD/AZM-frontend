@@ -21,6 +21,7 @@ import 'package:azaman/business_ride/off_road_steps.dart';
 import 'package:azaman/business_ride/paper_steps.dart';
 import 'package:azaman/business_ride/vehicle_data.dart';
 import 'package:azaman/business_ride/vehicle_steps.dart';
+import 'package:azaman/business_ride/seat_plan_screen.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
@@ -67,6 +68,14 @@ class _VehicleScreenState extends ConsumerState<VehicleScreen> {
     await pushWithHorizontalTransition<void>(context, page);
     if (mounted) _readAgain();
   }
+
+  void _layout(VehiclePage page) => _go(
+    SeatPlanScreen(
+      businessId: widget.businessId,
+      vehicle: page.vehicle,
+      initial: page.plan!,
+    ),
+  );
 
   void _correct(Vehicle v, VehicleQuestion q) => _go(
     VehicleSteps.correct(businessId: widget.businessId, vehicle: v, only: q),
@@ -253,6 +262,19 @@ class _VehicleScreenState extends ConsumerState<VehicleScreen> {
                 value: v.driverName ?? 'Not set',
                 onTap: may ? () => _correct(v, VehicleQuestion.driver) : null,
               ),
+              if (may)
+                SettingsRow(
+                  key: const ValueKey('vehicle-seat-layout'),
+                  look: look,
+                  icon: HugeIconsStroke.bus01,
+                  title: 'Seat layout',
+                  subtitle: page.plan == null
+                      ? 'Reload to check the saved layout'
+                      : page.seatMapDecides
+                      ? 'Review the seats on every departure'
+                      : 'Draw seats for counter and app bookings',
+                  onTap: page.plan == null ? null : () => _layout(page),
+                ),
               if (mayRepair)
                 SettingsRow(
                   key: const ValueKey('vehicle-repair'),
@@ -333,10 +355,15 @@ class _VehicleScreenState extends ConsumerState<VehicleScreen> {
               subtitle: switch (a.kind) {
                 'PAPER_ENDING' ||
                 'PAPER_ENDED' => 'Type the new date when you have the paper',
-                'NO_SEAT_MAP' => 'The seats are drawn in the business portal',
+                'NO_SEAT_MAP' =>
+                  may && page.plan != null
+                      ? 'Draw the seat layout'
+                      : 'Ask a fleet manager to draw the seats',
                 _ => null,
               },
-              onTap: !may || a.paperId == null
+              onTap: may && a.kind == 'NO_SEAT_MAP' && page.plan != null
+                  ? () => _layout(page)
+                  : !may || a.paperId == null
                   ? null
                   : () {
                       for (final p in page.papers) {
@@ -408,9 +435,7 @@ class _VehicleScreenState extends ConsumerState<VehicleScreen> {
         icon: HugeIconsStroke.userGroup,
         title: 'Seats',
         value: v.seats?.toString() ?? '—',
-        subtitle: page.seatMapDecides
-            ? 'Counted from the seats drawn in the portal'
-            : null,
+        subtitle: page.seatMapDecides ? 'Counted from the seat layout' : null,
         onTap: page.seatMapDecides ? null : ask(VehicleQuestion.seats),
       ),
       for (final p in page.papers)
