@@ -179,7 +179,16 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       'EXPIRED' => 'Expired',
       'COMPLETED' => 'Completed',
       _ when order.awaitingShop => 'Waiting for store',
-      _ when order.deliveryFee?.status == 'PENDING' => 'Review delivery fee',
+      _ when ref.watch(deliveryFeeReviewProvider(order)) =>
+        'Review delivery fee',
+      _
+          when order.isDelivery &&
+              order.stage != 'OUT_FOR_DELIVERY' &&
+              !order.handedOver &&
+              (order.deliveryFee?.status == 'EXPIRED' ||
+                  (order.deliveryFee?.status == 'PENDING' &&
+                      order.deliveryFee?.pending == false)) =>
+        'Delivery fee expired',
       _
           when order.stage != null ||
               order.status == 'AWAITING_PAYMENT' ||

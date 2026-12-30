@@ -206,7 +206,12 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
     try {
       await ref
           .read(staffShopApiProvider(store))
-          .moveStage(order.id, stage, expectedCourier: order.courier);
+          .moveStage(
+            order.id,
+            stage,
+            reviewedFee: order.deliveryFee,
+            expectedCourier: order.courier,
+          );
       AzamanHaptics.confirm();
     } catch (e) {
       if (mounted) {

@@ -5,8 +5,6 @@
 // owed; "Something is wrong" and cancelling stand last.
 // =============================================================================
 
-import 'dart:async';
-
 import 'package:intl/intl.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,6 +20,7 @@ import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/pay_outside/pay_shop_button.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -43,35 +42,6 @@ class MyOrderBody extends ConsumerStatefulWidget {
 
 class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
   bool _busy = false;
-  Timer? _deadline;
-
-  void _scheduleExpiry() {
-    _deadline?.cancel();
-    final fee = _o.deliveryFee;
-    if (fee == null || !fee.pending) return;
-    _deadline = Timer(fee.expires.difference(DateTime.now()), () {
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _scheduleExpiry();
-  }
-
-  @override
-  void didUpdateWidget(MyOrderBody oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.order != widget.order) _scheduleExpiry();
-  }
-
-  @override
-  void dispose() {
-    _deadline?.cancel();
-    super.dispose();
-  }
-
   ShopOrderView get _o => widget.order;
 
   void _readAgain() {
@@ -99,7 +69,23 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
   }
 
   Future<void> _answerFee(DeliveryFee fee, bool accept) async {
-    final orderId = _o.id;
+    final original = _o;
+    final userId = ref.read(authProvider).user?.id;
+    bool current() =>
+        mounted &&
+        _o.id == original.id &&
+        ref.read(authProvider).user?.id == userId;
+    bool matches(ShopOrderView order) =>
+        order.id == original.id &&
+        order.storeId == original.storeId &&
+        order.orderRef == original.orderRef &&
+        order.canReviewDeliveryFee &&
+        fee.pending &&
+        order.deliveryFee?.version == fee.version &&
+        order.deliveryFee?.amount == fee.amount &&
+        order.deliveryFee?.courier == fee.courier &&
+        order.deliveryFee?.expires == fee.expires;
+
     final detail = accept
         ? fee.amount == '0.00'
               ? 'There is no rider fee to pay.'
@@ -113,35 +99,25 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
       cancelLabel: 'Go back',
       confirmKey: const ValueKey('delivery-fee-confirm'),
     );
-    if (yes != true ||
-        !mounted ||
-        _o.id != orderId ||
-        _o.deliveryFee?.version != fee.version) {
-      return;
-    }
-    final current = _o.deliveryFee!;
-    if (!current.pending ||
-        !fee.pending ||
-        current.amount != fee.amount ||
-        current.courier != fee.courier ||
-        _o.isCancelled ||
-        _o.handedOver) {
-      say(
-        context,
+    if (yes != true || !current()) return;
+    await _do(() async {
+      const changed = FormatException(
         'This offer changed or expired. Check the latest fee.',
-        problem: true,
       );
-      _readAgain();
-      return;
-    }
-    await _do(
-      () => ref.read(shopFulfilmentApiProvider).answerFee(orderId, fee, accept),
-      accept ? 'Delivery fee accepted.' : 'Delivery fee declined.',
-    );
+      if (!matches(_o)) throw changed;
+      // A replacement quote can arrive while the phone is offline.
+      // Read directly so refreshing the provider does not dismiss this
+      // view mid-decision. The server still compares the quote at write.
+      final api = ref.read(shopFulfilmentApiProvider);
+      final latest = await api.myOrder(original.id);
+      if (!current() || !matches(_o) || !matches(latest)) throw changed;
+      await api.answerFee(original.id, fee, accept);
+    }, accept ? 'Delivery fee accepted.' : 'Delivery fee declined.');
   }
 
   Widget _feeReview(
     DeliveryFee fee,
+    bool reviewable,
     AzTwoTone tone,
     SettingsLook look,
   ) => SettingsCard(
@@ -152,13 +128,13 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
         icon: HugeIconsStroke.deliveryTruck01,
         title: 'Delivery · ${cedis(fee.amount)}',
         subtitle: [
-          '${fee.service} · ${fee.label}',
-          if (fee.pending)
+          '${fee.service} · ${fee.pending && !reviewable ? 'Unavailable' : fee.label}',
+          if (reviewable)
             "Review by ${DateFormat('d MMM, HH:mm', 'en_US').format(fee.expires.toUtc())} GMT",
           'Separate from the shop receipt.',
         ].join('\n'),
       ),
-      if (fee.pending && _o.status == 'AWAITING_PAYMENT' && !_o.handedOver)
+      if (reviewable)
         for (final accept in [true, false])
           SettingsRow(
             look: look,
@@ -202,7 +178,12 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (o.isDelivery && o.deliveryFee != null && !o.isCancelled) ...[
-            _feeReview(o.deliveryFee!, tone, look),
+            _feeReview(
+              o.deliveryFee!,
+              ref.watch(deliveryFeeReviewProvider(o)),
+              tone,
+              look,
+            ),
             const SizedBox(height: 12),
           ],
           if (o.paysShop)

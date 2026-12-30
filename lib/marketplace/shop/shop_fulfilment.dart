@@ -15,6 +15,7 @@
 /// one person may work at several. The customer calls never do.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +27,8 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/utils/az_money.dart';
 
-export 'package:azaman/marketplace/shop/shop_order_parts.dart' show ShopCourier;
+export 'package:azaman/marketplace/shop/shop_order_parts.dart'
+    show ShopCourier, DeliveryFee;
 
 /// A saved delivery address, or the copy an order keeps.
 class SavedAddress {
@@ -315,6 +317,20 @@ class ShopOrderView {
 
   bool get isDelivery => fulfilment == 'DELIVERY';
 
+  /// The shop may replace a quote or dispatch the parcel while the buyer
+  /// is reading it. The fee itself can still be in the historical response.
+  bool get canReviewDeliveryFee =>
+      deliveryFee?.pending == true &&
+      isDelivery &&
+      currency == 'GHS' &&
+      payment == 'AT_STORE' &&
+      status == 'AWAITING_PAYMENT' &&
+      !isCancelled &&
+      !awaitingShop &&
+      stage != 'OUT_FOR_DELIVERY' &&
+      !handedOver &&
+      (courier == null || courier == deliveryFee?.courier);
+
   String? get courierLabel =>
       isDelivery && courier != null ? courier!.name ?? 'Store rider' : null;
 
@@ -440,6 +456,7 @@ String shopActionWord(String stage) => switch (stage) {
   const prefix = 'azaman-pickup:v1:';
   if (text.startsWith(prefix)) {
     final cut = text.lastIndexOf(':');
+    if (cut <= prefix.length) return null;
     final orderId = text.substring(prefix.length, cut);
     final code = text.substring(cut + 1);
     if (orderId.isEmpty || !RegExp(r'^\d{6}$').hasMatch(code)) return null;
@@ -523,9 +540,15 @@ class ShopFulfilmentApi {
   }
 
   Future<ShopOrderView> myOrder(String orderId) async {
-    final data = _body(
-      await _client.get('/me/shop-orders/${Uri.encodeComponent(orderId)}'),
+    final response = await _client.get(
+      '/me/shop-orders/${Uri.encodeComponent(orderId)}',
     );
+    final data = _body(response);
+    if (response.statusCode != 200 ||
+        data['success'] != true ||
+        data['order'] is! Map) {
+      throw const FormatException('Check the order again.');
+    }
     return ShopOrderView.fromJson(
       Map<String, dynamic>.from(data['order'] as Map),
     );
@@ -562,13 +585,20 @@ class ShopFulfilmentApi {
     String orderId,
     String stage, {
     ShopCourier? expectedCourier,
+    DeliveryFee? reviewedFee,
   }) async {
     final sending = stage == 'OUT_FOR_DELIVERY';
+    if (sending &&
+        reviewedFee != null &&
+        (!reviewedFee.approved || reviewedFee.courier != expectedCourier)) {
+      throw const FormatException('Check the approved delivery fee and rider.');
+    }
     final data = _body(
       await _client.post(
         '/business-os/shop/orders/${Uri.encodeComponent(orderId)}/stage',
         {
           'stage': stage,
+          if (sending) 'expectedDeliveryFeeVersion': reviewedFee?.version,
           if (sending)
             'expectedCourier': expectedCourier == null
                 ? null
@@ -577,14 +607,16 @@ class ShopFulfilmentApi {
         headers: _staffHeaders,
       ),
     );
-    final saved = ShopOrderView.fromJson(
-      Map<String, dynamic>.from(data['order'] as Map),
-    );
+    final saved = _order(data);
     if (sending &&
         (saved.id != orderId ||
             !saved.isDelivery ||
             saved.stage != stage ||
-            saved.courier != expectedCourier)) {
+            saved.courier != expectedCourier ||
+            saved.deliveryFee?.version != reviewedFee?.version ||
+            saved.deliveryFee?.amount != reviewedFee?.amount ||
+            saved.deliveryFee?.courier != reviewedFee?.courier ||
+            saved.deliveryFee?.approved != reviewedFee?.approved)) {
       throw const FormatException(
         'Refresh the order and check the delivery service.',
       );
@@ -597,6 +629,13 @@ class ShopFulfilmentApi {
     required String code,
     bool collected = false,
   }) async {
+    final read = readPickupInput(code);
+    final expectedId = orderId ?? read?.orderId;
+    if (read == null ||
+        expectedId == null ||
+        (read.orderId != null && read.orderId != expectedId)) {
+      throw const FormatException('Check the pickup code and order.');
+    }
     final path = orderId == null
         ? '/business-os/shop/orders/handover'
         : '/business-os/shop/orders/${Uri.encodeComponent(orderId)}/handover';
@@ -606,17 +645,27 @@ class ShopFulfilmentApi {
         'collected': collected,
       }, headers: _staffHeaders),
     );
-    return ShopOrderView.fromJson(
-      Map<String, dynamic>.from(data['order'] as Map),
-    );
+    final saved = _order(data);
+    if (saved.id != expectedId || !saved.handedOver) {
+      throw const FormatException(
+        'Check this order before releasing the goods.',
+      );
+    }
+    return saved;
   }
 
   static const _staff = '/business-os/shop';
   static const _mine = '/me/shop-orders';
   static String _in(String id) => Uri.encodeComponent(id);
 
-  static ShopOrderView _order(Map<String, dynamic> body) =>
-      ShopOrderView.fromJson(Map<String, dynamic>.from(body['order'] as Map));
+  static ShopOrderView _order(Map<String, dynamic> body) {
+    if (body['success'] != true || body['order'] is! Map) {
+      throw const FormatException('Check the order again.');
+    }
+    return ShopOrderView.fromJson(
+      Map<String, dynamic>.from(body['order'] as Map),
+    );
+  }
 
   Future<ShopOrderView> _staffAct(
     String path, [
@@ -693,9 +742,20 @@ class ShopFulfilmentApi {
   Future<void> chooseCourier(ShopOrderView order, ShopCourier choice) async {
     final saved = await _staffAct('/orders/${_in(order.id)}/courier', {
       'courier': _choice(choice),
+      'expectedDeliveryFeeVersion': order.deliveryFee?.version,
       'previous': order.courier == null ? null : _choice(order.courier!),
     });
-    if (saved.id != order.id || !saved.isDelivery || saved.courier != choice) {
+    if (saved.id != order.id ||
+        !saved.isDelivery ||
+        saved.courier != choice ||
+        saved.deliveryFee?.version != order.deliveryFee?.version ||
+        saved.deliveryFee?.amount != order.deliveryFee?.amount ||
+        saved.deliveryFee?.courier != order.deliveryFee?.courier ||
+        (order.deliveryFee != null &&
+            saved.deliveryFee?.status !=
+                (order.courier == choice
+                    ? order.deliveryFee!.status
+                    : 'REPLACED'))) {
       throw const FormatException(
         'Refresh the order and check the delivery service.',
       );
@@ -821,6 +881,19 @@ final storeFulfilmentOptionsProvider = FutureProvider.autoDispose
       } catch (_) {
         return const ShopFulfilmentOptions();
       }
+    });
+
+/// The order and the conversation show the same deadline, even when the
+/// customer is offline and no new order event arrives.
+final deliveryFeeReviewProvider = Provider.autoDispose
+    .family<bool, ShopOrderView>((ref, order) {
+      if (!order.canReviewDeliveryFee) return false;
+      final timer = Timer(
+        order.deliveryFee!.expires.difference(DateTime.now()),
+        ref.invalidateSelf,
+      );
+      ref.onDispose(timer.cancel);
+      return true;
     });
 
 final myShopOrderProvider = FutureProvider.autoDispose
