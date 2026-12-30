@@ -14,6 +14,13 @@ import tempfile
 BATCH_SIZE = 32
 
 
+def configure_report(stream):
+    # Flutter's GitHub reporter emits Unicode for successes and failures.
+    # Windows pipes can default to a code page that cannot print either.
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def attempt(files, report):
     cmd = [shutil.which("flutter") or "flutter", "test", "--no-pub", "--coverage", "--concurrency=1",
            "--coverage-path=" + str(report), "--reporter=github", *files]
@@ -99,4 +106,5 @@ def run(files, output):
 
 
 if __name__ == "__main__":
+    configure_report(sys.stdout)
     run(Path(sys.argv[1]).read_text().splitlines(), Path("coverage/lcov.info"))
