@@ -318,9 +318,17 @@ DemoReply? workShopHandler(DemoCall call) {
         'error': 'Provide barcode or sku query param',
       });
     }
-    final p = m.products
-        .where((p) => p.barcode == code || p.sku == code)
-        .firstOrNull;
+    final matches = m.products.where(
+      (p) =>
+          call.query.containsKey('barcode') ? p.barcode == code : p.sku == code,
+    );
+    if (matches.length > 1) {
+      return const DemoReply(409, {
+        'code': 'AMBIGUOUS_BARCODE',
+        'message': 'Several items share this barcode. Enter the exact SKU.',
+      });
+    }
+    final p = matches.firstOrNull;
     if (p == null) {
       return const DemoReply(404, {
         'error': 'No product matches that barcode/SKU',

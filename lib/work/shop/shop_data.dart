@@ -536,6 +536,7 @@ class StockMovement {
     this.at,
     this.ref,
     this.supplier,
+    this.transferKind,
     this.by,
   });
   final String id;
@@ -543,6 +544,7 @@ class StockMovement {
   final DateTime? at;
   final String? ref;
   final String? supplier;
+  final String? transferKind;
   final String? by;
 
   /// An app order not paid yet: its units are set aside, not sold.
@@ -563,6 +565,7 @@ class StockMovement {
       at: DateTime.tryParse('${j['at']}'),
       ref: j['ref']?.toString(),
       supplier: j['supplier']?.toString(),
+      transferKind: j['transferKind']?.toString(),
       by: j['by']?.toString(),
       held: j['held'] == true,
       lines: lines,
@@ -585,6 +588,12 @@ String tillErrorText(
   String fallback = 'The till could not do that.',
 }) {
   if (e is ApiException) {
+    if (e.code == 'AMBIGUOUS_BARCODE') {
+      return 'Several items share that barcode. Type SKU: followed by the exact SKU.';
+    }
+    if (e.code == 'OUTLET_REQUIRED' || e.code == 'OUTLET_FORBIDDEN') {
+      return 'Choose an authorised branch at the till first.';
+    }
     if (e.statusCode == 404 && (e.code == null || e.code == 'NOT_FOUND')) {
       return 'This store’s server does not do that yet. Nothing was charged.';
     }
@@ -686,29 +695,51 @@ class TillService {
     );
   }
 
-  /// A barcode or SKU. Returns the product id, or null when none matches.
-  Future<StockItem?> lookup(String code) async {
-    try {
-      final res = await _api.get(
-        '/business-os/retail/products/lookup?barcode=${Uri.encodeQueryComponent(code)}',
-        headers: _headers,
-      );
-      return StockItem.fromJson(_map(res.body));
-    } on ApiException catch (e) {
-      if (e.statusCode == 404) {
-        try {
-          final res = await _api.get(
-            '/business-os/retail/products/lookup?sku=${Uri.encodeQueryComponent(code)}',
-            headers: _headers,
-          );
-          return StockItem.fromJson(_map(res.body));
-        } on ApiException catch (e2) {
-          if (e2.statusCode == 404) return null;
-          rethrow;
-        }
-      }
-      rethrow;
+  /// A branch can share the same barcode with another branch. Only a true
+  /// miss can fall back to SKU. An ambiguous or forbidden result must stop.
+  Future<StockItem?> lookup(
+    String code, {
+    String? locationId,
+    bool exactSku = false,
+  }) async {
+    if (locationId != null && locationId.trim().isEmpty) {
+      throw const FormatException('Select a branch.');
     }
+    Future<StockItem?> find(String field) async {
+      final path = Uri(
+        path: '/business-os/retail/products/lookup',
+        queryParameters: {field: code, 'locationId': ?locationId},
+      );
+      try {
+        final res = await _api.get(path.toString(), headers: _headers);
+        if (res.statusCode == 404) return null;
+        if (res.statusCode != 200) {
+          throw ApiException(
+            statusCode: res.statusCode,
+            message: 'Could not check that code.',
+          );
+        }
+        final row = _map(res.body);
+        if (row['id'] is! String ||
+            (row['id'] as String).trim().isEmpty ||
+            (locationId != null &&
+                row['locationId'] != null &&
+                row['locationId'] != locationId) ||
+            (row[field] != null && row[field] != code) ||
+            (exactSku && row['sku'] != code)) {
+          throw const FormatException('Unexpected product returned.');
+        }
+        return StockItem.fromJson(row);
+      } on ApiException catch (e) {
+        if (e.statusCode == 404) return null;
+        rethrow;
+      }
+    }
+
+    if (exactSku) return find('sku');
+    final product = await find('barcode');
+    if (product != null || code.length > 50) return product;
+    return find('sku');
   }
 
   Future<List<StockItem>> lowStock() async {

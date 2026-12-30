@@ -8,6 +8,7 @@ import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_stay/desk_bill.dart';
 import 'package:azaman/business_stay/desk_data.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
 import 'package:azaman/services/hotel_staff_service.dart';
 import 'package:azaman/theme/az_text.dart';
@@ -54,10 +55,12 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
   DeskBill? _shown;
   String? _error;
   bool _busy = false;
+  late final String? _account;
 
   @override
   void initState() {
     super.initState();
+    _account = ref.read(authProvider).user?.id;
     _load();
   }
 
@@ -71,8 +74,12 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
   }
 
   bool _allowed({bool settlement = false}) {
-    final access = ref.read(handsProvider(_hotel)).asData?.value;
-    return identical(ref.read(hotelStaffServiceProvider), widget.service) &&
+    final rights = ref.read(handsProvider(_hotel));
+    final access = rights.asData?.value;
+    return _account == ref.read(authProvider).user?.id &&
+        !rights.isLoading &&
+        !rights.hasError &&
+        identical(ref.read(hotelStaffServiceProvider), widget.service) &&
         access != null &&
         access.can('hotel.folio.view') &&
         (!settlement || access.can('hotel.folio.settle'));
@@ -219,7 +226,17 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
     try {
       final saved = await ref
           .read(deskApiProvider(_hotel))
-          .recordCash(widget.stay, review, cash, const Uuid().v4());
+          .recordCash(
+            widget.stay,
+            review,
+            cash,
+            const Uuid().v4(),
+            stillAllowed: () =>
+                mounted &&
+                _allowed(settlement: true) &&
+                identical(_shown, review) &&
+                ModalRoute.of(context)?.isCurrent == true,
+          );
       if (mounted) setState(() => _shown = saved);
     } catch (e) {
       // A lost reply may hide a successful close. Only a fresh read may
@@ -240,6 +257,7 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(authProvider.select((a) => a.user?.id));
     ref.watch(hotelStaffServiceProvider);
     ref.watch(handsProvider(_hotel));
     final review = _shown;

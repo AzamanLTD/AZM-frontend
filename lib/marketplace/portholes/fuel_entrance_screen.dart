@@ -1126,6 +1126,7 @@ void _openStation(
       // Public branch rows may omit the business profile. The directory
       // has its internal id as well as the public code used for lookup.
       businessId: business?.id ?? stop.businessProfileId,
+      bizId: business?.bizId ?? stop.bizId,
       station: stop,
       title: business?.businessName ?? stop.businessName ?? stop.label,
       isTesting: stop.businessTesting || (business?.isTesting ?? false),

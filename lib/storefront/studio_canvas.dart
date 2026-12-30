@@ -15,6 +15,7 @@ class StudioDraft {
     this.revision,
     this.category,
     this.name,
+    this.branchLabel,
     this.brand,
     this.presentation,
     this.products,
@@ -23,6 +24,7 @@ class StudioDraft {
 
   final int revision;
   final String category, name;
+  final String? branchLabel;
   final Color? brand;
   final StorePresentation presentation;
   final List<BusinessProduct> products;
@@ -65,6 +67,17 @@ class StudioDraft {
             design.components?.sections == null)) {
       throw const FormatException();
     }
+    // A split header displays exactly one published location. The portal
+    // resolves that choice. Never accept an address object or a list here.
+    final branch = data['branchLabel'];
+    if (data.containsKey('branchLabel') &&
+        (design.components?['header'] != 'split' ||
+            branch is! String ||
+            branch.trim().isEmpty ||
+            branch.length > 120 ||
+            RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]').hasMatch(branch))) {
+      throw const FormatException();
+    }
     final ids = <String>{};
     final products = <BusinessProduct>[];
     final groups = <String, String>{};
@@ -93,6 +106,7 @@ class StudioDraft {
       revision,
       category,
       name,
+      (branch as String?)?.trim(),
       brand == null ? null : Color(brand),
       design,
       products,
@@ -132,6 +146,7 @@ class StudioCanvas extends StatelessWidget {
                 brand: brand,
                 componentBrand: draft.brand,
                 storeName: draft.name,
+                branch: draft.branchLabel,
                 sectionNames: draft.groups,
                 onOpen: inspect,
               )
@@ -141,6 +156,7 @@ class StudioCanvas extends StatelessWidget {
                 brand: brand,
                 componentBrand: draft.brand,
                 storeName: draft.name,
+                branch: draft.branchLabel,
                 sections: draft.groups,
                 onOpen: inspect,
               ),

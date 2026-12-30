@@ -310,11 +310,25 @@ void main() {
         await _pump(tester, gm: gm, hotelRights: {'marketing.publish'});
         expect(find.byKey(const ValueKey('work-news')), findsOneWidget);
         expect(find.text('News and events'), findsOneWidget);
+        expect(find.byKey(const ValueKey('work-event-entry')), findsNothing);
         expect(find.text('News to followers'), findsNothing);
         await tester.pumpWidget(const SizedBox());
       },
     );
   }
+  for (final gm in [true, false]) {
+    testWidgets(
+      'Stay door attendants get a direct task without marketing rights (manager $gm)',
+      (tester) async {
+        await _pump(tester, gm: gm, hotelRights: {'hotel.events.admit'});
+        expect(find.byKey(const ValueKey('work-event-entry')), findsOneWidget);
+        expect(find.byKey(const ValueKey('work-news')), findsNothing);
+        expect(find.byKey(const ValueKey('work-rooms')), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
   testWidgets('Stay housekeeping alone has no event publishing shortcut', (
     tester,
   ) async {

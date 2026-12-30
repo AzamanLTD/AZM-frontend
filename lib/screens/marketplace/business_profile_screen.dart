@@ -2213,6 +2213,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           context,
           PumpNotePage(
             businessId: business.id,
+            bizId: business.bizId,
             station: station.place,
             title: business.businessName,
             isTesting: business.isTesting,

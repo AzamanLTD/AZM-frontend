@@ -60,6 +60,7 @@ class _Desk extends BusinessServer {
   String get kind => 'HOSPITALITY';
   final data = _bill();
   bool loseReply = false;
+  Json? receiptPatch;
   int reads = 0;
 
   @override
@@ -94,7 +95,13 @@ class _Desk extends BusinessServer {
       return (404, {'success': false});
     }
     data.addAll(_paid);
-    return (200, {'success': true, if (!loseReply) 'data': data});
+    return (
+      200,
+      {
+        'success': true,
+        if (!loseReply) 'data': {...data, ...?receiptPatch},
+      },
+    );
   }
 }
 
@@ -126,6 +133,32 @@ void main() {
       {'enabled': false},
       {'reviewedCash': false},
       {'status': 'FINALIZED'},
+      {
+        'items': [
+          for (var i = 0; i < 2; i++)
+            {
+              'id': 'l1',
+              'name': 'Laundry',
+              'quantity': 1,
+              'lineTotalGhs': '11.45',
+            },
+        ],
+      },
+      {
+        'items': [
+          {'id': 12, 'name': 'Laundry', 'quantity': 2, 'lineTotalGhs': '22.90'},
+        ],
+      },
+      {
+        'items': [
+          {
+            'id': 'l1',
+            'name': 'Laundry',
+            'quantity': 2.5,
+            'lineTotalGhs': '22.90',
+          },
+        ],
+      },
       {'totals': null},
       {
         'totals': {
@@ -220,6 +253,9 @@ void main() {
     await tapKey(tester, 'desk-cash-confirm');
     expect(desk.said.single.path, '/hotel/stays/r1/settle-cash');
     expect(desk.last.body, {
+      'expectedRoomId': 'room1',
+      'expectedTabId': 'tab1',
+      'expectedItemIds': ['l1'],
       'expectedTotalGhs': '23.91',
       'cashReceived': '25.00',
       'idempotencyKey': isNotEmpty,
@@ -236,13 +272,80 @@ void main() {
     await _open(tester, desk);
     await _record(tester);
     expect(find.textContaining('Payment not confirmed'), findsOneWidget);
+    expect(desk.reads, 2);
     expect(find.text('Cash payment'), findsNothing);
     expect(byKey('desk-cash'), findsNothing);
     await tapKey(tester, 'desk-bill-refresh');
     expect(find.text('Receipt receipt-123'), findsOneWidget);
     expect(desk.said, hasLength(1));
-    expect(desk.reads, 2);
+    expect(desk.reads, 3);
   });
+
+  for (final changed in ['tab', 'charge', 'description', 'room', 'paid']) {
+    testWidgets(
+      'cash rechecks a changed $changed even when the total is unchanged',
+      (tester) async {
+        final desk = _Desk();
+        await _open(tester, desk);
+        final item = (desk.data['items'] as List).first as Map;
+        switch (changed) {
+          case 'tab':
+            desk.data['tabId'] = 'different';
+          case 'charge':
+            item['id'] = 'different';
+          case 'description':
+            item['name'] = 'Breakfast';
+          case 'room':
+            desk.data['room'] = {'id': 'room2'};
+          case 'paid':
+            desk.data.addAll(_paid);
+        }
+        await _record(tester);
+        expect(desk.reads, 2);
+        expect(desk.said, isEmpty);
+        expect(find.textContaining('Payment not confirmed'), findsOneWidget);
+        expect(byKey('desk-cash'), findsNothing);
+      },
+    );
+  }
+
+  for (final invalid in ['charges', 'review', 'hotel', 'ledger']) {
+    testWidgets('an unexpected $invalid in the cash receipt needs a refresh', (
+      tester,
+    ) async {
+      final desk = _Desk()
+        ..receiptPatch = switch (invalid) {
+          'charges' => {
+            'items': [
+              {
+                'id': 'replaced',
+                'name': 'Laundry',
+                'quantity': 2,
+                'lineTotalGhs': '22.90',
+                'postedByHotel': true,
+              },
+            ],
+          },
+          'review' => {'reviewedCash': false},
+          'hotel' => {'businessProfileId': 'b2'},
+          _ => {
+            'cashRecord': {
+              ...(_paid['cashRecord'] as Map),
+              'match': 'MISMATCH',
+            },
+          },
+        };
+      await _open(tester, desk);
+      await _record(tester);
+      expect(find.textContaining('Payment not confirmed'), findsOneWidget);
+      expect(find.text('Receipt receipt-123'), findsNothing);
+      expect(byKey('desk-cash'), findsNothing);
+      expect(desk.said, hasLength(1));
+      await tapKey(tester, 'desk-bill-refresh');
+      expect(find.text('Receipt receipt-123'), findsOneWidget);
+      expect(desk.said, hasLength(1));
+    });
+  }
 
   testWidgets('a changed total forces staff to read the bill again', (
     tester,

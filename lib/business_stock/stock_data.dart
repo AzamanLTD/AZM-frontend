@@ -26,6 +26,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_kit/business_api.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 
 @immutable
@@ -733,12 +734,13 @@ class StockApi extends BusinessApi {
     required SupplierEntryKind kind,
     required int pesewas,
     required String reference,
-    required int outstanding,
+    required SupplierStatement reviewed,
     required String requestId,
   }) async {
-    if (pesewas <= 0 ||
+    if (reviewed.supplierId != id ||
+        pesewas <= 0 ||
         pesewas > 999999999999 ||
-        (kind == SupplierEntryKind.payment && pesewas > outstanding) ||
+        (kind == SupplierEntryKind.payment && pesewas > reviewed.outstanding) ||
         !SupplierStatement.validReference(reference)) {
       throw const FormatException('Check the amount and reference.');
     }
@@ -747,7 +749,10 @@ class StockApi extends BusinessApi {
       'amountGhs': fromPesewas(pesewas),
       'reference': reference,
       'requestId': requestId,
-      'expectedOutstandingGhs': fromPesewas(outstanding),
+      // A new invoice and a payment can leave the same net balance.
+      'expectedBilledGhs': fromPesewas(reviewed.billed),
+      'expectedPaidGhs': fromPesewas(reviewed.paid),
+      'expectedOutstandingGhs': fromPesewas(reviewed.outstanding),
     }, requestId);
     final row = readMap(body['entry']);
     final entry = SupplierStatement._entry(row, id);
@@ -952,14 +957,17 @@ final lowGoodsProvider = FutureProvider.autoDispose
     );
 
 final suppliersProvider = FutureProvider.autoDispose
-    .family<List<Supplier>, String>(
-      (ref, id) => ref.watch(stockApiProvider(id)).suppliers(),
-    );
+    .family<List<Supplier>, String>((ref, id) {
+      // A second worker may open the same business on a shared device.
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return ref.watch(stockApiProvider(id)).suppliers();
+    });
 
 final supplierStatementProvider = FutureProvider.autoDispose
-    .family<SupplierStatement, (String, String)>(
-      (ref, key) => ref.watch(stockApiProvider(key.$1)).statement(key.$2),
-    );
+    .family<SupplierStatement, (String, String)>((ref, key) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return ref.watch(stockApiProvider(key.$1)).statement(key.$2);
+    });
 
 final goodsOrdersProvider = FutureProvider.autoDispose
     .family<GoodsOrders, String>(

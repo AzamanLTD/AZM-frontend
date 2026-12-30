@@ -1421,8 +1421,10 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
           (state.uri.queryParameters['business'] ?? '').isEmpty
           ? AzRoutes.businessMarketDashboard
           : null,
-      builder: (_, state) =>
-          NewsScreen(businessId: state.uri.queryParameters['business']!),
+      builder: (_, state) => NewsScreen(
+        businessId: state.uri.queryParameters['business']!,
+        eventEntry: state.uri.queryParameters['entry'] == '1',
+      ),
     ),
     GoRoute(
       path: '/business-page',

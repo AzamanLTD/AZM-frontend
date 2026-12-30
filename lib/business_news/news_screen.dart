@@ -26,27 +26,45 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class NewsScreen extends ConsumerWidget {
-  const NewsScreen({super.key, required this.businessId});
+  const NewsScreen({
+    super.key,
+    required this.businessId,
+    this.eventEntry = false,
+  });
 
   final String businessId;
+
+  /// Work can open just the door desk, even for staff who also run News.
+  final bool eventEntry;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final access = ref.watch(handsProvider(businessId));
     final hands = access.valueOrNull;
     final canPost = mayPublishStayEvent(access.asData?.value);
-    final account = canPost
+    final canAdmit =
+        !access.isLoading &&
+        !access.hasError &&
+        mayAdmitStayEvent(access.asData?.value);
+    final account = canPost || canAdmit || eventEntry
         ? ref.watch(authProvider.select((s) => s.user?.id))
         : null;
+    if (canPost || canAdmit || eventEntry) {
+      ref.listen(
+        authProvider.select((s) => s.user?.id),
+        (_, __) => ref.invalidate(handsProvider(businessId)),
+      );
+    }
     Widget events(AzTwoTone tone, SettingsLook look) => StayEventEditor(
-      key: ValueKey((account, businessId)),
+      key: ValueKey((account, businessId, canPost, canAdmit, eventEntry)),
+      entryOnly: eventEntry,
       id: businessId,
       tone: tone,
       look: look,
     );
     if (hands == null) {
       return SettingsPage(
-        title: 'News',
+        title: eventEntry ? 'Event entry' : 'News',
         lower: (context, tone, look) => access.hasError
             ? SettingsProblem(
                 tone: tone,
@@ -54,6 +72,28 @@ class NewsScreen extends ConsumerWidget {
                 onRetry: () => ref.invalidate(handsProvider(businessId)),
               )
             : const Center(child: AzTurning(size: 26)),
+      );
+    }
+    if (eventEntry) {
+      return SettingsPage(
+        title: 'Event entry',
+        lower: (context, tone, look) {
+          if (access.isLoading) return const Center(child: AzTurning(size: 26));
+          if (!canAdmit || account == null || account.isEmpty) {
+            return SettingsNote(
+              'You need permission to admit guests at this hotel.',
+              look: look,
+            );
+          }
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (hands.businessName.isNotEmpty)
+                SettingsGroupTitle(hands.businessName, look: look),
+              events(tone, look),
+            ],
+          );
+        },
       );
     }
     if (!maySeeNews(hands)) {

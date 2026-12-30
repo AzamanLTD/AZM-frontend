@@ -7,10 +7,12 @@ import 'package:uuid/uuid.dart';
 
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_kit/step_kit.dart';
-import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_people/people_data.dart'
+    show Hands, handsProvider;
 import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/az_message.dart';
@@ -23,17 +25,44 @@ IconData _icon(SupplierEntryKind kind) => kind == SupplierEntryKind.invoice
     ? HugeIconsStroke.invoice01
     : HugeIconsStroke.money01;
 
+/// A review belongs to one signed-in worker and the grant which opened it.
+/// Even if permission is later restored, re-open the statement before writing.
+class SupplierAccess {
+  const SupplierAccess(this.businessId, this.account, this.grant, this.denied);
+
+  final String businessId;
+  final String account;
+  final Hands grant;
+  final VoidCallback denied;
+
+  static bool refused(Object? e) =>
+      e is ApiException && (e.statusCode == 401 || e.statusCode == 403);
+
+  bool allowed(WidgetRef ref, {bool watch = false}) {
+    final worker = authProvider.select((a) => a.user?.id);
+    final rights = handsProvider(businessId);
+    final current = watch ? ref.watch(worker) : ref.read(worker);
+    final access = watch ? ref.watch(rights) : ref.read(rights);
+    return current == account &&
+        !access.isLoading &&
+        !access.hasError &&
+        identical(access.asData?.value, grant) &&
+        grant.can('retail.manage');
+  }
+}
+
 class SupplierStatementCard extends ConsumerStatefulWidget {
   const SupplierStatementCard({
     super.key,
-    required this.businessId,
+    required this.access,
     required this.supplier,
     required this.statement,
     required this.tone,
     required this.look,
   });
 
-  final String businessId;
+  final SupplierAccess access;
+  String get businessId => access.businessId;
   final Supplier supplier;
   final SupplierStatement statement;
   final AzTwoTone tone;
@@ -62,7 +91,8 @@ class _SupplierStatementCardState extends ConsumerState<SupplierStatementCard> {
   @override
   void didUpdateWidget(SupplierStatementCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.businessId != widget.businessId ||
+    if (!identical(oldWidget.access.grant, widget.access.grant) ||
+        oldWidget.businessId != widget.businessId ||
         oldWidget.supplier.id != widget.supplier.id ||
         oldWidget.statement != widget.statement) {
       _balance.clear();
@@ -75,11 +105,7 @@ class _SupplierStatementCardState extends ConsumerState<SupplierStatementCard> {
     }
   }
 
-  bool get _allowed {
-    final access = ref.read(handsProvider(widget.businessId));
-    return !access.isLoading &&
-        access.asData?.value.can('retail.manage') == true;
-  }
+  bool get _allowed => widget.access.allowed(ref);
 
   Future<void> _loadOlder() async {
     final previous = _history ?? widget.statement;
@@ -102,8 +128,8 @@ class _SupplierStatementCardState extends ConsumerState<SupplierStatementCard> {
       });
     } catch (e) {
       if (!mounted || request != _request || !_allowed) return;
-      if (e is ApiException && (e.statusCode == 401 || e.statusCode == 403)) {
-        ref.invalidate(handsProvider(id));
+      if (SupplierAccess.refused(e)) {
+        widget.access.denied();
         return;
       }
       if (e is SupplierStatementChanged ||
@@ -210,10 +236,10 @@ class _SupplierStatementCardState extends ConsumerState<SupplierStatementCard> {
                   onTap: () => pushWithHorizontalTransition<Object?>(
                     context,
                     _RecordEntry(
-                      businessId: widget.businessId,
+                      access: widget.access,
                       supplier: widget.supplier,
                       kind: kind,
-                      outstanding: s.outstanding,
+                      statement: s,
                     ),
                   ),
                 ),
@@ -267,16 +293,18 @@ class _SupplierStatementCardState extends ConsumerState<SupplierStatementCard> {
 
 class _RecordEntry extends ConsumerStatefulWidget {
   const _RecordEntry({
-    required this.businessId,
+    required this.access,
     required this.supplier,
     required this.kind,
-    required this.outstanding,
+    required this.statement,
   });
 
-  final String businessId;
+  final SupplierAccess access;
+  String get businessId => access.businessId;
   final Supplier supplier;
   final SupplierEntryKind kind;
-  final int outstanding;
+  final SupplierStatement statement;
+  int get outstanding => statement.outstanding;
 
   @override
   ConsumerState<_RecordEntry> createState() => _RecordEntryState();
@@ -323,12 +351,11 @@ class _RecordEntryState extends ConsumerState<_RecordEntry>
 
   void _record() {
     final reviewed = _review;
-    final access = ref.read(handsProvider(widget.businessId));
     if (busy ||
         reviewed == null ||
         _changed ||
-        access.isLoading ||
-        access.asData?.value.can('retail.manage') != true) {
+        !widget.access.allowed(ref) ||
+        ModalRoute.of(context)?.isCurrent != true) {
       return;
     }
     // An uncertain reply can only be retried with the same reviewed data and ID.
@@ -342,17 +369,24 @@ class _RecordEntryState extends ConsumerState<_RecordEntry>
               kind: widget.kind,
               pesewas: reviewed.amount,
               reference: reviewed.reference,
-              outstanding: widget.outstanding,
+              reviewed: widget.statement,
               requestId: _requestId,
             );
+        if (!mounted ||
+            !widget.access.allowed(ref) ||
+            ModalRoute.of(context)?.isCurrent != true) {
+          throw const FormatException('Check the current statement again.');
+        }
       } on ApiException catch (e) {
         _changed = e.statusCode == 409;
-        if (mounted && e.statusCode == 403) {
-          ref.invalidate(handsProvider(widget.businessId));
+        if (mounted &&
+            widget.access.allowed(ref) &&
+            SupplierAccess.refused(e)) {
+          widget.access.denied();
         }
         rethrow;
       } finally {
-        if (mounted) {
+        if (mounted && widget.access.allowed(ref)) {
           ref.invalidate(
             supplierStatementProvider((widget.businessId, widget.supplier.id)),
           );
@@ -363,9 +397,7 @@ class _RecordEntryState extends ConsumerState<_RecordEntry>
 
   @override
   Widget build(BuildContext context) {
-    final access = ref.watch(handsProvider(widget.businessId));
-    final allowed =
-        !access.isLoading && access.asData?.value.can('retail.manage') == true;
+    final allowed = widget.access.allowed(ref, watch: true);
     final review = _review;
     return PopScope(
       canPop: !busy && (!allowed || review == null || _sent),
@@ -373,7 +405,7 @@ class _RecordEntryState extends ConsumerState<_RecordEntry>
         if (!left) _edit();
       },
       child: SettingsPage(
-        title: widget.supplier.name,
+        title: allowed ? widget.supplier.name : 'Supplier',
         lower: (context, tone, look) => !allowed
             ? SettingsNote('You need permission to record entries.', look: look)
             : StepSlider(

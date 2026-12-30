@@ -89,6 +89,9 @@ class _Fake extends HotelStaffService {
   bool billOpen = false;
   bool roomsRefused = false;
   final moves = <(String, String, String)>[];
+  final expectations = <(String, String)>[];
+  Object? moveFailure;
+  int dayReads = 0;
 
   @override
   Future<MyRooms> myRooms() async => MyRooms.fromJson({
@@ -143,7 +146,10 @@ class _Fake extends HotelStaffService {
   }
 
   @override
-  Future<FrontDeskDay> frontDesk(DateTime day) async => this.day;
+  Future<FrontDeskDay> frontDesk(DateTime day) async {
+    dayReads++;
+    return this.day;
+  }
 
   @override
   Future<bool> checkInById(String reservationId, String azamanId) async {
@@ -178,8 +184,12 @@ class _Fake extends HotelStaffService {
     String reservationId, {
     required String newRoomId,
     required String reason,
+    required String expectedRoomId,
+    required String expectedStatus,
   }) async {
     moves.add((reservationId, newRoomId, reason.trim()));
+    expectations.add((expectedRoomId, expectedStatus));
+    if (moveFailure case final failure?) throw failure;
   }
 }
 
@@ -419,8 +429,50 @@ void main() {
       await tester.pump();
       await _tap(tester, const Key('move-send'));
       expect(fake.moves, [('r3', 'room-402', 'The AC is broken')]);
+      expect(fake.expectations, [('room-110', 'CHECKED_IN')]);
       expect(find.text('esi is now in room 402.'), findsOneWidget);
     });
+
+    for (final stale in [true, false]) {
+      testWidgets(
+        'a ${stale ? "stale" : "missing"} move reply locks the old choice and reloads the desk',
+        (tester) async {
+          final fake = await _pump(tester, FrontDeskScreen(today: today));
+          fake.moveFailure = stale
+              ? ApiException(
+                  message: 'Changed',
+                  statusCode: 409,
+                  code: 'BOOKING_CHANGED',
+                )
+              : const FormatException('Missing assignment');
+          await _tap(tester, const ValueKey('stay-move-r3'));
+          await _tap(tester, const ValueKey('move-to-room-402'));
+          await tester.enterText(
+            find.byKey(const Key('move-reason')),
+            'The AC is broken',
+          );
+          await tester.pump();
+          final reads = fake.dayReads;
+          await _tap(tester, const Key('move-send'));
+          expect(find.text('esi is now in room 402.'), findsNothing);
+          expect(find.byKey(const Key('move-error')), findsOneWidget);
+          expect(
+            find.textContaining(
+              stale ? 'The booking or room changed' : 'Move not confirmed',
+            ),
+            findsOneWidget,
+          );
+          expect(
+            tester
+                .widget<FilledButton>(find.byKey(const Key('move-send')))
+                .onPressed,
+            isNull,
+          );
+          expect(fake.dayReads, greaterThan(reads));
+          expect(fake.moves, hasLength(1));
+        },
+      );
+    }
 
     testWidgets('without the right to see rooms, the move says so', (
       tester,

@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import 'package:azaman/config.dart';
+import 'package:azaman/models/fuel_board.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 
@@ -207,6 +208,84 @@ class FuelRequestApi {
     );
     if (request != null) _attempts.remove(request._order);
     return request;
+  }
+
+  /// The public location list is keyed by business code, not by profile ID.
+  /// It lists active outlets and can omit the internal businessProfileId.
+  /// Never substitute a nearby or primary station for the selected branch.
+  Future<List<FuelLine>> stationBoard({
+    required String bizId,
+    required String businessProfileId,
+    required String locationId,
+  }) async {
+    _checkSession();
+    const unreadable = FuelRequestError('Could not refresh this station.');
+    const unavailable = FuelRequestError(
+      'This station is unavailable. Go back and choose another station.',
+      code: 'STATION_UNAVAILABLE',
+    );
+    if (!_validId(bizId) ||
+        !_validId(businessProfileId) ||
+        !_validId(locationId)) {
+      throw unreadable;
+    }
+    final http.Response reply;
+    try {
+      reply = await _client.get(
+        '/business/${Uri.encodeComponent(bizId)}/locations',
+        requireAuth: false,
+      );
+    } catch (error) {
+      _checkSession();
+      if (error is ApiException && error.statusCode == 404) throw unavailable;
+      throw unreadable;
+    }
+    _checkSession();
+    if (reply.statusCode == 404) throw unavailable;
+    if (reply.statusCode != 200) throw unreadable;
+    final Object? body;
+    try {
+      body = jsonDecode(reply.body);
+    } on FormatException {
+      throw unreadable;
+    }
+    if (body is! Map || body['success'] != true || body['locations'] is! List) {
+      throw unreadable;
+    }
+    final matches = (body['locations'] as List)
+        .whereType<Map>()
+        .where((row) => row['id'] == locationId)
+        .toList();
+    if (matches.isEmpty) throw unavailable;
+    if (matches.length != 1) throw unreadable;
+    final location = matches.single;
+    if ((location.containsKey('bizId') && location['bizId'] != bizId) ||
+        (location.containsKey('businessProfileId') &&
+            location['businessProfileId'] != businessProfileId) ||
+        (location.containsKey('isActive') && location['isActive'] != true)) {
+      throw unavailable;
+    }
+    final raw = location['fuel'];
+    if (raw is! List) throw unreadable;
+    final grades = <String>{};
+    final lines = <FuelLine>[];
+    for (final entry in raw) {
+      final line = FuelLine.tryParse(entry);
+      if (entry is! Map ||
+          line == null ||
+          !grades.add(line.grade) ||
+          !const {
+            'AVAILABLE',
+            'FINISHED',
+            'NOT_CONFIRMED',
+          }.contains(entry['state']) ||
+          (entry.containsKey('isAvailable') &&
+              entry['isAvailable'] != (entry['state'] == 'AVAILABLE'))) {
+        throw unreadable;
+      }
+      lines.add(line);
+    }
+    return lines;
   }
 
   Future<FuelRequest> create({

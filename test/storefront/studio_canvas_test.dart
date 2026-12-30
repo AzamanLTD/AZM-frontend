@@ -51,7 +51,69 @@ Map<String, dynamic> message({bool eat = false, bool components = false}) => {
   ],
 };
 
+Map<String, dynamic> split({bool eat = false}) {
+  final data = message(eat: eat, components: true);
+  data['experience']['components']['header'] = 'split';
+  return data;
+}
+
 void main() {
+  test('a location is optional plain text for a split header only', () {
+    for (final raw in [
+      null,
+      '  ',
+      'x' * 121,
+      'x\nshop',
+      '\u2028',
+      '\u0085',
+      {'name': 'location'},
+    ]) {
+      final data = split()..['branchLabel'] = raw;
+      expect(
+        () => StudioDraft.read(jsonEncode(data), 'local', 0),
+        throwsFormatException,
+      );
+    }
+    final other = message(components: true)..['branchLabel'] = 'Osu';
+    expect(
+      () => StudioDraft.read(jsonEncode(other), 'local', 0),
+      throwsFormatException,
+    );
+  });
+
+  for (final eat in [true, false]) {
+    testWidgets(
+      'split header keeps and removes the live branch for ${eat ? "Eat" : "Shop"}',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        for (final label in ['  Osu  ', 'East Legon', null]) {
+          final data = split(eat: eat);
+          if (label != null) data['branchLabel'] = label;
+          final draft = StudioDraft.read(jsonEncode(data), 'local', 0)!;
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(home: StudioCanvas(draft: draft)),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.descendant(
+              of: find.byKey(const Key('components-header')),
+              matching: find.text(label?.trim() ?? (eat ? 'Menu' : 'Shop')),
+            ),
+            findsOneWidget,
+          );
+          if (label == null) {
+            expect(find.text('Osu'), findsNothing);
+            expect(find.text('East Legon'), findsNothing);
+          }
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  }
+
   test('draft revisions and product grouping follow the app contract', () {
     final raw = jsonEncode(message());
     expect(StudioDraft.read(raw, 'elsewhere', 0), isNull);

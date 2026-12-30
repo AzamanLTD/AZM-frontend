@@ -1,7 +1,11 @@
 // A shop's stock on the phone: ordering what runs low, a delivery that came
 // whole or short, who it was bought from, and counting the shelves.
 
+import 'dart:async';
+
 import 'package:azaman/business_kit/business_api.dart' show cedis;
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/business_stock/count_screen.dart';
 import 'package:azaman/business_stock/order_screen.dart';
 import 'package:azaman/business_stock/stock_data.dart';
@@ -82,6 +86,7 @@ class _Shop extends BusinessServer {
     ]),
   ];
   List<Json> suppliers = [_makola];
+  bool refuseSupplierList = false;
   List<Json> counts = [];
   final handoverReads = <String?>[];
 
@@ -96,9 +101,11 @@ class _Shop extends BusinessServer {
   final cursors = <String>[];
   Json older = {};
   Answer? olderFailure;
+  Answer? firstFailure;
 
   Answer _statement(String supplierId, String? cursor) {
     statementReads.add(supplierId);
+    if (cursor == null && firstFailure != null) return firstFailure!;
     if (cursor != null) {
       cursors.add(cursor);
       if (olderFailure != null) return olderFailure!;
@@ -140,6 +147,10 @@ class _Shop extends BusinessServer {
         'purchaseOrders': orders,
         if (incomingUnits != null) 'incomingUnits': incomingUnits,
       },
+    ),
+    '/retail/suppliers' when refuseSupplierList => (
+      403,
+      {'success': false, 'message': 'Access denied'},
     ),
     '/retail/suppliers' => (200, {'success': true, 'suppliers': suppliers}),
     _
@@ -299,11 +310,40 @@ class _Shop extends BusinessServer {
   ];
 }
 
+/// The server has accepted the entry. Its confirmation can arrive after
+/// a worker has lost access or left this account.
+class _DelayedStock extends StockApi {
+  _DelayedStock(_Shop server) : super(server.client, 'biz');
+  final release = Completer<void>();
+
+  @override
+  Future<void> recordSupplierEntry(
+    String id, {
+    required SupplierEntryKind kind,
+    required int pesewas,
+    required String reference,
+    required SupplierStatement reviewed,
+    required String requestId,
+  }) async {
+    await super.recordSupplierEntry(
+      id,
+      kind: kind,
+      pesewas: pesewas,
+      reference: reference,
+      reviewed: reviewed,
+      requestId: requestId,
+    );
+    await release.future;
+  }
+}
+
 Future<void> _show(WidgetTester tester, _Shop server, Widget page) => showPage(
   tester,
   server,
   page,
   more: [
+    if (page is SupplierScreen || page is SuppliersScreen)
+      authProvider.overrideWith((_) => SignedInMember()),
     azClockProvider.overrideWithValue(() => _now),
     receivingScannerProvider.overrideWithValue((_) async => server.scan),
   ],
@@ -1318,6 +1358,168 @@ void main() {
       expect(server.said, isEmpty);
     });
 
+    testWidgets(
+      'no supplier history is read without an active worker account',
+      (tester) async {
+        final shop = _Shop()..statement = balance;
+        await showPage(tester, shop, supplier);
+        expect(shop.statementReads, isEmpty);
+        expect(byKey('supplier-hide'), findsNothing);
+        expect(byKey('statement-payment'), findsNothing);
+        expect(find.text('Makola Traders'), findsNothing);
+      },
+    );
+
+    for (final status in [401, 403]) {
+      testWidgets(
+        'denied first-page refresh ($status) locks supplier actions without a retry loop',
+        (tester) async {
+          final shop = _Shop(owner: false, rights: ['retail.manage'])
+            ..statement = balance;
+          await _show(tester, shop, supplier);
+          expect(byKey('supplier-hide'), findsOneWidget);
+          await tapKey(tester, 'statement-history');
+          expect(find.text('PAY-1'), findsOneWidget);
+          // A lagging /business/me can continue to report the old grant.
+          shop.firstFailure = (
+            status,
+            {
+              'success': false,
+              'code': 'SUPPLIER_ACCESS',
+              'message': 'Permission denied',
+            },
+          );
+          final refresh = find.byTooltip('Refresh statement');
+          await Scrollable.ensureVisible(
+            tester.element(refresh),
+            alignment: 0.5,
+          );
+          await tester.pump();
+          expect(refresh.hitTestable(), findsOneWidget);
+          await tester.tap(refresh);
+          await settle(tester);
+          expect(byKey('statement-outstanding'), findsNothing);
+          expect(find.text('PAY-1'), findsNothing);
+          expect(byKey('supplier-hide'), findsNothing);
+          expect(byKey('supplier-name'), findsNothing);
+          expect(find.textContaining('Reopen the supplier'), findsOneWidget);
+          expect(shop.statementReads, ['s1', 's1']);
+          expect(shop.said, isEmpty);
+        },
+      );
+    }
+
+    for (final switched in [true, false]) {
+      testWidgets(
+        'a late payment confirmation cannot unlock a review after ${switched ? "account change" : "revocation"}',
+        (tester) async {
+          final shop = _Shop(owner: false, rights: ['retail.manage'])
+            ..statement = balance;
+          final api = _DelayedStock(shop);
+          var signedIn = true;
+          await showPage(
+            tester,
+            shop,
+            supplier,
+            more: [
+              stockApiProvider('biz').overrideWith((ref) => api),
+              authProvider.overrideWith(
+                (ref) => signedIn ? SignedInMember() : AuthProvider(),
+              ),
+            ],
+          );
+          final scope = ProviderScope.containerOf(
+            tester.element(find.byType(SupplierScreen)),
+            listen: false,
+          );
+          await tapKey(tester, 'statement-payment');
+          await typeIn(tester, 'entry-amount', '7');
+          await typeIn(tester, 'entry-reference', 'PAY-2');
+          await tapKey(tester, 'entry-review');
+          await tapKey(tester, 'entry-confirm');
+          expect(shop.said, hasLength(1));
+          if (switched) {
+            signedIn = false;
+            scope.invalidate(authProvider);
+          } else {
+            shop.rights.clear();
+            scope.invalidate(handsProvider('biz'));
+          }
+          await settle(tester);
+          expect(byKey('entry-confirm'), findsNothing);
+          api.release.complete();
+          await settle(tester);
+          expect(find.text('Payment recorded.'), findsNothing);
+          expect(
+            find.textContaining('You need permission to record entries'),
+            findsOneWidget,
+          );
+          expect(find.text('PAY-2'), findsNothing);
+          if (!switched) {
+            shop.rights.add('retail.manage');
+            scope.invalidate(handsProvider('biz'));
+            await settle(tester);
+            expect(byKey('entry-confirm'), findsNothing);
+            expect(find.text('PAY-2'), findsNothing);
+          }
+          expect(shop.said, hasLength(1));
+        },
+      );
+    }
+
+    testWidgets(
+      'equal outstanding after another invoice and payment requires a fresh review',
+      (tester) async {
+        final shop = _Shop()..statement = balance;
+        await _show(tester, shop, supplier);
+        await tapKey(tester, 'statement-payment');
+        await typeIn(tester, 'entry-amount', '7');
+        await typeIn(tester, 'entry-reference', 'PAY-2');
+        await tapKey(tester, 'entry-review');
+        shop.statement = {
+          'billedGhs': '22.00',
+          'paidGhs': '15.00',
+          'outstandingGhs': '7.00',
+          'hasMore': true,
+          'entries': [
+            {
+              ...payment,
+              'id': 'paid2',
+              'amountGhs': '10.00',
+              'reference': 'PAY-3',
+            },
+          ],
+        };
+        shop.refuse = (409, 'BALANCE_CHANGED', 'Check the statement.');
+        await tapKey(tester, 'entry-confirm');
+        expect(shop.last.body['expectedBilledGhs'], '12.00');
+        expect(shop.last.body['expectedPaidGhs'], '5.00');
+        expect(shop.last.body['expectedOutstandingGhs'], '7.00');
+        expect(find.text('Check statement'), findsOneWidget);
+        await tapKey(tester, 'entry-confirm');
+        expect(shop.said, hasLength(1));
+        await tapKey(tester, 'statement-history');
+        expect(find.text('PAY-3'), findsOneWidget);
+      },
+    );
+
+    testWidgets('a denied list refresh removes names and supplier actions', (
+      tester,
+    ) async {
+      final shop = _Shop(owner: false, rights: ['retail.manage']);
+      await _show(tester, shop, const SuppliersScreen(businessId: 'biz'));
+      expect(byKey('supplier-s1'), findsOneWidget);
+      expect(byKey('supplier-add'), findsOneWidget);
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(SuppliersScreen)),
+      );
+      shop.refuseSupplierList = true;
+      scope.invalidate(suppliersProvider('biz'));
+      await settle(tester);
+      expect(byKey('supplier-s1'), findsNothing);
+      expect(byKey('supplier-add'), findsNothing);
+    });
+
     testWidgets('revoked access closes the review and hides the statement', (
       tester,
     ) async {
@@ -1402,6 +1604,8 @@ void main() {
         'amountGhs': '12.00',
         'reference': 'INV-3',
         'expectedOutstandingGhs': '0.00',
+        'expectedBilledGhs': '0.00',
+        'expectedPaidGhs': '0.00',
         'requestId': matches(
           RegExp(
             r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
@@ -1443,6 +1647,8 @@ void main() {
         expect(request['kind'], 'PAYMENT');
         expect(request['amountGhs'], '6.99');
         expect(request['expectedOutstandingGhs'], '7.00');
+        expect(request['expectedBilledGhs'], '12.00');
+        expect(request['expectedPaidGhs'], '5.00');
         expect(request['reference'], 'PAY-2');
         server.statement = {
           ...balance,
