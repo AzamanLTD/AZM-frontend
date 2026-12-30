@@ -5,6 +5,7 @@ import 'package:azaman/business_kit/step_kit.dart' show say;
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_ride/seat_plan.dart';
 import 'package:azaman/business_ride/vehicle_data.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/api_client.dart';
@@ -29,6 +30,19 @@ class _SeatPlanState extends ConsumerState<SeatPlanScreen> {
   late SeatPlan plan = widget.initial;
   final history = <SeatPlan>[];
   bool saving = false;
+  bool _accountChanged = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(authProvider.select((session) => session.user?.id), (
+      _,
+      _,
+    ) {
+      if (mounted) setState(() => _accountChanged = true);
+    });
+  }
+
   bool reload = false;
   String? problem;
 
@@ -50,6 +64,8 @@ class _SeatPlanState extends ConsumerState<SeatPlanScreen> {
   Future<void> _review() async {
     if (saving || reload || plan.count == 0) return;
     final reviewed = plan;
+    final target = (widget.businessId, widget.vehicle.id);
+    final client = ref.read(apiClientProvider);
     final kept = plan.layout
         .where(SeatPlan.sells)
         .map((e) => e['seatId'])
@@ -70,7 +86,15 @@ class _SeatPlanState extends ConsumerState<SeatPlanScreen> {
       cancelLabel: 'Keep editing',
       confirmKey: const Key('seat-confirm'),
     );
-    if (!mounted || yes != true || saving || plan != reviewed) return;
+    if (!mounted ||
+        yes != true ||
+        saving ||
+        plan != reviewed ||
+        _accountChanged ||
+        target != (widget.businessId, widget.vehicle.id) ||
+        !identical(client, ref.read(apiClientProvider))) {
+      return;
+    }
     if (ref
             .read(handsProvider(widget.businessId))
             .asData
@@ -88,6 +112,10 @@ class _SeatPlanState extends ConsumerState<SeatPlanScreen> {
           .read(vehicleApiProvider(widget.businessId))
           .savePlan(widget.vehicle.id, reviewed);
       if (!mounted) return;
+      if (_accountChanged) {
+        setState(() => saving = false);
+        return;
+      }
       say(context, 'Seat layout saved.');
       Navigator.of(context).pop();
     } catch (e) {
@@ -216,12 +244,13 @@ class _SeatPlanState extends ConsumerState<SeatPlanScreen> {
   @override
   Widget build(BuildContext context) {
     final allowed =
+        !_accountChanged &&
         ref
-            .watch(handsProvider(widget.businessId))
-            .asData
-            ?.value
-            .can('transit.fleet.manage') ==
-        true;
+                .watch(handsProvider(widget.businessId))
+                .asData
+                ?.value
+                .can('transit.fleet.manage') ==
+            true;
     return PopScope(
       canPop: !saving,
       child: SettingsPage(

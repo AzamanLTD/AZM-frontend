@@ -5,6 +5,8 @@
 import 'dart:convert';
 
 import 'package:azaman/business_ride/fleet_screen.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/models/user_model.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -202,9 +204,23 @@ Future<void> _type(WidgetTester tester, String key, String text) async {
   await tester.pump();
 }
 
+class _Manager extends AuthProvider {
+  @override
+  User? user = User.fromJson({
+    'id': '55',
+    'username': 'Manager',
+    'role': 'USER',
+  });
+  void signOutOfFleet() {
+    user = null;
+    notifyListeners();
+  }
+}
+
 Future<void> _pump(
   WidgetTester tester,
   _Server server, {
+  _Manager? manager,
   double text = 1,
   Size size = const Size(390, 844),
 }) async {
@@ -215,7 +231,10 @@ Future<void> _pump(
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [apiClientProvider.overrideWithValue(server.client)],
+      overrides: [
+        apiClientProvider.overrideWithValue(server.client),
+        if (manager != null) authProvider.overrideWith((_) => manager),
+      ],
       child: MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
@@ -266,6 +285,24 @@ void main() {
       );
     },
   );
+
+  testWidgets('the seat sheet cannot save after the manager signs out', (
+    tester,
+  ) async {
+    final manager = _Manager();
+    final server = _Server();
+    await _pump(tester, server, manager: manager);
+    await _tap(tester, 'vehicle-v1');
+    await _tap(tester, 'vehicle-seat-layout');
+    await _tap(tester, 'seat-1A');
+    await review(tester);
+    manager.signOutOfFleet();
+    await tester.pump();
+    await _tap(tester, 'seat-confirm');
+    expect(server.said, isEmpty);
+    expect(find.text('Review layout'), findsNothing);
+    expect(find.text('Seat layout saved.'), findsNothing);
+  });
 
   testWidgets('an unconfirmed write never claims a saved layout', (
     tester,

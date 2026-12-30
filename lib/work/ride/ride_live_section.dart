@@ -986,7 +986,12 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
     if (widget.access.canRunTrips) ref.read(rideCrewProvider.notifier).load();
   }
 
-  Future<void> _sell(CounterTrip trip, List<String> seats, int total) async {
+  Future<void> _sell(
+    CounterTrip trip,
+    CounterSeatMap reviewed,
+    List<String> seats,
+    int total,
+  ) async {
     final desk = _desk;
     final name = _name.text.trim();
     final phone = _phone.text.trim();
@@ -1020,11 +1025,12 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
         current == null ||
         !current.sellable ||
         current.departureAt != trip.departureAt ||
+        current.vehicleId != trip.vehicleId ||
         current.origin != trip.origin ||
         current.destination != trip.destination ||
         map == null ||
         map.totalFor(seats) != total ||
-        seats.any((id) => map.seat(id)?.free != true)) {
+        !map.agreesWith(reviewed, seats)) {
       setState(() {
         desk.problem =
             'The departure or seats changed. Nothing was sold. Check the seats and fare again.';
@@ -1038,6 +1044,9 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
       buyerName: name,
       buyerPhone: phone,
       total: total,
+      departureAt: trip.departureAt,
+      vehicleId: trip.vehicleId,
+      reviewed: reviewed,
     );
     _refresh(trip.id);
   }
@@ -1294,7 +1303,7 @@ class _SeatsViewState extends ConsumerState<_SeatsView> {
           icon: HugeIconsStroke.money01,
           onTap: _desk.working || missing != null || total == null
               ? null
-              : () => _sell(trip, seats, total),
+              : () => _sell(trip, map, seats, total),
         ),
         const SizedBox(height: 8),
         Text(

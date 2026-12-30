@@ -3,12 +3,17 @@
 // said before the tap, a refusal stays on the page in words, a tap sends once,
 // and nothing is offered without the right to it.
 
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_ride/passengers_screen.dart';
-import 'package:azaman/business_ride/trip_data.dart' show Trip, TripApi;
+import 'package:azaman/business_ride/trip_data.dart'
+    show Trip, TripApi, rideNowProvider;
 import 'package:azaman/business_ride/trips_screen.dart';
 import 'package:azaman/business_ride/unpaid_seats_screen.dart';
+import 'package:azaman/models/user_model.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/work/ride/my_journeys.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/business_page_harness.dart';
@@ -50,6 +55,53 @@ class _MissingReport extends RideServer {
   @override
   Answer read(String path, Map<String, String> query) =>
       path.endsWith('/report') ? RideServer.yes({}) : super.read(path, query);
+}
+
+class _CounterMember extends AuthProvider {
+  static User _seller(String id) => User.fromJson({
+    'id': id,
+    'username': 'Seller$id',
+    'email': 'seller$id@example.test',
+    'role': 'USER',
+  });
+
+  @override
+  User? user = _seller('55');
+
+  void changeSeller() {
+    user = _seller('56');
+    notifyListeners();
+  }
+}
+
+class _CounterServer extends RideServer {
+  String fare = '120.00';
+  String status = 'AVAILABLE';
+  int row = 0;
+  int reads = 0;
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    final answer = super.read(path, query);
+    if (path == '/transit/counter/trips/t1/seats') {
+      reads++;
+      final seat = (answer.$2['seats'] as List).first as Json;
+      seat['status'] = status;
+      seat['fareGhs'] = fare;
+      seat['row'] = row;
+    }
+    return answer;
+  }
+}
+
+Future<void> _reviewCash(WidgetTester tester) async {
+  await tapKey(tester, 'trip-sell');
+  await tapKey(tester, 'live-seat-1A');
+  await tapKey(tester, 'sell-buyer');
+  await typeIn(tester, 'sell-name', 'Yaw');
+  await typeIn(tester, 'sell-phone', '0244000009');
+  await tapKey(tester, 'sell-cash');
+  expect(byKey('cash-yes'), findsOneWidget);
 }
 
 Future<void> _reviewCancellation(WidgetTester tester) async {
@@ -749,6 +801,101 @@ void main() {
   });
 
   group('the counter', () {
+    testWidgets('losing the right to sell closes the buyer details', (
+      tester,
+    ) async {
+      final rights = ['transit.trips.view', 'transit.counter.sell'];
+      final server = RideServer(owner: false, rights: rights);
+      await showRide(tester, server, _tripPage);
+      await _reviewCash(tester);
+      final scope = ProviderScope.containerOf(
+        tester.element(byKey('cash-yes')),
+        listen: false,
+      );
+      rights.remove('transit.counter.sell');
+      scope.invalidate(handsProvider('b1'));
+      await settle(tester);
+      await tapKey(tester, 'cash-yes');
+      expect(server.said, isEmpty);
+      expect(byKey('sell-name'), findsNothing);
+      expect(byKey('sell-phone'), findsNothing);
+      expect(byKey('sell-cash'), findsNothing);
+    });
+
+    testWidgets('another seller cannot confirm the previous account’s cash', (
+      tester,
+    ) async {
+      final account = _CounterMember();
+      final server = RideServer(
+        owner: false,
+        rights: const ['transit.trips.view', 'transit.counter.sell'],
+      );
+      await showPage(
+        tester,
+        server,
+        _tripPage,
+        more: [
+          authProvider.overrideWith((_) => account),
+          rideNowProvider.overrideWithValue(() => rideNow),
+        ],
+      );
+      await _reviewCash(tester);
+      account.changeSeller();
+      await settle(tester);
+      await tapKey(tester, 'cash-yes');
+      expect(server.said, isEmpty);
+      expect(find.text('Sold'), findsNothing);
+      expect(byKey('sell-name'), findsNothing);
+      expect(byKey('sell-phone'), findsNothing);
+      expect(byKey('sell-cash'), findsNothing);
+    });
+
+    for (final change in ['new fare', 'blocked seat', 'moved seat']) {
+      testWidgets('a $change requires review and keeps the buyer', (
+        tester,
+      ) async {
+        final server = _CounterServer();
+        await showRide(tester, server, _tripPage);
+        await _reviewCash(tester);
+        // Only the server knows about the change until the clerk confirms.
+        final reads = server.reads;
+        if (change == 'new fare') {
+          server.fare = '130.00';
+        } else if (change == 'blocked seat') {
+          server.status = 'BLOCKED';
+        } else {
+          server.row = 1;
+        }
+        await tapKey(tester, 'cash-yes');
+        expect(server.reads, greaterThan(reads));
+        expect(server.said, isEmpty);
+        expect(find.text('Sold'), findsNothing);
+        expect(byKey('sell-error'), findsOneWidget);
+        expect(find.text('Yaw'), findsOneWidget);
+        expect(find.text('0244000009'), findsOneWidget);
+      });
+    }
+
+    for (final change in ['vehicle', 'departure']) {
+      testWidgets('a different $change cannot use the same cash approval', (
+        tester,
+      ) async {
+        final server = RideServer();
+        await showRide(tester, server, _tripPage);
+        await _reviewCash(tester);
+        server.trips = [
+          if (change == 'vehicle')
+            {...rideTrip('t1'), 'vehicle': rideVehicle('v2', 'Coaster')}
+          else
+            rideTrip('t1', at: '2027-01-04T11:00:00.000Z'),
+        ];
+        await tapKey(tester, 'cash-yes');
+        expect(server.said, isEmpty);
+        expect(find.text('Sold'), findsNothing);
+        expect(find.textContaining('Reopen the trip'), findsOneWidget);
+      });
+    }
+
     testWidgets('the owner sells a seat for cash and shows the ticket', (
       tester,
     ) async {
@@ -775,6 +922,11 @@ void main() {
         'buyerName': 'Yaw',
         'buyerPhone': '0244000009',
         'expectedTotalGhs': '120.00',
+        'expectedDepartureAt': '2027-01-04T10:00:00.000Z',
+        'expectedVehicleId': 'v1',
+        'expectedSeats': [
+          {'seatId': '1A', 'row': 0, 'col': 0, 'fareGhs': '120.00'},
+        ],
       });
       expect(find.text('Sold'), findsOneWidget);
       expect(find.text('RIDE-B9'), findsOneWidget);

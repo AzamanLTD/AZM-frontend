@@ -8,7 +8,17 @@ typedef SeatCell = Map<String, dynamic>;
 /// survive resizing even on older vehicles with custom labels.
 @immutable
 class SeatPlan {
-  const SeatPlan._(this.rows, this.cols, this.slots, this.version);
+  const SeatPlan._(
+    this.rows,
+    this.cols,
+    this.slots,
+    this.version, [
+    this._offset = 0,
+  ]);
+
+  // Keep the original coordinate convention on the wire. Both conventions
+  // use the same one-based positions for the manager's visible grid.
+  final int _offset;
 
   final int rows;
   final int cols;
@@ -72,14 +82,18 @@ class SeatPlan {
         DateTime.tryParse(stamp)?.toUtc().toIso8601String() != stamp) {
       return null;
     }
+    final zeroRow = cells.any((e) => e is Map && e['row'] == 0);
+    final zeroCol = cells.any((e) => e is Map && e['col'] == 0);
+    if (zeroRow != zeroCol) return null;
+    final offset = zeroRow ? 1 : 0;
     final slots = <(int, int), SeatCell>{};
     final ids = <String>{};
     for (final cell in cells) {
       if (cell is! Map) return null;
-      final y = cell['row'], x = cell['col'], id = cell['seatId'];
-      if (y is! int ||
-          x is! int ||
-          y < 1 ||
+      final row = cell['row'], col = cell['col'], id = cell['seatId'];
+      if (row is! int || col is! int) return null;
+      final y = row + offset, x = col + offset;
+      if (y < 1 ||
           y > r ||
           x < 1 ||
           x > c ||
@@ -91,7 +105,7 @@ class SeatPlan {
       }
       slots[(y, x)] = Map<String, dynamic>.unmodifiable(cell);
     }
-    return SeatPlan._(r, c, slots, stamp).resize(r, c);
+    return SeatPlan._(r, c, slots, stamp, offset).resize(r, c);
   }
 
   Iterable<(int, int)> get positions sync* {
@@ -102,14 +116,16 @@ class SeatPlan {
     }
   }
 
-  SeatCell at(int r, int c) => slots[(r, c)] ?? _new(r, c, 'NONE');
+  SeatCell at(int r, int c) =>
+      slots[(r, c)] ??
+      {..._new(r, c, 'NONE'), 'row': r - _offset, 'col': c - _offset};
   List<SeatCell> get layout => [for (final (r, c) in positions) at(r, c)];
   int get count => layout.where(sells).length;
 
   // New places start empty. Hidden rows retain their IDs until confirmation.
   SeatPlan? resize(int r, int c) {
     if (!fits(r, c)) return null;
-    final candidate = SeatPlan._(r, c, slots, version);
+    final candidate = SeatPlan._(r, c, slots, version, _offset);
     final cells = candidate.layout;
     if (cells.map((e) => e['seatId']).toSet().length != cells.length ||
         slots.entries.any(
@@ -128,10 +144,16 @@ class SeatPlan {
       'AISLE' => 'NONE',
       _ => 'WINDOW',
     };
-    return SeatPlan._(rows, cols, {
-      ...slots,
-      (r, c): {...cell, 'type': type},
-    }, version);
+    return SeatPlan._(
+      rows,
+      cols,
+      {
+        ...slots,
+        (r, c): {...cell, 'type': type},
+      },
+      version,
+      _offset,
+    );
   }
 
   Map<String, dynamic> get request => {

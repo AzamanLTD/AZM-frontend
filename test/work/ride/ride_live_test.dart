@@ -110,7 +110,11 @@ class _Server {
             'status': 'SCHEDULED',
             'availableSeats': 3,
             'capacity': 5,
-            'vehicle': {'licensePlate': 'GR 4521-21', 'type': 'BUS'},
+            'vehicle': {
+              'id': 'coach-1',
+              'licensePlate': 'GR 4521-21',
+              'type': 'BUS',
+            },
             'fareGhs': '150.00',
             'sellable': true,
           },
@@ -742,6 +746,12 @@ void main() {
         'AZT1.TRN-1A2B3C4D.K7PQ2M',
       );
       // Changing tab does not lose the ticket.
+      final body = jsonDecode(server.to('/counter/sales').single.body);
+      expect(body['expectedVehicleId'], 'coach-1');
+      expect(body['expectedSeats'], [
+        {'seatId': 'W1', 'row': 1, 'col': 1, 'fareGhs': '150.00'},
+      ]);
+      expect(body['expectedDepartureAt'], '2026-12-24T06:00:00.000Z');
       await tap(tester, 'live-view-trip');
       await tap(tester, 'live-view-seats');
       expect(find.text('K7PQ2M'), findsOneWidget);

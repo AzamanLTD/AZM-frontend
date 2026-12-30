@@ -50,6 +50,36 @@ void main() {
     },
   );
 
+  test(
+    'a zero-based fleet grid keeps its wire coordinates through edits and expansion',
+    () {
+      final front = {...seat, 'row': 0, 'col': 0};
+      final plan = read([front])!;
+      expect(plan.at(1, 1), front);
+      final expanded = plan.cycle(1, 1).resize(2, 2)!;
+      expect(expanded.at(1, 1), {...front, 'type': 'AISLE'});
+      expect(expanded.at(2, 2), containsPair('row', 1));
+      expect(expanded.at(2, 2), containsPair('col', 1));
+      expect(
+        SeatPlan.parse({...expanded.request, 'updatedAt': stamp})!.layout,
+        expanded.layout,
+      );
+      expect(
+        read([
+          {...seat, 'row': 0},
+        ]),
+        isNull,
+      );
+      expect(
+        read([
+          front,
+          {...seat, 'seatId': 'Other', 'col': 2},
+        ]),
+        isNull,
+      );
+    },
+  );
+
   test('blocked seats cannot be changed by tapping or trimming a column', () {
     final plan = read([
       seat,

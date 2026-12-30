@@ -99,6 +99,7 @@ class CounterTrip {
     this.capacity,
     this.plate,
     this.vehicleType,
+    this.vehicleId,
   });
 
   final String id, origin, destination, status;
@@ -107,7 +108,7 @@ class CounterTrip {
   final bool sellable;
   final DateTime? departureAt;
   final int? fare, available, capacity;
-  final String? plate, vehicleType;
+  final String? plate, vehicleType, vehicleId;
 
   factory CounterTrip.fromJson(Map<String, dynamic> j) {
     final v = j['vehicle'] is Map ? j['vehicle'] as Map : const {};
@@ -123,6 +124,7 @@ class CounterTrip {
       capacity: _int(j['capacity']),
       plate: _text(v['licensePlate']),
       vehicleType: _text(v['type']),
+      vehicleId: _text(v['id']),
     );
   }
 }
@@ -164,6 +166,40 @@ class CounterSeatMap {
   final List<CounterSeat> seats;
 
   CounterSeat? seat(String id) => seats.where((s) => s.id == id).firstOrNull;
+
+  bool agreesWith(CounterSeatMap reviewed, Iterable<String> ids) =>
+      ids.every((id) {
+        final old = reviewed.seat(id);
+        final now = seat(id);
+        return old != null &&
+            now != null &&
+            old.free &&
+            now.free &&
+            now.row == old.row &&
+            now.col == old.col &&
+            now.fare == old.fare;
+      });
+
+  // Some older maps only contain seat labels. Never invent coordinates.
+  List<Map<String, Object>>? quote(List<String> ids) {
+    final result = <Map<String, Object>>[];
+    for (final id in ids) {
+      final cell = seat(id);
+      if (cell == null ||
+          cell.row == null ||
+          cell.col == null ||
+          cell.fare == null) {
+        return null;
+      }
+      result.add({
+        'seatId': id,
+        'row': cell.row!,
+        'col': cell.col!,
+        'fareGhs': rideGhsWire(cell.fare!),
+      });
+    }
+    return result;
+  }
 
   /// The total for [ids], or null when any seat has no cedi fare.
   int? totalFor(Iterable<String> ids) {
@@ -361,6 +397,9 @@ class RideLiveService {
     required String buyerName,
     required String buyerPhone,
     required int total,
+    DateTime? departureAt,
+    String? vehicleId,
+    CounterSeatMap? reviewed,
   }) async {
     final res = await _api.post('/business-os/transit/counter/sales', {
       'tripId': tripId,
@@ -368,6 +407,10 @@ class RideLiveService {
       'buyerName': buyerName,
       if (buyerPhone.isNotEmpty) 'buyerPhone': buyerPhone,
       'expectedTotalGhs': rideGhsWire(total),
+      if (departureAt != null)
+        'expectedDepartureAt': departureAt.toUtc().toIso8601String(),
+      if (vehicleId != null) 'expectedVehicleId': vehicleId,
+      if (reviewed?.quote(seats) case final quote?) 'expectedSeats': quote,
     }, headers: _headers);
     return CounterTicket.fromJson(_part(_ok(res.body), 'ticket'));
   }
@@ -587,6 +630,9 @@ class RideCounterDesk extends ChangeNotifier {
     required String buyerName,
     required String buyerPhone,
     required int total,
+    DateTime? departureAt,
+    String? vehicleId,
+    CounterSeatMap? reviewed,
   }) async {
     if (_gone || working || unsure != null || ticket != null) return;
     working = true;
@@ -599,6 +645,9 @@ class RideCounterDesk extends ChangeNotifier {
         buyerName: buyerName,
         buyerPhone: buyerPhone,
         total: total,
+        departureAt: departureAt,
+        vehicleId: vehicleId,
+        reviewed: reviewed,
       );
     } catch (e) {
       if (rideOutcomeUnknown(e)) {
