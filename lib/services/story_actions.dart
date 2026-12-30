@@ -108,23 +108,103 @@ class StoryActions {
     throw const StoryActionFailure(_unconfirmed);
   }
 
+  static const _checkReply = StoryActionFailure(
+    'Could not check this chat. Open the chat before replying.',
+  );
+  static const _privateReply = StoryActionFailure(
+    'Open your private conversation to reply.',
+  );
+
+  // Opening the story does not prove we are still friends. Check the
+  // accepted relationship and the sender's current mode without including
+  // any of the reply in either request. Never open or mark a thread read.
+  Future<String> _replyChat(
+    int authorId,
+    bool Function(String? friendship) allowed,
+  ) async {
+    if (authorId <= 0 || !allowed(null)) throw _checkReply;
+    try {
+      final profile = await _api.get('/friends/profile/$authorId');
+      final result = jsonDecode(utf8.decode(profile.bodyBytes));
+      if (!allowed(null) ||
+          profile.statusCode != 200 ||
+          result is! Map ||
+          result['success'] != true ||
+          result['profile'] is! Map ||
+          result['profile']['id'] != authorId) {
+        throw _checkReply;
+      }
+      final tie = result['friendship'];
+      if (tie is! Map || tie['status'] != 'ACCEPTED') {
+        throw const StoryActionFailure('Only friends can reply to this story.');
+      }
+      final id = tie['id'];
+      if (id is! String || id.trim().isEmpty) throw _checkReply;
+      if (!allowed(id)) throw _checkReply;
+      final history = await _api.get(
+        '/friends/chat/${Uri.encodeComponent(id)}/messages?limit=1',
+      );
+      final page = jsonDecode(utf8.decode(history.bodyBytes));
+      if (!allowed(id) ||
+          history.statusCode != 200 ||
+          page is! Map ||
+          page['success'] != true ||
+          page['friend'] is! Map ||
+          page['friend']['id'] != authorId ||
+          page['messages'] is! List) {
+        throw _checkReply;
+      }
+      // Pending belongs to the sender only. The other person's approval
+      // alone does not pause ordinary replies. Old responses cannot prove
+      // the mode, even if this conversation has no messages yet.
+      if (page['encryptionRequired'] == true ||
+          page['encryptionPending'] == true) {
+        throw _privateReply;
+      }
+      if (page['encryptionRequired'] != false ||
+          page['encryptionPending'] != false) {
+        throw _checkReply;
+      }
+      for (final row in page['messages'] as List) {
+        if (row is! Map || row['friendshipId'] != id) throw _checkReply;
+        final metadata = row['metadata'];
+        if (metadata is Map && metadata.containsKey('e2ee')) {
+          throw _privateReply;
+        }
+      }
+      return id;
+    } on StoryActionFailure {
+      rethrow;
+    } catch (_) {
+      throw _checkReply;
+    }
+  }
+
   /// Answers a person's story with [content]: words, or one of
   /// [kStoryReactions]. It becomes a message in the chat of the two people.
-  /// Completes only when the server has it. Sending the same [localId] again
-  /// after a lost answer is one message.
+  /// The draft supplies its retry ID only after the chat has been checked.
   Future<({String id, String friendshipId})?> reply(
     String storyId,
     String content, {
     required bool reaction,
-    required String localId,
+    required String Function() localIdForReply,
     required int authorId,
-    required String? senderId,
+    required String senderId,
+    required bool Function(String? friendship) allowed,
   }) async {
+    if (senderId.isEmpty || senderId == '$authorId') throw _checkReply;
+    final chat = await _replyChat(authorId, allowed);
+    if (!allowed(chat)) throw _checkReply;
+    final localId = localIdForReply();
     try {
-      final res = await _api.post('/stories/$storyId/reply', {
-        'localId': localId,
-        if (reaction) 'reaction': content else 'text': content,
-      });
+      final res = await _api.postWhileCurrent(
+        '/stories/${Uri.encodeComponent(storyId)}/reply',
+        {
+          'localId': localId,
+          if (reaction) 'reaction': content else 'text': content,
+        },
+        stillWanted: () => allowed(chat),
+      );
       final body = jsonDecode(utf8.decode(res.bodyBytes));
       final message = body is Map ? body['message'] : null;
       if (res.statusCode == 201 &&
@@ -139,17 +219,15 @@ class StoryActions {
         final link = message['friendshipId'];
         final metadata = message['metadata'];
         final reply = metadata is Map ? metadata['storyReply'] : null;
-        if (senderId != null &&
-            message['senderId']?.toString() == senderId &&
+        if (message['senderId']?.toString() == senderId &&
             message['receiverId']?.toString() == authorId.toString() &&
             message['localId'] == localId &&
             message['content'] == content &&
-            link is String &&
-            link.trim().isNotEmpty &&
+            link == chat &&
             reply is Map &&
-            reply['storyId'] == storyId &&
+            reply['storyId']?.toString() == storyId &&
             reply['reaction'] == reaction) {
-          return (id: message['id'] as String, friendshipId: link);
+          return (id: message['id'] as String, friendshipId: chat);
         }
       }
     } on ApiException catch (e) {

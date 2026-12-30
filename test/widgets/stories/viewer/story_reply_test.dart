@@ -4,24 +4,31 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/story_model.dart';
+import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/widgets/stories/viewer/story_interaction_bar.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
 import '../../../support/chat_server_fake.dart';
 
-http.Response _json(Object body) => http.Response.bytes(
+http.Response _json(Object body, {int status = 201}) => http.Response.bytes(
   utf8.encode(jsonEncode(body)),
-  201,
+  status,
   headers: {'content-type': 'application/json'},
 );
 final _stored = {
@@ -29,9 +36,64 @@ final _stored = {
   'message': {'id': 'm1'},
 };
 
+class _Member extends SignedInMember {
+  String account = '$me';
+  @override
+  User? get user => super.user?.copyWith(id: account);
+  @override
+  bool get isAuthenticated => true;
+
+  void switchTo(String id) {
+    account = id;
+    notifyListeners();
+  }
+}
+
 class _Api extends ApiClient {
   final sent = <(String, Map<String, dynamic>)>[];
   FutureOr<http.Response> Function() answer = () => _json(_stored);
+  final reads = <String>[];
+  final profile = <String, dynamic>{
+    'success': true,
+    'profile': {'id': friend},
+    'friendship': {'id': 'friendship', 'status': 'ACCEPTED'},
+  };
+  final history = <String, dynamic>{
+    'success': true,
+    'friend': {'id': friend},
+    'messages': [],
+    'encryptionRequired': false,
+    'encryptionPending': false,
+  };
+  Completer<void>? holdHistory;
+
+  @override
+  Future<http.Response> get(
+    String endpoint, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+  }) async {
+    reads.add(endpoint);
+    if (endpoint == '/friends/profile/$friend') {
+      return _json(profile, status: 200);
+    }
+    if (endpoint == '/friends/chat/friendship/messages?limit=1') {
+      final result = _json(history, status: 200);
+      await holdHistory?.future;
+      return result;
+    }
+    throw StateError('Unexpected read');
+  }
+
+  @override
+  Future<http.Response> postWhileCurrent(
+    String endpoint,
+    Map<String, dynamic> body, {
+    required bool Function() stillWanted,
+  }) {
+    if (!stillWanted()) throw StateError('No longer current');
+    return post(endpoint, body);
+  }
 
   @override
   Future<http.Response> post(
@@ -67,7 +129,15 @@ StoryItem _story(String id, {bool canReply = true}) => StoryItem.fromJson({
 
 void main() {
   late _Api api;
-  setUp(() => api = _Api());
+  late _Member member;
+  late FakeChatServer history;
+  setUpAll(() => FakeChatServer.install(() => history));
+  setUp(() {
+    history = FakeChatServer()..person = {'id': friend};
+    api = _Api();
+    member = _Member();
+  });
+  tearDown(() => SocketService.instance.rawSocketForTesting = null);
 
   final field = find.byKey(const ValueKey('story-reply-field'));
   final send = find.byKey(const ValueKey('story-reply-send'));
@@ -79,12 +149,19 @@ void main() {
     }
   }
 
-  Future<void> open(WidgetTester tester, List<StoryItem> stories) async {
+  Future<void> open(
+    WidgetTester tester,
+    List<StoryItem> stories, {
+    ApiClient? client,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          authProvider.overrideWith((ref) => SignedInMember()),
-          apiClientProvider.overrideWithValue(api),
+          authProvider.overrideWith((ref) => member),
+          apiClientProvider.overrideWithValue(client ?? api),
+          chatFilesProvider.overrideWithValue(
+            ChatFiles(folder: () async => null),
+          ),
           storyFeedProvider.overrideWith((ref) => _Feed()),
         ],
         child: MaterialApp(
@@ -126,6 +203,210 @@ void main() {
     await open(tester, [_story('1', canReply: false)]);
     expect(field, findsNothing);
   });
+
+  for (final flag in ['encryptionPending', 'encryptionRequired']) {
+    testWidgets('$flag keeps words and quick reactions off the wire', (
+      tester,
+    ) async {
+      final heard = <ChatCue>[];
+      ChatSounds.resetForTesting();
+      addTearDown(ChatSounds.resetForTesting);
+      ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+      api.history[flag] = true;
+      await open(tester, [_story('1')]);
+      await write(tester, 'Private draft');
+      await tester.tap(send);
+      await settle(tester);
+      expect(
+        find.text('Open your private conversation to reply.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('story-react-fire')));
+      await settle(tester);
+      expect(api.reads, [
+        for (var i = 0; i < 2; i++) ...[
+          '/friends/profile/$friend',
+          '/friends/chat/friendship/messages?limit=1',
+        ],
+      ]);
+      expect(api.sent, isEmpty);
+      expect(heard, isEmpty);
+      expect(find.text('Private draft'), findsOneWidget);
+      expect(find.text('Reply sent'), findsNothing);
+      expect(find.text('Reaction sent'), findsNothing);
+    });
+  }
+
+  testWidgets('a missing, pending or unrelated friendship stops the reply', (
+    tester,
+  ) async {
+    await open(tester, [_story('1')]);
+    await write(tester, 'Still here');
+    for (final tie in [
+      null,
+      {'id': 'friendship', 'status': 'PENDING'},
+      {'id': '', 'status': 'ACCEPTED'},
+    ]) {
+      api.profile['friendship'] = tie;
+      await tester.tap(send);
+      await settle(tester);
+      expect(problem, findsOneWidget);
+    }
+    api.profile['friendship'] = {'id': 'friendship', 'status': 'ACCEPTED'};
+    api.profile['profile'] = {'id': 98};
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.reads, everyElement('/friends/profile/$friend'));
+    expect(api.sent, isEmpty);
+    expect(find.text('Still here'), findsOneWidget);
+  });
+
+  testWidgets('old, mismatched or sealed history never releases a draft', (
+    tester,
+  ) async {
+    await open(tester, [_story('1')]);
+    await write(tester, 'Private draft');
+    final ordinary = {...api.history};
+    for (final page in [
+      {...ordinary}..remove('encryptionPending'),
+      {...ordinary}..remove('encryptionRequired'),
+      {...ordinary, 'success': false},
+      {
+        ...ordinary,
+        'friend': {'id': 98},
+      },
+      {
+        ...ordinary,
+        'messages': [
+          {'friendshipId': 'other'},
+        ],
+      },
+      {
+        ...ordinary,
+        'messages': [
+          {
+            'friendshipId': 'friendship',
+            'metadata': {'e2ee': null},
+          },
+        ],
+      },
+    ]) {
+      api.history
+        ..clear()
+        ..addAll(page);
+      await tester.tap(send);
+      await settle(tester);
+      expect(problem, findsOneWidget);
+      expect(api.sent, isEmpty);
+      expect(find.text('Private draft'), findsOneWidget);
+    }
+  });
+
+  testWidgets('a retry checks consent again without resending a lost reply', (
+    tester,
+  ) async {
+    api.answer = () => throw TimeoutException('lost');
+    await open(tester, [_story('1')]);
+    await write(tester, 'A reply');
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.sent, hasLength(1));
+    api.history['encryptionPending'] = true;
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.reads, hasLength(4));
+    expect(api.sent, hasLength(1));
+    expect(find.text('A reply'), findsOneWidget);
+  });
+
+  testWidgets('a live lock overrides an ordinary response still in flight', (
+    tester,
+  ) async {
+    final socket = prepareChat();
+    await open(tester, [_story('1')]);
+    final container = ProviderScope.containerOf(
+      tester.element(field),
+      listen: false,
+    );
+    final thread = premiumChatProvider(
+      const ChatContextParams(
+        context: ChatContext.friend,
+        contextId: 'friendship',
+      ),
+    );
+    final keep = container.listen(thread, (_, _) {});
+    await settle(tester);
+    expect(container.read(thread.notifier).friendSearch, FriendSearch.server);
+    api.holdHistory = Completer<void>();
+    await write(tester, 'Local lock');
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.reads, hasLength(2));
+    socket.receive('friend_message', {
+      ...row(1),
+      'friendshipId': 'friendship',
+      'metadata': {
+        'e2ee': {'ct': 'opaque'},
+      },
+    });
+    expect(container.read(thread.notifier).encryptionRequired, isTrue);
+    api.holdHistory!.complete();
+    await settle(tester);
+    expect(api.sent, isEmpty);
+    expect(find.text('Local lock'), findsOneWidget);
+    keep.close();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets(
+    'an account change during the final token read cancels delivery',
+    (tester) async {
+      final token = Completer<String>();
+      final seen = <String>[];
+      var waiting = false;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+        (call) async {
+          if (call.method != 'read' ||
+              (call.arguments as Map)['key'] != 'auth_token') {
+            return null;
+          }
+          if (seen.length < 2) return 'old';
+          waiting = true;
+          return token.future;
+        },
+      );
+      final client = ApiClient(
+        client: MockClient((request) async {
+          seen.add('${request.method} ${request.url} ${request.body}');
+          return _json(
+            request.url.path.endsWith('/messages') ? api.history : api.profile,
+            status: 200,
+          );
+        }),
+      );
+      await open(tester, [_story('1')], client: client);
+      await write(tester, 'Private draft');
+      await tester.tap(send);
+      await settle(tester);
+      expect(waiting, isTrue);
+      final container = ProviderScope.containerOf(
+        tester.element(field),
+        listen: false,
+      );
+      member.switchTo('99');
+      token.complete('new');
+      await settle(tester);
+      expect(seen, hasLength(2));
+      expect(seen, everyElement(startsWith('GET ')));
+      expect(seen.join(), isNot(contains('Private draft')));
+      expect(container.read(storyDraftsProvider), isEmpty);
+      expect(find.text('Private draft'), findsNothing);
+      expect(find.text('Reply sent'), findsNothing);
+      expect(field, findsNothing);
+    },
+  );
 
   testWidgets('the story waits while the field is open, and "sent" is said '
       'only after the server has it', (tester) async {
@@ -232,7 +513,9 @@ void main() {
   for (final scenario in [
     'reaction',
     'text',
+    'numeric story ID',
     'another story',
+    'another friendship',
     'background',
     'retry',
   ]) {
@@ -265,12 +548,18 @@ void main() {
           'id': 'saved',
           'senderId': me,
           'receiverId': friend,
-          'friendshipId': 'friendship',
+          'friendshipId': scenario == 'another friendship'
+              ? 'other'
+              : 'friendship',
           'localId': id,
           'content': reaction ? '🔥' : 'Lovely',
           'metadata': {
             'storyReply': {
-              'storyId': scenario == 'another story' ? '2' : '1',
+              'storyId': switch (scenario) {
+                'another story' => '2',
+                'numeric story ID' => 1,
+                _ => '1',
+              },
               'reaction': reaction,
             },
           },
@@ -296,10 +585,10 @@ void main() {
       await settle(tester);
       expect(heard, switch (scenario) {
         'text' => [ChatCue.sent],
-        'reaction' => [ChatCue.reaction],
+        'reaction' || 'numeric story ID' => [ChatCue.reaction],
         _ => <ChatCue>[],
       });
-      if (scenario == 'another story') {
+      if (scenario == 'another story' || scenario == 'another friendship') {
         expect(problem, findsOneWidget);
         expect(find.text('Reaction sent'), findsNothing);
       }

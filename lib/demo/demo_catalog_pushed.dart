@@ -65,6 +65,7 @@ import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/models/chat_ticket_detail.dart';
 import 'package:azaman/screens/blocked_people_screen.dart';
 import 'package:azaman/screens/chat/ticket_detail_screen.dart';
+import 'package:azaman/screens/friends/friend_chat_gate.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_create_screen.dart';
@@ -305,6 +306,13 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
     DemoGroups.chat,
     'group_create_screen.dart',
     (_) => const GroupCreateScreen(),
+  ),
+  _p(
+    'friend-chat-gate',
+    'Open a conversation by friendship',
+    DemoGroups.chat,
+    'friend_chat_gate.dart',
+    (_) => const FriendChatGate(friendshipId: '101'),
   ),
   _p(
     'group-chat',
