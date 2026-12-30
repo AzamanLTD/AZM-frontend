@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart'
+    show EatModeSwitch;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -31,7 +33,7 @@ BusinessProduct _product({double priceUsdc = 12}) => BusinessProduct(
   tags: const [],
 );
 
-BusinessProfile _business() => BusinessProfile(
+BusinessProfile _business() => const BusinessProfile(
   id: 'bp-1',
   bizId: 'BIZ-1',
   businessName: 'Test Restaurant',
@@ -45,7 +47,7 @@ BusinessProfile _business() => BusinessProfile(
   totalVolume: 0,
   averageRating: 4.8,
   username: 'test-restaurant',
-  products: const [],
+  products: [],
 );
 
 CatalogSection _section({double priceUsdc = 12}) => CatalogSection(
@@ -360,6 +362,87 @@ void main() {
     expect(cart.state.itemCount, 1);
     expect(cart.state.businessProfileId, business.id);
     expect(cart.state.items.single.notes, 'Delivery');
+    expect(cart.state.fulfilment, 'DELIVERY');
+
+    // A menu change must reach checkout without adding another dish.
+    await tester.tap(find.text('Takeaway'));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(cart.state.fulfilment, 'PICKUP');
+    expect(cart.state.itemCount, 1);
+    cart.chooseFulfilment(business.id, 'DELIVERY');
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester
+          .widget<RestaurantOrderModeSwitch>(
+            find.byType(RestaurantOrderModeSwitch),
+          )
+          .selected,
+      RestaurantOrderMode.delivery,
+    );
+    await tester.tap(find.text('Takeaway'));
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(cart.state.fulfilment, 'PICKUP');
+  });
+
+  testWidgets(
+    'the menu offers only enabled services and honours reduced motion',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      for (final delivery in [true, false]) {
+        final mode = delivery
+            ? RestaurantOrderMode.delivery
+            : RestaurantOrderMode.takeaway;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: MediaQuery(
+                  data: const MediaQueryData(disableAnimations: true),
+                  child: EatModeSwitch(
+                    colors: _colors,
+                    mode: mode,
+                    pickup: !delivery,
+                    delivery: delivery,
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(
+          find.byKey(const Key('eat-mode-delivery')),
+          delivery ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.byKey(const Key('eat-mode-takeaway')),
+          delivery ? findsNothing : findsOneWidget,
+        );
+        expect(find.byKey(const Key('eat-mode-dineIn')), findsOneWidget);
+        final animated = find.descendant(
+          of: find.byType(EatModeSwitch),
+          matching: find.byType(AnimatedContainer),
+        );
+        expect(animated, findsNWidgets(2));
+        expect(
+          tester.widgetList<AnimatedContainer>(animated).map((w) => w.duration),
+          everyElement(Duration.zero),
+        );
+      }
+    },
+  );
+
+  test('a separate table tab never inherits delivery or pickup', () {
+    for (final mode in RestaurantOrderMode.values) {
+      expect(mode.withBasketChoice(null), mode);
+    }
+    for (final choice in ['PICKUP', 'DELIVERY']) {
+      expect(
+        RestaurantOrderMode.dineIn.withBasketChoice(choice),
+        RestaurantOrderMode.dineIn,
+      );
+    }
+    expect(RestaurantOrderMode.dineIn.basketChoice, isNull);
   });
 
   testWidgets(
