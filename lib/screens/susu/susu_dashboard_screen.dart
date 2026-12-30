@@ -466,12 +466,14 @@ class _UpcomingCycleCard extends ConsumerWidget {
                 size: 16,
               ),
               const SizedBox(width: 6),
-              Text(
-                'Upcoming Cycle ${next.cycleNumber}',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  'Upcoming Cycle ${next.cycleNumber}',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -522,12 +524,14 @@ class _UpcomingCycleCard extends ConsumerWidget {
                     size: 14,
                   ),
                   const SizedBox(width: 6),
-                  Text(
-                    'Ready for cycle',
-                    style: TextStyle(
-                      color: colors.success,
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w800,
+                  Flexible(
+                    child: Text(
+                      'Ready for cycle',
+                      style: TextStyle(
+                        color: colors.success,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ],
@@ -995,25 +999,20 @@ class _AutoRetainCard extends ConsumerStatefulWidget {
 }
 
 class _AutoRetainCardState extends ConsumerState<_AutoRetainCard> {
-  bool _enabled = false;
   bool _busy = false;
-  bool _initialised = false;
 
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
-    // Seed initial value from the detail's member projection once.
-    if (!_initialised) {
-      final detail = ref.read(susuDetailV2Provider(widget.susuId)).valueOrNull;
-      final me = ref.read(currentUserProvider).value;
-      final mine = detail?.members
-          .where((m) => m.userId.toString() == me?.id.toString())
-          .toList();
-      if (mine != null && mine.isNotEmpty) {
-        _enabled = mine.first.autoRetainNextCycle;
-        _initialised = true;
-      }
-    }
+    // Follow the current membership. A pending change must not look saved.
+    final id = widget.susuId;
+    final detail = ref.watch(susuDetailV2Provider(id)).asData?.value;
+    final userId = ref.watch(currentUserProvider).asData?.value?.id;
+    final member = detail?.members
+        .where((m) => m.userId.toString() == userId?.toString())
+        .firstOrNull;
+    final enabled = member?.autoRetainNextCycle;
+    if (enabled == null || userId == null) return const SizedBox.shrink();
 
     return Container(
       padding: const EdgeInsets.all(14),
@@ -1029,12 +1028,14 @@ class _AutoRetainCardState extends ConsumerState<_AutoRetainCard> {
             children: [
               Icon(HugeIconsStroke.piggyBank, color: colors.accent, size: 16),
               const SizedBox(width: 8),
-              Text(
-                'Make payouts work for you',
-                style: TextStyle(
-                  color: colors.textPrimary,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+              Flexible(
+                child: Text(
+                  'Make payouts work for you',
+                  style: TextStyle(
+                    color: colors.textPrimary,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -1058,20 +1059,26 @@ class _AutoRetainCardState extends ConsumerState<_AutoRetainCard> {
           Material(
             type: MaterialType.transparency,
             child: SwitchListTile.adaptive(
-              value: _enabled,
+              value: enabled,
               onChanged: _busy
                   ? null
                   : (v) async {
-                      setState(() {
-                        _enabled = v;
-                        _busy = true;
-                      });
+                      if (_busy) return;
+                      setState(() => _busy = true);
                       try {
-                        await susuService.setAutoRetain(widget.susuId, v);
-                        ref.invalidate(susuDetailV2Provider(widget.susuId));
+                        await susuService.setAutoRetain(id, v);
+                        if (!mounted ||
+                            widget.susuId != id ||
+                            ref.read(currentUserProvider).asData?.value?.id !=
+                                userId) {
+                          return;
+                        }
+                        ref.invalidate(susuDetailV2Provider(id));
                       } catch (e) {
-                        if (mounted) {
-                          setState(() => _enabled = !v); // revert
+                        if (context.mounted &&
+                            widget.susuId == id &&
+                            ref.read(currentUserProvider).asData?.value?.id ==
+                                userId) {
                           ScaffoldMessenger.of(
                             context,
                           ).showSnackBar(azMessage(plainError(e)));
@@ -1080,7 +1087,7 @@ class _AutoRetainCardState extends ConsumerState<_AutoRetainCard> {
                         if (mounted) setState(() => _busy = false);
                       }
                     },
-              activeColor: colors.accent,
+              activeThumbColor: colors.accent,
               contentPadding: EdgeInsets.zero,
               title: Text(
                 'Auto-retain next contribution',

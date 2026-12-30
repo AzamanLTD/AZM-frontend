@@ -120,7 +120,7 @@ class _LiabilityAcceptanceScreenState
           future: _contract,
           builder: (ctx, snap) {
             if (snap.connectionState != ConnectionState.done) {
-              return AzLoadingRows(rows: 3);
+              return const AzLoadingRows(rows: 3);
             }
             if (snap.hasError || snap.data == null) {
               return _ErrorView(
@@ -310,18 +310,21 @@ class _ContractBody extends StatelessWidget {
               ),
               child: Column(
                 children: [
-                  CheckboxListTile.adaptive(
-                    value: agreed,
-                    onChanged: busy ? null : (v) => onToggle(v ?? false),
-                    contentPadding: EdgeInsets.zero,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    activeColor: colors.warning,
-                    title: Text(
-                      'I have read and agree to the terms of this contract.',
-                      style: TextStyle(
-                        color: colors.textPrimary,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w700,
+                  Material(
+                    type: MaterialType.transparency,
+                    child: CheckboxListTile.adaptive(
+                      value: agreed,
+                      onChanged: busy ? null : (v) => onToggle(v ?? false),
+                      contentPadding: EdgeInsets.zero,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      activeColor: colors.warning,
+                      title: Text(
+                        'I have read and agree to the terms of this contract.',
+                        style: TextStyle(
+                          color: colors.textPrimary,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
                   ),

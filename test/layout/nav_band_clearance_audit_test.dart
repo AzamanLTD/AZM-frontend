@@ -51,6 +51,21 @@ List<AuditDevice> get _devices =>
     ? AuditDevice.all
     : AuditDevice.deep;
 
+// The audit drains framework errors to keep testing subsequent screens.
+// Preserve failures for the compact Susu layouts even when their controls
+// are still reachable. Several labels once extended past the screen edge.
+bool _susuLayoutFailure(String id, Object? error) {
+  if (error == null ||
+      !const {'susu-credit', 'susu-detail', 'susu-contract'}.contains(id)) {
+    return false;
+  }
+  final message = error.toString();
+  return message.contains('RenderFlex overflowed') ||
+      message.contains(
+        'ListTile background color or ink splashes may be invisible',
+      );
+}
+
 void main() {
   // Pictures are saved in the phone's folders. Without them the first page with
   // a picture fails, and which page is first depends on how the suite is split.
@@ -125,7 +140,11 @@ void main() {
                   tester,
                   keyboard: device.keyboard,
                 );
-                tester.takeException();
+                final error = tester.takeException();
+                if (_susuLayoutFailure(entry.id, error)) {
+                  screenFailed = true;
+                  say('FAIL ${entry.id} ${device.name}: $error');
+                }
                 if (out.skipped != null) {
                   say('SKIP ${entry.id} ${device.name}: ${out.skipped}');
                   continue;
@@ -270,7 +289,11 @@ void pushedScreenAudits() {
                 await tester.pump(MotionTokens.control);
               }
               final out = await auditTopPage(tester, keyboard: device.keyboard);
-              tester.takeException();
+              final error = tester.takeException();
+              if (_susuLayoutFailure(entry.id, error)) {
+                screenFailed = true;
+                say('FAIL ${entry.id} ${device.name}: $error');
+              }
               if (out.skipped != null) {
                 if (fuel) fail(out.skipped!);
                 say('SKIP ${entry.id} ${device.name}: ${out.skipped}');

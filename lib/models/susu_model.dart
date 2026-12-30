@@ -461,7 +461,7 @@ class SusuMemberView {
   final int? cycleSlot;
   final SusuMemberStatus status;
   final String role;
-  final bool autoRetainNextCycle;
+  final bool? autoRetainNextCycle;
 
   const SusuMemberView({
     required this.susuMemberId,
@@ -471,7 +471,7 @@ class SusuMemberView {
     required this.cycleSlot,
     required this.status,
     required this.role,
-    this.autoRetainNextCycle = false,
+    this.autoRetainNextCycle,
   });
 
   factory SusuMemberView.fromJson(Map<String, dynamic> j) {
@@ -493,7 +493,9 @@ class SusuMemberView {
           : null,
       status: SusuMemberStatus.fromString(j['status']),
       role: (j['role'] ?? 'MEMBER').toString(),
-      autoRetainNextCycle: j['autoRetainNextCycle'] == true,
+      autoRetainNextCycle: j['autoRetainNextCycle'] is bool
+          ? j['autoRetainNextCycle'] as bool
+          : null,
     );
   }
 }
