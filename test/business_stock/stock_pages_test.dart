@@ -93,6 +93,7 @@ class _Shop extends BusinessServer {
   /// The next write happens, and its answer is lost on the way back.
   bool loseAnswer = false;
   Json receiptReply = {};
+  Json receiptTraceReply = {};
   Json supplierReply = {};
   Json expenseReply = {};
   final statementReads = <String>[];
@@ -222,7 +223,16 @@ class _Shop extends BusinessServer {
           ],
         ...receiptReply,
       };
-      return _lost((200, {'success': true, 'purchaseOrder': orders[at]}));
+      return _lost((
+        200,
+        {
+          'success': true,
+          'purchaseOrder': orders[at],
+          if (body.containsKey('receiptTrace'))
+            'receiptTrace': body['receiptTrace'],
+          ...receiptTraceReply,
+        },
+      ));
     }
     if (path == '/finance/spending') {
       return (
@@ -803,6 +813,163 @@ void main() {
       await tapKey(tester, 'order-1');
       await tapKey(tester, 'order-came');
       return server;
+    }
+
+    const outlet = {'locationId': 'loc-1', 'locationName': 'Osu'};
+    Json traced([Json more = const {}]) =>
+        _line('l1', 'g', 'Rice', 5, more: {'receiptTrace': outlet, ...more});
+
+    testWidgets('only location-bound goods offer optional batch entry', (
+      t,
+    ) async {
+      final shop = await open(t, [
+        traced(),
+        _line('l2', 'g2', 'Oil', 4),
+        _line(
+          'l3',
+          'g3',
+          'Bread',
+          1,
+          more: {
+            'receiptTrace': {'locationId': '', 'locationName': 'Osu'},
+          },
+        ),
+      ]);
+      expect(find.textContaining('Add batch or best-before'), findsOneWidget);
+      expect(byKey('receive-batch-l1'), findsNothing);
+      await tapKey(t, 'receive-line-l1');
+      await typeIn(t, 'receive-batch-l1', '  ');
+      await tapKey(t, 'receive-everything');
+      await tapKey(t, 'paid-no');
+      await tapKey(t, 'receive-next');
+      expect(shop.last.body, {'status': 'RECEIVED'});
+    });
+
+    testWidgets('only delivered packs contribute units to the named batch', (
+      t,
+    ) async {
+      final shop = await open(t, [
+        traced({'unitsPerPack': 24}),
+        _line('l2', 'g2', 'Oil', 4, more: {'receiptTrace': outlet}),
+      ]);
+      await tapKey(t, 'receive-line-l1');
+      await typeIn(t, 'receive-batch-l1', ' az-19 ');
+      await typeIn(t, 'receive-date-l1', '2028-02-29');
+      await tapKey(t, 'receive-line-l1');
+      await tapKey(t, 'receive-line-l2');
+      await typeIn(t, 'receive-batch-l2', 'Not delivered');
+      await tapKey(t, 'receive-missing');
+      for (final (line, n) in [('l1', '3'), ('l2', '0')]) {
+        await tapKey(t, 'came-$line');
+        await typeIn(t, 'came-many', n);
+        await tapKey(t, 'came-save');
+      }
+      await tapKey(t, 'receive-next');
+      await tapKey(t, 'paid-yes');
+      await tapKey(t, 'receive-next');
+      expect(shop.said.first.body, {
+        'status': 'RECEIVED',
+        'came': {'l1': 3, 'l2': 0},
+        'receiptTrace': {
+          'l1': {
+            'locationId': 'loc-1',
+            'batches': [
+              {'quantity': 72, 'batch': 'az-19', 'bestBefore': '2028-02-29'},
+            ],
+          },
+        },
+      });
+      expect(shop.last.body['amountGhs'], '30.00');
+      expect(find.text('It is on the shelf.'), findsOneWidget);
+    });
+
+    testWidgets('the batch follows the exact positive size allocations', (
+      t,
+    ) async {
+      final shop = await open(t, [
+        traced({
+          'unitsPerPack': 2,
+          'sizes': ['Small', 'M', 'XL'],
+        }),
+      ], of: _Shop(owner: false, rights: ['retail.view', 'retail.manage']));
+      await tapKey(t, 'receive-line-l1');
+      await typeIn(t, 'receive-batch-l1', 'Lot 9');
+      await tapKey(t, 'receive-everything');
+      await typeIn(t, 'size-l1-Small', '3');
+      await typeIn(t, 'size-l1-XL', '7');
+      await tapKey(t, 'receive-next');
+      expect(shop.last.body['receiptTrace'], {
+        'l1': {
+          'locationId': 'loc-1',
+          'batches': [
+            {'quantity': 3, 'size': 'Small', 'batch': 'Lot 9'},
+            {'quantity': 7, 'size': 'XL', 'batch': 'Lot 9'},
+          ],
+        },
+      });
+      expect(find.text('It is on the shelf.'), findsOneWidget);
+    });
+
+    testWidgets(
+      'invalid dates and oversized lot codes are never silently changed',
+      (t) async {
+        final shop = await open(t, [traced()]);
+        await tapKey(t, 'receive-line-l1');
+        await typeIn(t, 'receive-batch-l1', 'A' * 65);
+        await tapKey(t, 'receive-everything');
+        expect(byKey('receive-error'), findsOneWidget);
+        await typeIn(t, 'receive-batch-l1', 'Lot\u202e15');
+        await tapKey(t, 'receive-everything');
+        expect(byKey('receive-error'), findsOneWidget);
+        expect(shop.said, isEmpty);
+        await typeIn(t, 'receive-batch-l1', '');
+        await typeIn(t, 'receive-date-l1', '2027-02-29');
+        await tapKey(t, 'receive-everything');
+        expect(byKey('receive-error'), findsOneWidget);
+        expect(shop.said, isEmpty);
+        await typeIn(t, 'receive-date-l1', '2027-02-28');
+        await tapKey(t, 'receive-everything');
+        await tapKey(t, 'paid-no');
+        await tapKey(t, 'receive-next');
+        expect(shop.last.body['receiptTrace'], {
+          'l1': {
+            'locationId': 'loc-1',
+            'batches': [
+              {'quantity': 5, 'bestBefore': '2027-02-28'},
+            ],
+          },
+        });
+      },
+    );
+
+    for (final state in ['lost', 'missing', 'mismatched']) {
+      testWidgets('a $state batch receipt cannot authorize a payment', (
+        t,
+      ) async {
+        final shop = await open(t, [traced()]);
+        await tapKey(t, 'receive-line-l1');
+        await typeIn(t, 'receive-batch-l1', 'Lot 7');
+        await tapKey(t, 'receive-everything');
+        await tapKey(t, 'paid-yes');
+        shop.loseAnswer = state == 'lost';
+        shop.receiptTraceReply = {
+          'receiptTrace': state == 'missing'
+              ? null
+              : {
+                  'l1': {
+                    'locationId': 'loc-1',
+                    'batches': [
+                      {'quantity': 5, 'batch': 'Lot 8'},
+                    ],
+                  },
+                },
+        };
+        await tapKey(t, 'receive-next');
+        expect(shop.said, hasLength(1));
+        expect(shop.last.path, '/retail/purchase-orders/1');
+        expect(byKey('receive-error'), findsOneWidget);
+        expect(find.text('It is on the shelf.'), findsNothing);
+      });
     }
 
     testWidgets('everything came and was paid: two taps and one expense', (

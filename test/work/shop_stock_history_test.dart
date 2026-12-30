@@ -118,6 +118,24 @@ Future<void> _openHistory(WidgetTester tester) async {
 }
 
 void main() {
+  test('old or inconsistent receipts do not invent a batch', () {
+    expect(StockMovementLine.fromJson(_line({})).batchNotes, isEmpty);
+    expect(
+      StockMovementLine.fromJson(
+        _line({
+          'change': 5,
+          'receiptTrace': {
+            'locationName': 'Osu',
+            'batches': [
+              {'quantity': 4, 'batch': 'A'},
+            ],
+          },
+        }),
+      ).batchNotes,
+      isEmpty,
+    );
+  });
+
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('units are counted in words and unknown is a dash, never 0', () {
@@ -184,6 +202,13 @@ void main() {
                 'before': 3,
                 'after': 27,
                 'packs': {'count': 2, 'size': 12},
+                'receiptTrace': {
+                  'locationName': 'Osu counter',
+                  'batches': [
+                    {'quantity': 12, 'size': 'S', 'batch': 'LOT-42'},
+                    {'quantity': 12, 'size': 'M', 'bestBefore': '2028-12-01'},
+                  ],
+                },
               }),
             ],
           }),
@@ -199,6 +224,9 @@ void main() {
     expect(find.textContaining('PO-00001 · Makola · by ama'), findsOneWidget);
     expect(find.text('+24 units'), findsOneWidget);
     expect(find.text('2 packs of 12'), findsOneWidget);
+    expect(find.text('Osu counter'), findsOneWidget);
+    expect(find.text('S · 12 units · Batch LOT-42'), findsOneWidget);
+    expect(find.text('M · 12 units · Best before 2028-12-01'), findsOneWidget);
     expect(find.text('Stock 3 → 27'), findsOneWidget);
     expect(find.text('and 2 more lines'), findsOneWidget);
     expect(api.historyCalls.single.store, 'east');

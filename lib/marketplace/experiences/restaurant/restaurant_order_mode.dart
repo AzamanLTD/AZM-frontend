@@ -25,6 +25,22 @@ enum RestaurantOrderMode {
 
   /// Written to the cart line's `notes` when committed in this mode.
   final String? cartNote;
+
+  /// A table uses its own tab. Only off-site orders share the open basket.
+  String? get basketChoice => switch (this) {
+    dineIn => null,
+    takeaway => 'PICKUP',
+    delivery => 'DELIVERY',
+  };
+
+  RestaurantOrderMode withBasketChoice(String? choice) {
+    if (this == dineIn) return this;
+    return switch (choice) {
+      'DELIVERY' => delivery,
+      'PICKUP' => takeaway,
+      _ => this,
+    };
+  }
 }
 
 /// Build-progress fraction for a dish's required choices.

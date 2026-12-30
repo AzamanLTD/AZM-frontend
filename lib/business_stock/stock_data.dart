@@ -263,6 +263,7 @@ class OrderLine {
     this.cost,
     this.picture,
     this.sizes,
+    this.traceOutlet,
   });
 
   final String id;
@@ -285,6 +286,9 @@ class OrderLine {
   /// The sizes to share out what came, for a good counted by size.
   final List<String>? sizes;
 
+  /// Only an open line bound to a single stock location can carry a batch.
+  final ({String id, String name})? traceOutlet;
+
   int units(int of) => of * (inPack ?? 1);
 
   static OrderLine? read(Json j) {
@@ -298,7 +302,17 @@ class OrderLine {
         (j['receivedQty'] != null && (came == null || came > count))) {
       return null;
     }
+    final trace = readMap(j['receiptTrace']);
+    final locationId = trace['locationId'],
+        locationName = trace['locationName'];
     return OrderLine(
+      traceOutlet:
+          locationId is String &&
+              locationId.trim().isNotEmpty &&
+              locationName is String &&
+              locationName.trim().isNotEmpty
+          ? (id: locationId, name: locationName.trim())
+          : null,
       id: id,
       goodId: readText(j['productId']),
       name: readText(j['productName']) ?? '—',
@@ -805,10 +819,37 @@ class StockApi extends BusinessApi {
     ),
   );
 
+  // A receipt with only totals cannot confirm which batch went to each
+  // location. Require every supplied detail, including the size allocation.
+  static bool _confirmedTrace(Object? expected, Object? saved) {
+    if (expected is Map) {
+      return saved is Map &&
+          expected.length == saved.length &&
+          expected.keys.every(
+            (key) => _confirmedTrace(expected[key], saved[key]),
+          );
+    }
+    if (expected is List) {
+      return saved is List &&
+          expected.length == saved.length &&
+          expected.asMap().entries.every(
+            (e) => _confirmedTrace(e.value, saved[e.key]),
+          );
+    }
+    return expected is int
+        ? saved is int && expected == saved
+        : expected == saved;
+  }
+
   Future<GoodsOrder> _close(String id, Json body) async {
-    final row = readMap(
-      (await patch('$_orders/${inPath(id)}', body))['purchaseOrder'],
-    );
+    final reply = await patch('$_orders/${inPath(id)}', body);
+    if (body.containsKey('receiptTrace') &&
+        !_confirmedTrace(body['receiptTrace'], reply['receiptTrace'])) {
+      throw const FormatException(
+        'Batch details were not confirmed. Check the order before recording payment.',
+      );
+    }
+    final row = readMap(reply['purchaseOrder']);
     if (row['id'] != id ||
         row['status'] != body['status'] ||
         (row['businessProfileId'] != null &&
@@ -823,8 +864,10 @@ class StockApi extends BusinessApi {
     String id, {
     Map<String, int> came = const {},
     Map<String, Map<String, int>> sizes = const {},
+    Json receiptTrace = const {},
   }) => _close(id, {
     'status': 'RECEIVED',
+    if (receiptTrace.isNotEmpty) 'receiptTrace': receiptTrace,
     if (came.isNotEmpty) 'came': came,
     if (sizes.isNotEmpty) 'sizes': sizes,
   });

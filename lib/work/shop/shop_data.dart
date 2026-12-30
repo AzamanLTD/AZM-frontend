@@ -483,6 +483,49 @@ enum StockHistoryKind {
   final String? type;
 }
 
+/// Never reconstruct old receipt details from today's product or branch.
+List<String> _batchNotes(Object? raw, Object? units) {
+  if (raw is! Map || units is! int || units <= 0) return const [];
+  final outlet = raw['locationName'];
+  final rows = raw['batches'];
+  if (outlet is! String ||
+      outlet.trim().isEmpty ||
+      rows is! List ||
+      rows.isEmpty ||
+      rows.length > 100) {
+    return const [];
+  }
+  final notes = [outlet];
+  var remaining = units;
+  for (final row in rows) {
+    if (row is! Map) return const [];
+    final n = row['quantity'];
+    if (n is! int || n <= 0 || n > remaining) return const [];
+    remaining -= n;
+    final size = row['size'], code = row['batch'], date = row['bestBefore'];
+    if (code == null && date == null) return const [];
+    if (code != null && (code is! String || code.trim().isEmpty)) {
+      return const [];
+    }
+    if (date != null &&
+        (date is! String ||
+            date.length != 10 ||
+            DateTime.tryParse(date)?.toIso8601String().split('T').first !=
+                date)) {
+      return const [];
+    }
+    notes.add(
+      [
+        if (size is String) size,
+        n == 1 ? '1 unit' : '$n units',
+        if (code != null) 'Batch $code',
+        if (date != null) 'Best before $date',
+      ].join(' · '),
+    );
+  }
+  return remaining == 0 ? notes : const [];
+}
+
 /// One product in a movement.
 class StockMovementLine {
   const StockMovementLine({
@@ -493,7 +536,9 @@ class StockMovementLine {
     this.before,
     this.after,
     this.packs,
+    this.batchNotes = const [],
   });
+  final List<String> batchNotes;
   final String? packs;
   final String? name;
   final String? photoUrl;
@@ -517,6 +562,7 @@ class StockMovementLine {
         before: _whole(j['before']),
         after: _whole(j['after']),
         effect: '${j['effect'] ?? 'UNKNOWN'}',
+        batchNotes: _batchNotes(j['receiptTrace'], j['change']),
         packs: switch (j['packs']) {
           {'count': int count, 'size': int size} when count > 0 && size > 1 =>
             '$count ${count == 1 ? 'pack' : 'packs'} of $size',

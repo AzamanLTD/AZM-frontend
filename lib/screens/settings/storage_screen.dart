@@ -53,6 +53,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       said = plainError(e, fallback: 'Could not clear the saved pictures.');
     }
     if (!mounted) return;
+    ref.invalidate(cachedChatPictureProvider);
     ref.invalidate(phoneStorageProvider);
     setState(() => _clearing = false);
     ScaffoldMessenger.of(context).showSnackBar(azMessage(said));

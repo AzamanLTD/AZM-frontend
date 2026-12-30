@@ -124,7 +124,11 @@ void main() {
     await tapKey(tester, 'order-courier-COURIER-Parcel Desk');
     expect(server.said, hasLength(1));
     expect(server.last.path, '/shop/orders/a/courier');
-    expect(server.last.body, {'courier': other, 'previous': own});
+    expect(server.last.body, {
+      'courier': other,
+      'previous': own,
+      'expectedDeliveryFeeVersion': null,
+    });
   });
 
   for (final retired in [false, true]) {
@@ -153,6 +157,38 @@ void main() {
     );
   }
 
+  testWidgets('staff send the fee version reviewed for this rider', (
+    tester,
+  ) async {
+    const own = {'kind': 'IN_HOUSE'};
+    final order = orderJson('a', {
+      'fulfilment': 'DELIVERY',
+      'stage': 'PACKED',
+      'nextStages': ['OUT_FOR_DELIVERY'],
+      'courier': own,
+      'courierOptions': [own],
+      'deliveryFee': {
+        'version': 7,
+        'amountGhs': '15.00',
+        'courier': own,
+        'status': 'ACCEPTED',
+        'expiresAt': '2040-12-30T10:00:00Z',
+      },
+    });
+    final server = ShopServer(orders: [order]);
+    await _show(tester, server, order: 'a');
+    server.answer = {
+      'order': {...order, 'stage': 'OUT_FOR_DELIVERY'},
+    };
+    await tapKey(tester, 'order-next');
+    expect(server.said, hasLength(1));
+    expect(server.last.body, {
+      'stage': 'OUT_FOR_DELIVERY',
+      'expectedCourier': own,
+      'expectedDeliveryFeeVersion': 7,
+    });
+  });
+
   for (final courier in [
     null,
     {'kind': 'IN_HOUSE'},
@@ -179,6 +215,7 @@ void main() {
       expect(server.last.body, {
         'stage': 'OUT_FOR_DELIVERY',
         'expectedCourier': courier,
+        'expectedDeliveryFeeVersion': null,
       });
     });
   }

@@ -131,12 +131,26 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
         blueprint.persistentTray &&
         (widget.onOrderProduct != null || widget.onDineInAddToTab != null);
 
+    final activeMode = useRestaurantTray
+        ? _orderMode.withBasketChoice(
+            ref.watch(
+              cartProvider.select(
+                (cart) =>
+                    cart.businessProfileId == widget.business.id &&
+                        !cart.isEmpty
+                    ? cart.fulfilment
+                    : null,
+              ),
+            ),
+          )
+        : _orderMode;
+
     void handleRestaurantOrder(
       BusinessProduct product,
       Map<String, String> selections,
       int quantity,
     ) {
-      if (_orderMode == RestaurantOrderMode.dineIn &&
+      if (activeMode == RestaurantOrderMode.dineIn &&
           widget.onDineInAddToTab != null) {
         unawaited(
           widget.onDineInAddToTab!(product, selections, quantity).catchError((
@@ -156,7 +170,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
         return;
       }
       if (!useRestaurantTray) {
-        if (_orderMode != RestaurantOrderMode.dineIn &&
+        if (activeMode != RestaurantOrderMode.dineIn &&
             widget.onOrderProduct == null) {
           AzamanHaptics.warn();
           ScaffoldMessenger.of(context).showSnackBar(
@@ -205,7 +219,7 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
         quantity: quantity,
         unitPrice: effectiveUnitPrice,
         unitPriceGhs: unitPriceGhs,
-        notes: _orderMode.cartNote,
+        notes: activeMode.cartNote,
       );
     }
 
@@ -224,8 +238,16 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
       dineInContext: blueprint.customerContext.enabled
           ? widget.dineInContext
           : null,
-      orderMode: _orderMode,
-      onOrderModeChanged: (mode) => setState(() => _orderMode = mode),
+      orderMode: activeMode,
+      onOrderModeChanged: (mode) {
+        final choice = mode.basketChoice;
+        if (useRestaurantTray && choice != null) {
+          ref
+              .read(cartProvider.notifier)
+              .chooseFulfilment(widget.business.id, choice);
+        }
+        setState(() => _orderMode = mode);
+      },
       dineInAvailable: widget.onDineInAddToTab != null,
       experience: effectiveExperience,
       // Store-scoped search (Overhaul 03 §1.3): only the text typed while the
@@ -304,8 +326,9 @@ class _BusinessBookTabState extends ConsumerState<BusinessBookTab> {
     }
 
     final currentCart = ref.read(cartProvider);
-    if (currentCart.businessProfileId == null || currentCart.items.isEmpty)
+    if (currentCart.businessProfileId == null || currentCart.items.isEmpty) {
       return;
+    }
 
     AzamanHaptics.warn();
     showDialog<void>(

@@ -59,6 +59,8 @@ import 'package:azaman/widgets/marketplace/store_cart_actions.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
+    show storeFulfilmentOptionsProvider;
 import 'package:azaman/marketplace/browse/store_interests.dart';
 import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/widgets/marketplace/discovery/store_suggestions.dart';
@@ -955,7 +957,30 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     return EatServingState.of(menu: menu, location: location, now: now);
   }
 
-  /// Everything the restaurant page below the cover needs.
+  /// Only the basket for this restaurant can influence the menu.
+  RestaurantOrderMode _menuMode(String id, bool hasTab) {
+    final fallback =
+        _eatMode ??
+        (hasTab ? RestaurantOrderMode.dineIn : RestaurantOrderMode.takeaway);
+    if (widget.asPreview) return fallback;
+    final choice = ref.watch(
+      cartProvider.select(
+        (cart) => cart.businessProfileId == id && !cart.isEmpty
+            ? cart.fulfilment
+            : null,
+      ),
+    );
+    return fallback.withBasketChoice(choice);
+  }
+
+  void _chooseMenuMode(String id, RestaurantOrderMode mode) {
+    final choice = mode.basketChoice;
+    if (!widget.asPreview && choice != null) {
+      ref.read(cartProvider.notifier).chooseFulfilment(id, choice);
+    }
+    setState(() => _eatMode = mode);
+  }
+
   EatPageConfig _eatConfig(AzamanColors colors) {
     final business = _experienceBusiness;
     final now = eatStoreClock();
@@ -973,11 +998,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       business,
       ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
     );
-    final mode =
-        _eatMode ??
-        (tab != null
-            ? RestaurantOrderMode.dineIn
-            : RestaurantOrderMode.takeaway);
+    final selected = _menuMode(business.id, tab != null);
+    final service = widget.asPreview
+        ? null
+        : ref.watch(storeFulfilmentOptionsProvider(business.id)).valueOrNull;
+    final pickup = service?.pickup ?? true;
+    final delivery = service?.delivery ?? true;
+    final mode = switch (selected) {
+      RestaurantOrderMode.takeaway when !pickup && delivery =>
+        RestaurantOrderMode.delivery,
+      RestaurantOrderMode.delivery when !delivery && pickup =>
+        RestaurantOrderMode.takeaway,
+      _ => selected,
+    };
     return _eatPage = EatPageConfig(
       business: business,
       data: EatMenuData.of(menu),
@@ -991,7 +1024,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         tab: tab,
       ),
       mode: mode,
-      onMode: (m) => setState(() => _eatMode = m),
+      pickup: pickup,
+      delivery: delivery,
+      onMode: (m) => _chooseMenuMode(business.id, m),
       tab: tab,
       canScanTable: business.selfServiceDineIn,
       onScanTable: _scanTable,
@@ -2235,7 +2270,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         restaurant,
         ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
       );
-      final atTable = _eatMode != RestaurantOrderMode.takeaway ? tab : null;
+      final atTable =
+          _menuMode(restaurant.id, tab != null) == RestaurantOrderMode.dineIn
+          ? tab
+          : null;
       final location = atTable?.locationId == null
           ? _locations.where((l) => l.isPrimary).firstOrNull ??
                 _locations.firstOrNull

@@ -352,6 +352,47 @@ class ReceiveSteps extends ConsumerStatefulWidget {
 /// The questions of one delivery. A size step carries its line.
 typedef _Ask = ({String kind, OrderLine? line});
 
+class _BatchFields {
+  final batch = TextEditingController();
+  final date = TextEditingController();
+  bool expanded = true;
+
+  String get reference => batch.text.trim();
+  String get bestBefore => date.text.trim();
+  bool get empty => reference.isEmpty && bestBefore.isEmpty;
+
+  String? get error {
+    if (reference.runes.length > 64 ||
+        RegExp(
+          r'[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]',
+        ).hasMatch(reference)) {
+      return 'Use a batch reference of up to 64 characters.';
+    }
+    if (bestBefore.isNotEmpty) {
+      final parsed = DateTime.tryParse('${bestBefore}T00:00:00Z');
+      if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(bestBefore) ||
+          parsed == null ||
+          parsed.year < 1 ||
+          parsed.toIso8601String().substring(0, 10) != bestBefore) {
+        return 'Enter a real best-before date as YYYY-MM-DD.';
+      }
+    }
+    return null;
+  }
+
+  Json entry(int units, {String? size}) => {
+    'quantity': units,
+    if (size != null) 'size': size,
+    if (reference.isNotEmpty) 'batch': reference,
+    if (bestBefore.isNotEmpty) 'bestBefore': bestBefore,
+  };
+
+  void dispose() {
+    batch.dispose();
+    date.dispose();
+  }
+}
+
 class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   static const _all = (kind: 'all', line: null);
   static const _short = (kind: 'short', line: null);
@@ -363,6 +404,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   final _came = <String, int>{};
   bool _missing = false;
   final _sizes = <String, Map<String, TextEditingController>>{};
+  final _batches = <String, _BatchFields>{};
   bool? _isPaid;
   int _at = 0;
   bool _busy = false;
@@ -390,6 +432,9 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
 
   @override
   void dispose() {
+    for (final fields in _batches.values) {
+      fields.dispose();
+    }
     for (final fields in _sizes.values) {
       for (final c in fields.values) {
         c.dispose();
@@ -408,7 +453,25 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     });
   }
 
-  void _next() => _at + 1 < _asks.length ? _go(_at + 1) : _save();
+  void _next() {
+    for (final line in _o.lines) {
+      final fields = _batches[line.id];
+      final error = fields?.error;
+      if (fields != null && error != null && _of(line) > 0) {
+        _go(0);
+        setState(() {
+          fields.expanded = true;
+          _error = '${line.name}. $error';
+        });
+        return;
+      }
+    }
+    if (_at + 1 < _asks.length) {
+      _go(_at + 1);
+    } else {
+      _save();
+    }
+  }
 
   Map<String, TextEditingController> _fields(OrderLine l) => _sizes.putIfAbsent(
     l.id,
@@ -423,6 +486,35 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     if (!_allowed('retail.manage') || !_o.open || _o.lines.isEmpty) {
       setState(() => _error = 'Reopen this order and check your stock access.');
       return;
+    }
+    final sizes = {
+      for (final l in _o.lines)
+        if (l.sizes != null && _of(l) > 0)
+          l.id: {
+            for (final MapEntry(:key, :value) in _fields(l).entries)
+              if ((int.tryParse(value.text) ?? 0) > 0)
+                key: int.parse(value.text),
+          },
+    };
+    final trace = <String, dynamic>{};
+    for (final line in _o.lines) {
+      final outlet = line.traceOutlet;
+      final fields = _batches[line.id];
+      final count = _of(line);
+      if (outlet == null || fields == null || fields.empty || count == 0) {
+        continue;
+      }
+      final bySize = sizes[line.id];
+      trace[line.id] = {
+        'locationId': outlet.id,
+        'batches': [
+          if (bySize == null)
+            fields.entry(line.units(count))
+          else
+            for (final size in bySize.entries)
+              fields.entry(size.value, size: size.key),
+        ],
+      };
     }
     final paid = _isPaid == true && _asksPaid;
     final cost = _cost;
@@ -440,15 +532,8 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
       final saved = await api.receive(
         _o.id,
         came: came,
-        sizes: {
-          for (final l in _o.lines)
-            if (l.sizes != null && _of(l) > 0)
-              l.id: {
-                for (final MapEntry(:key, :value) in _fields(l).entries)
-                  if ((int.tryParse(value.text) ?? 0) > 0)
-                    key: int.parse(value.text),
-              },
-        },
+        sizes: sizes,
+        receiptTrace: trace,
       );
       if (!saved.confirmsReceipt(_o, came)) {
         throw const FormatException(
@@ -462,13 +547,17 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
       final ambiguous =
           e is! FormatException &&
           (e is! ApiException || e.statusCode >= 500 || e.statusCode == 408);
-      final recovered = ambiguous && await _cameAlready(api, came);
+      // The order list cannot prove a batch or its calendar date.
+      final recovered =
+          ambiguous && trace.isEmpty && await _cameAlready(api, came);
       if (!mounted) return;
       if (!recovered) {
         AzamanHaptics.warn();
         setState(() {
           _busy = false;
-          _error = plainError(e);
+          _error = ambiguous && trace.isNotEmpty
+              ? 'Check the order and its batch details before trying again. No expense was recorded here.'
+              : plainError(e);
         });
         return;
       }
@@ -580,6 +669,60 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     onNext: ready ? _next : null,
   );
 
+  String? _traceLabel(OrderLine line) {
+    final outlet = line.traceOutlet;
+    if (outlet == null) return null;
+    final fields = _batches[line.id];
+    return [
+      outlet.name,
+      if (fields == null || fields.empty)
+        'Add batch or best-before date (optional)'
+      else ...[
+        if (fields.reference.isNotEmpty) 'Batch ${fields.reference}',
+        if (fields.bestBefore.isNotEmpty) 'Best before ${fields.bestBefore}',
+      ],
+    ].join('\n');
+  }
+
+  Widget _batchInputs(OrderLine line, AzTwoTone tone, SettingsLook look) {
+    final fields = _batches[line.id]!;
+    void changed() => setState(() => _error = null);
+    return AbsorbPointer(
+      absorbing: _busy,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Only enter details that apply to every unit received on this line.',
+              style: TextStyle(color: look.quietInk),
+            ),
+            const SizedBox(height: 10),
+            StepField(
+              key: ValueKey('receive-batch-${line.id}'),
+              tone: tone,
+              look: look,
+              controller: fields.batch,
+              capitals: TextCapitalization.none,
+              label: 'Batch reference',
+              onChanged: changed,
+            ),
+            const SizedBox(height: 10),
+            StepField(
+              key: ValueKey('receive-date-${line.id}'),
+              tone: tone,
+              look: look,
+              controller: fields.date,
+              label: 'Best before (YYYY-MM-DD)',
+              onChanged: changed,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _allPage(AzTwoTone tone, SettingsLook look) => Column(
     key: const ValueKey('receive-all'),
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -588,13 +731,29 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
       SettingsCard(
         tone: tone,
         children: [
-          for (final l in _o.lines)
+          for (final l in _o.lines) ...[
             SettingsRow(
+              key: ValueKey('receive-line-${l.id}'),
               look: look,
               icon: HugeIconsStroke.package,
               title: l.name,
               value: countWords(l.count, l.inPack),
+              subtitle: _traceLabel(l),
+              onTap: l.traceOutlet == null || _busy
+                  ? null
+                  : () {
+                      setState(() {
+                        final fields = _batches[l.id];
+                        if (fields == null) {
+                          _batches[l.id] = _BatchFields();
+                        } else {
+                          fields.expanded = !fields.expanded;
+                        }
+                      });
+                    },
             ),
+            if (_batches[l.id]?.expanded == true) _batchInputs(l, tone, look),
+          ],
         ],
       ),
       const SizedBox(height: 14),
