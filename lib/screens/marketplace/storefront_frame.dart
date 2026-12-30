@@ -597,15 +597,18 @@ class _Header extends ConsumerWidget {
     final ink =
         business.readableAccentOn(surface) ??
         (surface.computeLuminance() > .179 ? Colors.black : Colors.white);
-    final initials = Center(
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Text(
-          storefrontInitials(business.businessName),
-          style: TextStyle(
-            fontFamily: 'DMSerifDisplay',
-            color: url.isEmpty ? merchantInk(surface) : ink,
-            fontSize: size * .45,
+    final initials = ColoredBox(
+      color: surface,
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            storefrontInitials(business.businessName),
+            style: TextStyle(
+              fontFamily: 'DMSerifDisplay',
+              color: url.isEmpty ? merchantInk(surface) : ink,
+              fontSize: size * .45,
+            ),
           ),
         ),
       ),
@@ -614,7 +617,10 @@ class _Header extends ConsumerWidget {
       width: size,
       height: size,
       clipBehavior: Clip.antiAlias,
-      decoration: ShapeDecoration(shape: azSquircle(size), color: surface),
+      decoration: ShapeDecoration(
+        shape: azSquircle(size),
+        color: url.isEmpty ? null : surface,
+      ),
       child: url.isEmpty
           ? initials
           : AzamanNetworkImage(
