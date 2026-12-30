@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:azaman/models/business_models.dart';
@@ -9,13 +10,17 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/stock_transfer_data.dart';
+import 'package:azaman/work/shop/stock_transfers.dart';
 import 'package:azaman/work/shop/till_branch.dart';
+import 'package:azaman/work/shop/till_scan_page.dart';
 import 'package:azaman/work/shop/work_stock_tab.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mobile_scanner/mobile_scanner.dart'
+    show Barcode, BarcodeCapture;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _a = {
@@ -80,6 +85,7 @@ class _Api extends ApiClient {
   final lookups = <Uri>[];
   int? lookupError;
   _Map product = _a;
+  List<_Map> products = [_a, _b];
   int? fail;
   _Map? transfer;
   String store = 'shop';
@@ -108,7 +114,7 @@ class _Api extends ApiClient {
     expect(headers?['x-azaman-business'], 'shop');
     return _ok({
       'businessProfileId': store,
-      'products': [_a, _b],
+      'products': products,
       'transfers': [?transfer],
     });
   }
@@ -156,7 +162,11 @@ final _accessState = StateProvider((ref) => _access());
 final _currentStore = StateProvider((ref) => 'shop');
 final _branch = StateProvider((ref) => 'town');
 
-Future<void> _pump(WidgetTester tester, _Api api) async {
+Future<void> _pump(
+  WidgetTester tester,
+  _Api api, {
+  Future<String?> Function(BuildContext)? scan,
+}) async {
   tester.view.physicalSize = const Size(320, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -167,6 +177,7 @@ Future<void> _pump(WidgetTester tester, _Api api) async {
         themeProvider.overrideWith((_) => ThemeProvider()),
         authProvider.overrideWith((_) => _Auth()),
         apiClientProvider.overrideWithValue(api),
+        if (scan != null) transferScannerProvider.overrideWithValue(scan),
         workBusinessIdProvider.overrideWith((ref) => ref.watch(_currentStore)),
         staffAccessProvider.overrideWith(
           (ref) async => ref.watch(_accessState),
@@ -212,6 +223,177 @@ ProviderContainer _root(WidgetTester tester) => ProviderScope.containerOf(
 );
 
 void main() {
+  test('the stock camera requires exactly one readable label', () {
+    String? scan(List<String?> codes) => singleStockCode(
+      BarcodeCapture(
+        barcodes: [for (final code in codes) Barcode(rawValue: code)],
+      ),
+    );
+    expect(scan(['001A']), '001A');
+    expect(scan([]), isNull);
+    expect(scan([null]), isNull);
+    expect(scan(['001A', '001A']), isNull);
+    expect(scan(['001A', '001B']), isNull);
+    expect(scan(['001A', null]), isNull);
+    expect(scan(['001A\n']), isNull);
+    expect(scan(['0\u00001A']), isNull);
+    expect(scan(['1' * 129]), isNull);
+  });
+
+  String units(WidgetTester tester) =>
+      tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+  testWidgets('dispatch counts matching units of the chosen size only', (
+    tester,
+  ) async {
+    final api = _Api();
+    final codes = <String?>['123', 'A1', '0123', null, '0123', '0123'];
+    await _pump(tester, api, scan: (_) async => codes.removeAt(0));
+    await _tap(tester, 'Transfers');
+    await _tap(tester, 'New transfer');
+    for (final choice in [
+      ('From branch and item', 'Town · Shirt (A1)'),
+      ('To branch', 'Hill · Shirt (B1)'),
+      ('Size', 'M · 3 left'),
+    ]) {
+      expect(find.text('Scan one unit'), findsNothing);
+      await tester.tap(find.byKey(ValueKey(choice.$1)));
+      await _frames(tester);
+      await tester.tap(find.text(choice.$2).last);
+      await _frames(tester);
+    }
+    for (var i = 0; i < 2; i++) {
+      await _tap(tester, 'Scan one unit');
+      expect(units(tester), isEmpty);
+      expect(find.textContaining('does not match'), findsOneWidget);
+    }
+    for (final expected in ['1', '1', '2', '3']) {
+      await _tap(tester, 'Scan one unit');
+      expect(units(tester), expected);
+    }
+    expect(codes, isEmpty);
+    expect(
+      tester
+          .widget<WorkButton>(find.widgetWithText(WorkButton, 'Scan one unit'))
+          .onTap,
+      isNull,
+    );
+    await _tap(tester, 'Review');
+    expect(find.text('Dispatch 3 × Shirt · M'), findsOneWidget);
+    expect(api.calls, isEmpty);
+    api.transfer = _transfer;
+    await _tap(tester, 'Confirm dispatch');
+    expect(api.calls.single.body['quantity'], 3);
+    expect(api.calls.single.body['size'], 'M');
+    expect(api.calls.single.body['barcode'], '0123');
+  });
+
+  testWidgets('partial returns and receipts count locally before review', (
+    tester,
+  ) async {
+    final api = _Api()..transfer = _transfer;
+    await _pump(tester, api, scan: (_) async => '0123');
+    await _tap(tester, 'Transfers');
+    await _tap(tester, 'Return');
+    await _tap(tester, 'Scan one unit');
+    expect(units(tester), '1');
+    await _tap(tester, 'Review');
+    expect(api.calls, isEmpty);
+    api.transfer = {..._transfer, 'remainingQty': 2, 'returnedQty': 1};
+    await _tap(tester, 'Confirm return');
+    expect(api.calls.single.body['kind'], 'RETURN');
+    expect(api.calls.single.body['quantity'], 1);
+    _root(tester).read(_branch.notifier).state = 'hill';
+    await _frames(tester);
+    await _tap(tester, 'Receive');
+    expect(units(tester), isEmpty);
+    await tester.enterText(find.byType(TextField), '1');
+    await _tap(tester, 'Scan one unit');
+    expect(units(tester), '2');
+    await _tap(tester, 'Review');
+    expect(api.calls, hasLength(1));
+    api.transfer = {...api.transfer!, 'remainingQty': 0, 'receivedQty': 2};
+    await _tap(tester, 'Confirm receive');
+    expect(api.calls.last.body['kind'], 'RECEIVE');
+    expect(api.calls.last.body['quantity'], 2);
+    expect(api.calls.last.body['expectedRemaining'], 2);
+  });
+
+  testWidgets('ambiguous codes at one branch keep manual counting available', (
+    tester,
+  ) async {
+    final api = _Api()
+      ..transfer = _transfer
+      ..products.add({..._a, 'id': 'other', 'sku': 'A2'});
+    await _pump(tester, api);
+    await _tap(tester, 'Transfers');
+    await _tap(tester, 'Return');
+    expect(find.text('Scan one unit'), findsNothing);
+    expect(find.textContaining('count by hand'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '1');
+    await _frames(tester);
+    await _tap(tester, 'Review');
+    expect(find.text('Confirm return'), findsOneWidget);
+    expect(api.calls, isEmpty);
+  });
+
+  testWidgets('a covered route and a branch switch both discard late scans', (
+    tester,
+  ) async {
+    final api = _Api()..transfer = _transfer;
+    var camera = Completer<String?>();
+    await _pump(tester, api, scan: (_) => camera.future);
+    await _tap(tester, 'Transfers');
+    await _tap(tester, 'Return');
+    await _tap(tester, 'Scan one unit');
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+    );
+    await _frames(tester);
+    camera.complete('0123');
+    await _frames(tester);
+    navigator.pop();
+    await _frames(tester);
+    expect(units(tester), isEmpty);
+    camera = Completer<String?>();
+    await _tap(tester, 'Scan one unit');
+    _root(tester).read(_branch.notifier).state = 'hill';
+    await _frames(tester);
+    camera.complete('0123');
+    await _frames(tester);
+    expect(find.text('Return'), findsNothing);
+    await _tap(tester, 'Receive');
+    expect(units(tester), isEmpty);
+    expect(api.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a grant restored while scanning cannot revive an old draft', (
+    tester,
+  ) async {
+    final api = _Api()..transfer = _transfer;
+    final camera = Completer<String?>();
+    await _pump(tester, api, scan: (_) => camera.future);
+    await _tap(tester, 'Transfers');
+    await _tap(tester, 'Return');
+    await tester.enterText(find.byType(TextField), '1');
+    await _tap(tester, 'Scan one unit');
+    final root = _root(tester);
+    root.read(_accessState.notifier).state = _access(allowed: false);
+    await _frames(tester);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('Scan one unit'), findsNothing);
+    root.read(_accessState.notifier).state = _access();
+    await _frames(tester);
+    camera.complete('0123');
+    await _frames(tester);
+    await _tap(tester, 'Return');
+    expect(units(tester), isEmpty);
+    expect(api.calls, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'only a missed barcode falls back to SKU, always in the same branch',
     () async {

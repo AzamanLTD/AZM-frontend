@@ -11,7 +11,7 @@
 
 import 'package:azaman/work/shop/shop_data.dart' show tillServiceProvider;
 import 'package:azaman/work/shop/till_branch.dart';
-import 'package:azaman/work/shop/till_scan_page.dart' show scanAtTill;
+import 'package:azaman/work/shop/till_scan_page.dart' show scanStockBarcode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +23,9 @@ import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_money/expense_steps.dart' show readMoneyAgain;
 import 'package:azaman/business_money/money_data.dart';
-import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/business_people/people_data.dart'
+    show Hands, handsProvider;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_sales/sales_data.dart' show ghanaDay;
 import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/business_stock/stock_screen.dart'
@@ -340,10 +342,18 @@ class _CancelOrderState extends ConsumerState<_CancelOrder>
 
 // ── What came ────────────────────────────────────────────────────────────────
 
+final _receiptMember = authProvider.select((auth) {
+  final user = auth.user;
+  return user == null || user.token.isEmpty || auth.sessionUnconfirmed
+      ? null
+      : user.id;
+});
+
 final receivingScannerProvider =
     Provider<Future<String?> Function(BuildContext)>(
       (_) =>
-          (context) => scanAtTill(context, title: 'Scan a delivery barcode'),
+          (context) =>
+              scanStockBarcode(context, title: 'Scan a delivery barcode'),
     );
 
 class ReceiveSteps extends ConsumerStatefulWidget {
@@ -418,14 +428,38 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   bool _missing = false;
   final _sizes = <String, Map<String, TextEditingController>>{};
   final _batches = <String, _BatchFields>{};
-  bool _denied = false;
+  // A receipt, its item counter and a possible expense belong to the worker
+  // and grant that opened this particular delivery. Never resume it for a
+  // second worker, even when both have the same rights at the same shop.
+  late final String? _account;
+  late final Hands? _grant;
+  final _expired = ValueNotifier(false);
+  bool get _denied => _expired.value;
+
+  @override
+  void initState() {
+    super.initState();
+    _account = ref.read(_receiptMember);
+    _grant = ref.read(handsProvider(widget.businessId)).asData?.value;
+    _expired.value = !_allowed('retail.manage');
+  }
+
+  @override
+  void didUpdateWidget(ReceiveSteps oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.businessId != oldWidget.businessId ||
+        !identical(widget.order, oldWidget.order)) {
+      _deny();
+    }
+  }
+
   bool _refused(Object? error) =>
       error is ApiException && ApiClient.sessionRefusedBy(error.statusCode);
 
   void _deny() {
     if (_denied || !mounted) return;
     setState(() {
-      _denied = true;
+      _expired.value = true;
       _busy = false;
       _isPaid = null;
     });
@@ -446,9 +480,19 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
 
   String? get _cost => _o.costOf({for (final l in _o.lines) l.id: _of(l)});
 
-  bool _allowed(String right) =>
-      ref.read(handsProvider(widget.businessId)).asData?.value.can(right) ??
-      false;
+  bool _allowed(String right) {
+    if (!mounted ||
+        _denied ||
+        _account == null ||
+        ref.read(_receiptMember) != _account) {
+      return false;
+    }
+    final access = ref.read(handsProvider(widget.businessId));
+    return !access.isLoading &&
+        !access.hasError &&
+        identical(access.asData?.value, _grant) &&
+        _grant?.can(right) == true;
+  }
 
   bool get _asksPaid =>
       (pesewasOf(_cost) ?? 0) > 0 && _allowed('finance.ledger.manage');
@@ -464,6 +508,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
 
   @override
   void dispose() {
+    _expired.dispose();
     for (final fields in _batches.values) {
       fields.dispose();
     }
@@ -573,7 +618,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         );
       }
     } catch (e) {
-      if (!mounted) return;
+      if (!_allowed('retail.manage')) return;
       if (_refused(e)) {
         _checkAccessAgain();
         return;
@@ -586,7 +631,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
       // The order list cannot prove a batch or its calendar date.
       final recovered =
           ambiguous && trace.isEmpty && await _cameAlready(api, came);
-      if (!mounted || _denied) return;
+      if (!_allowed('retail.manage')) return;
       if (!recovered) {
         AzamanHaptics.warn();
         setState(() {
@@ -598,7 +643,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         return;
       }
     }
-    if (!mounted || _denied) return;
+    if (!_allowed('retail.manage')) return;
     String? unwritten;
     if (paid && cost != null) {
       try {
@@ -628,7 +673,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         unwritten = plainError(e);
       }
     }
-    if (!mounted) return;
+    if (!mounted || !_allowed('retail.manage')) return;
     readStockAgain(ref, widget.businessId);
     if (paid) readMoneyAgain(ref);
     unwritten == null ? AzamanHaptics.confirm() : AzamanHaptics.warn();
@@ -655,19 +700,26 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     try {
       return (await api.orders()).any((o) => o.confirmsReceipt(_o, came));
     } catch (error) {
-      if (mounted && _refused(error)) _checkAccessAgain();
+      if (_allowed('retail.manage') && _refused(error)) _checkAccessAgain();
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(_receiptMember, (_, account) {
+      if (account != _account && !_denied) {
+        _deny();
+        ref.invalidate(handsProvider(widget.businessId));
+      }
+    });
     ref.listen(stockOrderPage(widget.businessId, widget.openBefore), (_, read) {
       if (_refused(read.error)) _deny();
     });
     ref.listen(handsProvider(widget.businessId), (_, access) {
-      if (_refused(access.error) ||
-          access.asData?.value.can('retail.manage') == false) {
+      if (access.isLoading ||
+          access.hasError ||
+          !identical(access.asData?.value, _grant)) {
         _deny();
       }
     });
@@ -850,6 +902,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     }
     bool current() =>
         mounted &&
+        ModalRoute.of(context)?.isCurrent == true &&
         identical(order, _o) &&
         identical(branch, ref.read(tillBranchProvider(store))) &&
         widget.businessId == store &&
@@ -893,11 +946,26 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   }
 
   Future<void> _howMany(OrderLine l, {bool Function()? stillCurrent}) async {
+    if (!_allowed('retail.manage')) return;
     final n = await pushWithHorizontalTransition<int>(
       context,
-      _HowManyCame(line: l, now: _of(l)),
+      ValueListenableBuilder(
+        valueListenable: _expired,
+        builder: (_, expired, child) => expired
+            ? SettingsPage(
+                title: 'Delivery',
+                lower: (_, tone, look) => SettingsNote(
+                  'Access changed. Reopen the order to check your permissions.',
+                  look: look,
+                ),
+              )
+            : child!,
+        child: _HowManyCame(line: l, now: _of(l)),
+      ),
     );
-    if (n != null && mounted && stillCurrent?.call() != false) {
+    if (n != null &&
+        _allowed('retail.manage') &&
+        stillCurrent?.call() != false) {
       setState(() => _came[l.id] = n);
     }
   }

@@ -15,6 +15,7 @@ import 'package:azaman/screens/settings/settings_kit.dart'
     show SettingsButton, SettingsRow;
 import 'package:azaman/work/duty_handovers.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/models/user_model.dart' show User;
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
 import '../support/chat_server_fake.dart' show SignedInMember;
 import 'package:flutter/material.dart';
@@ -362,6 +363,40 @@ class _DelayedStock extends StockApi {
       requestId: requestId,
     );
     await release.future;
+  }
+}
+
+class _DelayedReceipt extends StockApi {
+  _DelayedReceipt(_Shop server) : super(server.client, 'biz');
+  final release = Completer<void>();
+
+  @override
+  Future<GoodsOrder> receive(
+    String id, {
+    Map<String, int> came = const {},
+    Map<String, Map<String, int>> sizes = const {},
+    Json receiptTrace = const {},
+  }) async {
+    final saved = await super.receive(
+      id,
+      came: came,
+      sizes: sizes,
+      receiptTrace: receiptTrace,
+    );
+    await release.future;
+    return saved;
+  }
+}
+
+class _CounterStaff extends SignedInMember {
+  String account = '7';
+
+  @override
+  User get user => super.user!.copyWith(id: account);
+
+  void switchTo(String id) {
+    account = id;
+    notifyListeners();
   }
 }
 
@@ -945,6 +980,105 @@ void main() {
   });
 
   group('a delivery', () {
+    Future<void> openShared(
+      WidgetTester tester,
+      _Shop shop,
+      _CounterStaff staff, {
+      StockApi? api,
+      Future<String?> Function(BuildContext)? scan,
+    }) async {
+      shop.orders = [
+        _order('1', [_line('l1', 'g', 'Rice', 5)]),
+      ];
+      await showPage(
+        tester,
+        shop,
+        const StockScreen(businessId: 'biz'),
+        more: [
+          authProvider.overrideWith((_) => staff),
+          azClockProvider.overrideWithValue(() => _now),
+          if (scan != null) receivingScannerProvider.overrideWithValue(scan),
+          if (api != null) stockApiProvider('biz').overrideWith((_) => api),
+        ],
+      );
+      await tapKey(tester, 'order-1');
+      await tapKey(tester, 'order-came');
+    }
+
+    testWidgets('a late receipt cannot add an expense as the next worker', (
+      tester,
+    ) async {
+      final shop = _Shop();
+      final staff = _CounterStaff();
+      final api = _DelayedReceipt(shop);
+      await openShared(tester, shop, staff, api: api);
+      await tapKey(tester, 'receive-everything');
+      await tapKey(tester, 'paid-yes');
+      await tapKey(tester, 'receive-next');
+      expect(shop.said, hasLength(1));
+      expect(shop.last.body, {'status': 'RECEIVED'});
+      staff.switchTo('8');
+      await settle(tester);
+      expect(find.textContaining('Access changed.'), findsOneWidget);
+      expect(byKey('paid-yes'), findsNothing);
+      staff.switchTo('7');
+      await settle(tester);
+      api.release.complete();
+      await settle(tester);
+      expect(shop.said, hasLength(1));
+      expect(find.text('It is on the shelf.'), findsNothing);
+      expect(byKey('receive-next'), findsNothing);
+    });
+
+    testWidgets('a scan cannot select a delivery line for a second worker', (
+      tester,
+    ) async {
+      final shop = _Shop();
+      final staff = _CounterStaff();
+      final camera = Completer<String?>();
+      await openShared(tester, shop, staff, scan: (_) => camera.future);
+      await tapKey(tester, 'receive-missing');
+      await tapKey(tester, 'receive-scan');
+      staff.switchTo('8');
+      await settle(tester);
+      camera.complete('00123');
+      await settle(tester);
+      expect(find.textContaining('Access changed.'), findsOneWidget);
+      expect(byKey('came-many'), findsNothing);
+      expect(byKey('receive-scan'), findsNothing);
+      expect(shop.said, isEmpty);
+    });
+
+    testWidgets('a replaced grant also closes the separate quantity form', (
+      tester,
+    ) async {
+      final shop = _Shop(
+        owner: false,
+        rights: ['retail.view', 'retail.manage'],
+      );
+      await openShared(tester, shop, _CounterStaff());
+      await tapKey(tester, 'receive-missing');
+      await tapKey(tester, 'came-l1');
+      await typeIn(tester, 'came-many', '3');
+      final scope = ProviderScope.containerOf(
+        tester.element(byKey('came-many')),
+        listen: false,
+      );
+      shop.rights.remove('retail.manage');
+      scope.invalidate(handsProvider('biz'));
+      await settle(tester);
+      expect(find.textContaining('Access changed.'), findsOneWidget);
+      expect(byKey('came-many'), findsNothing);
+      expect(byKey('came-save'), findsNothing);
+      shop.rights.add('retail.manage');
+      scope.invalidate(handsProvider('biz'));
+      await settle(tester);
+      await tester.pageBack();
+      await settle(tester);
+      expect(byKey('receive-next'), findsNothing);
+      expect(shop.said, isEmpty);
+    });
+
     Future<_Shop> open(
       WidgetTester tester,
       List<Json> lines, {

@@ -6,6 +6,7 @@ import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/stock_overview.dart';
 import 'package:azaman/work/shop/stock_transfer_data.dart';
 import 'package:azaman/work/shop/till_branch.dart';
+import 'package:azaman/work/shop/till_scan_page.dart';
 import 'package:azaman/work/shop/work_stock_history.dart';
 import 'package:azaman/work/shop/work_stock_tab.dart';
 import 'package:azaman/work/shop/work_till_tab.dart';
@@ -16,6 +17,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 typedef _Scope = ({String user, String profile, String store, String? branch});
+
+final transferScannerProvider =
+    Provider<Future<String?> Function(BuildContext)>(
+      (_) =>
+          (context) => scanStockBarcode(context, title: 'Scan one unit'),
+    );
 
 final _scope = Provider.autoDispose.family<_Scope?, String>((ref, store) {
   final session = ref.watch(
@@ -167,12 +174,101 @@ class _EditorState extends ConsumerState<_Editor> {
   String? size;
   int qty = 0;
   TransferOrder? review;
+  final _units = TextEditingController();
+  bool _scanning = false;
+  String? _scanError;
+
+  @override
+  void dispose() {
+    _units.dispose();
+    super.dispose();
+  }
+
+  void _resetUnits() {
+    _units.clear();
+    qty = 0;
+    _scanError = null;
+  }
+
   bool at(String location) =>
       widget.scope.branch == null || location == widget.scope.branch;
 
   // Index once per board rather than scanning the entire catalogue for
   // each SKU on every quantity keystroke.
   late final origins = _origins();
+  // Both branches share the barcode. At the physical branch where the worker
+  // is counting, it must identify exactly the row on this transfer.
+  late final _byCode = _indexCodes();
+  Map<(String, String), BranchStock?> _indexCodes() {
+    final codes = <(String, String), BranchStock?>{};
+    for (final item in widget.board.products) {
+      final key = (item.locationId, item.barcode);
+      codes[key] = codes.containsKey(key) ? null : item;
+    }
+    return codes;
+  }
+
+  BranchStock? _countedItem() {
+    final line = prior;
+    if (line == null) {
+      final item = source;
+      if (item == null || _byCode[(item.locationId, item.barcode)] != item) {
+        return null;
+      }
+      return item;
+    }
+    final receiving = action == TransferAction.receive;
+    final location = receiving ? line.toId : line.fromId;
+    final item = _byCode[(location, line.barcode)];
+    if (item == null ||
+        item.id != (receiving ? line.toProductId : line.fromProductId) ||
+        item.sku != (receiving ? line.toSku : line.fromSku) ||
+        item.group != line.sizeGroup ||
+        (line.size == null
+            ? item.sizes.isNotEmpty
+            : !item.sizes.containsKey(line.size))) {
+      return null;
+    }
+    return item;
+  }
+
+  Future<void> _scan(BranchStock item, int limit) async {
+    final scope = widget.scope;
+    final board = widget.board;
+    final draft = (action, source, destination, size, prior, qty);
+    bool current() =>
+        mounted &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        scope == ref.read(_scope(scope.store)) &&
+        board == ref.read(stockTransfersProvider(scope.store)).asData?.value &&
+        ref.read(_attempt(scope)) == null &&
+        draft == (action, source, destination, size, prior, qty) &&
+        review == null;
+    if (_scanning || qty >= limit || qty >= 1000000 || !current()) return;
+    setState(() {
+      _scanning = true;
+      _scanError = null;
+    });
+    try {
+      final code = await ref.read(transferScannerProvider)(context);
+      if (!current() || code == null) return;
+      if (code != item.barcode) {
+        _scanError = 'That barcode does not match. The count stayed the same.';
+        return;
+      }
+      qty++;
+      final next = qty.toString();
+      _units.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    } catch (_) {
+      if (current()) _scanError = 'Could not scan. Count the units by hand.';
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
+
   List<BranchStock> _origins() {
     final products = widget.board.products;
     final index = <String, List<BranchStock>>{};
@@ -196,7 +292,7 @@ class _EditorState extends ConsumerState<_Editor> {
       prior = item;
       review = null;
       source = destination = null;
-      qty = 0;
+      _resetUnits();
       size = null;
     });
   }
@@ -249,9 +345,11 @@ class _EditorState extends ConsumerState<_Editor> {
             ),
           ),
       ],
-      onChanged: (item) {
-        if (mounted && item != null) setState(() => change(item));
-      },
+      onChanged: _scanning
+          ? null
+          : (item) {
+              if (mounted && item != null) setState(() => change(item));
+            },
     );
   }
 
@@ -332,7 +430,10 @@ class _EditorState extends ConsumerState<_Editor> {
     final to = destination;
     final line = prior;
     final limit = line?.remaining ?? from?.available(size) ?? 0;
+    final item = _countedItem();
+    final chosenSize = line?.size ?? size;
     final canReview =
+        !_scanning &&
         (line != null || (from != null && to != null)) &&
         qty > 0 &&
         qty <= limit &&
@@ -357,7 +458,7 @@ class _EditorState extends ConsumerState<_Editor> {
             source = p;
             destination = null;
             size = null;
-            qty = 0;
+            _resetUnits();
           },
         ),
         if (from != null) ...[
@@ -368,7 +469,7 @@ class _EditorState extends ConsumerState<_Editor> {
             (p) => '${p.location} · ${p.name} (${p.sku})',
             (p) {
               destination = p;
-              qty = 0;
+              _resetUnits();
             },
           ),
           if (from.sizes.isNotEmpty)
@@ -379,7 +480,7 @@ class _EditorState extends ConsumerState<_Editor> {
               (s) => '$s · ${from.available(s)} left',
               (s) {
                 size = s;
-                qty = 0;
+                _resetUnits();
               },
             ),
           if (limit > 0) Text('$limit available'),
@@ -388,16 +489,40 @@ class _EditorState extends ConsumerState<_Editor> {
       if (line != null || (to != null && limit > 0)) ...[
         TextField(
           key: ValueKey((from, to, size, line)),
+          controller: _units,
+          readOnly: _scanning,
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(labelText: 'Units'),
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
             LengthLimitingTextInputFormatter(7),
           ],
-          onChanged: (v) => setState(() => qty = int.tryParse(v) ?? 0),
+          onChanged: (v) => setState(() {
+            qty = int.tryParse(v) ?? 0;
+            _scanError = null;
+          }),
         ),
         if (qty > limit || qty > 1000000)
           const Text('Enter an available quantity up to 1,000,000.'),
+        if (item != null) ...[
+          Text(
+            chosenSize == null
+                ? 'One unit per scan · ${item.barcode}'
+                : 'Check size $chosenSize on each label · ${item.barcode}',
+          ),
+          button(
+            'Scan one unit',
+            _scanning || qty >= limit || qty >= 1000000
+                ? null
+                : () => _scan(item, limit),
+            quiet: true,
+          ),
+          if (_scanError != null)
+            Semantics(liveRegion: true, child: Text(_scanError!)),
+        ] else
+          const Text(
+            'Check the SKU and count by hand. The barcode is unclear.',
+          ),
         button(
           'Review',
           !canReview
@@ -414,7 +539,7 @@ class _EditorState extends ConsumerState<_Editor> {
                 }),
         ),
       ],
-      button('Cancel', () => start(null), quiet: true),
+      button('Cancel', _scanning ? null : () => start(null), quiet: true),
     ]);
   }
 }

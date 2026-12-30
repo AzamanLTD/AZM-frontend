@@ -52,6 +52,7 @@ import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
 import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
+import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/chat/friend_consent_dialog.dart';
 import 'package:azaman/widgets/chat/message_input_style.dart';
@@ -887,6 +888,23 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
         ? null
         : moneyOf(byId[replyTo.id] ?? replyTo);
 
+    Future<bool> queueFile(ChatFileToSend file, bool first) async {
+      if (!acceptsOrdinaryMessage() || _ownerId == null) return false;
+      final quote = first ? replyTo : null;
+      if (first && quote?.id != _replyTo?.id) return false;
+      final writing = thread.sendFile(
+        file,
+        replyToId: quote?.id,
+        replyToText: quote == null
+            ? null
+            : ChatMoneyEvent.of(quote)?.label ?? quote.quoteText,
+        replyToSenderName: quote == null ? null : _senderNameOf(quote),
+      );
+      if (quote != null) setState(() => _replyTo = null);
+      await writing;
+      return true;
+    }
+
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: (c.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
           .copyWith(statusBarColor: Colors.transparent),
@@ -1313,23 +1331,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                             setState(() => _replyTo = null);
                           }
                         },
-                  onSendFile: (file) {
-                    if (!acceptsOrdinaryMessage()) return;
-                    ref
-                        .read(premiumChatProvider(params).notifier)
-                        .sendFile(
-                          file,
-                          replyToId: replyTo?.id,
-                          replyToText: replyTo == null
-                              ? null
-                              : ChatMoneyEvent.of(replyTo)?.label ??
-                                    replyTo.quoteText,
-                          replyToSenderName: replyTo == null
-                              ? null
-                              : _senderNameOf(replyTo),
-                        );
-                    if (replyTo != null) setState(() => _replyTo = null);
-                  },
+                  onSendFile: (file) => queueFile(file, true),
+                  onQueueDocument: queueFile,
                   onTypingChanged: (isTyping) => ref
                       .read(premiumChatProvider(params).notifier)
                       .sendTyping(isTyping),

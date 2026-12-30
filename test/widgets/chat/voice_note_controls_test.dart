@@ -1,12 +1,18 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
+import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/data_use_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/chat/chat_message_list.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Session extends AuthProvider {
   String member = 'first';
@@ -138,6 +144,219 @@ void main() {
 
   final wave = find.byKey(const ValueKey('voice_note_waveform'));
   final play = find.byTooltip('Play voice note');
+  final replay = find.byTooltip('Replay voice note');
+
+  ChatMessage note(
+    int n, {
+    String sender = 'peer',
+    bool mine = false,
+    String? url,
+    MessageStatus status = MessageStatus.delivered,
+    int? minute,
+    bool deleted = false,
+    bool expired = false,
+  }) => ChatMessage(
+    id: 'm$n',
+    localId: 'm$n',
+    senderId: sender,
+    isMe: mine,
+    text: '',
+    kind: MessageKind.audio,
+    mediaUrl: url ?? '/uploads/chat/audio/m$n.m4a',
+    timestamp: DateTime.utc(2026, 12, 1, 0, minute ?? n),
+    status: status,
+    isDeleted: deleted,
+    expiresAt: expired ? DateTime.utc(2000) : null,
+  );
+
+  late List<_Player> players;
+  late List<ChatMessage> rows;
+  Future<void> thread(
+    WidgetTester tester, {
+    bool saveData = false,
+    double height = 340,
+    Completer<void>? loadingNext,
+  }) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    SharedPreferences.setMockInitialValues({});
+    players = [];
+    final theme = ThemeProvider();
+    final controller = ScrollController();
+    addTearDown(theme.dispose);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((ref) => session),
+          fetchLessProvider.overrideWithValue(saveData),
+          voiceNotePlayerFactory.overrideWithValue(() {
+            final next = _Player();
+            if (players.isNotEmpty) next.loading = loadingNext;
+            players.add(next);
+            return next;
+          }),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: height,
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  rebuild = setState;
+                  return ChatMessageList(
+                    controller: controller,
+                    messages: rows,
+                    hasMore: false,
+                    padding: EdgeInsets.zero,
+                    tone: ChatTone.of(theme),
+                    itemBuilder: (_, i) {
+                      final n = rows[i];
+                      return ChatMediaBubble(
+                        key: ValueKey(n.id),
+                        isMe: n.isMe,
+                        payload: ChatMediaPayload(
+                          messageId: n.id,
+                          type: 'AUDIO',
+                          duration: 100,
+                          url: n.mediaUrl,
+                        ),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Finder inNote(int n, Finder child) =>
+      find.descendant(of: find.byKey(ValueKey('m$n')), matching: child);
+
+  testWidgets('visible incoming notes continue in order at the chosen speed', (
+    tester,
+  ) async {
+    rows = [note(3), note(2), note(1)];
+    await thread(tester);
+    await tester.tap(inNote(1, find.byTooltip('Playback speed')));
+    await tester.pumpAndSettle();
+    await tester.tap(inNote(1, play));
+    await tester.pumpAndSettle();
+    expect(players, hasLength(1));
+    for (var n = 1; n <= 3; n++) {
+      expect(players, hasLength(n));
+      expect(players.last.resumes, 1);
+      expect(players.last.speeds.last, 1.5);
+      expect(inNote(n, find.byTooltip('Pause voice note')), findsOneWidget);
+      players.last.states.add(PlayerState.completed);
+      await tester.pumpAndSettle();
+      expect(inNote(n, replay), findsOneWidget);
+    }
+    await tester.tap(inNote(1, replay));
+    await tester.pumpAndSettle();
+    players.first.states.add(PlayerState.completed);
+    await tester.pumpAndSettle();
+    expect(players[1].resumes, 1, reason: 'Do not replay a heard neighbour.');
+    session.switchTo('second');
+    await tester.pumpAndSettle();
+    expect(replay, findsNothing);
+    expect(play, findsNWidgets(3));
+  });
+
+  testWidgets('a row cached below the visible chat never starts playing', (
+    tester,
+  ) async {
+    rows = [note(2), note(1)];
+    await thread(tester, height: 72);
+    await tester.ensureVisible(inNote(1, play));
+    await tester.pumpAndSettle();
+    expect(inNote(2, play), findsOneWidget);
+    expect(inNote(2, play).hitTestable(), findsNothing);
+    await tester.tap(inNote(1, play));
+    await tester.pumpAndSettle();
+    players.single.states.add(PlayerState.completed);
+    await tester.pumpAndSettle();
+    expect(inNote(1, replay), findsOneWidget);
+    expect(players, hasLength(1));
+  });
+
+  testWidgets('a pending continuation stops when the chat is covered', (
+    tester,
+  ) async {
+    final loading = Completer<void>();
+    rows = [note(2), note(1)];
+    await thread(tester, loadingNext: loading);
+    await tester.tap(inNote(1, play));
+    await tester.pumpAndSettle();
+    players.single.states.add(PlayerState.completed);
+    await tester.pump();
+    await tester.pump();
+    expect(players, hasLength(2));
+    final nav = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      nav.push<void>(MaterialPageRoute(builder: (_) => const Scaffold())),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    loading.complete();
+    await tester.pumpAndSettle();
+    nav.pop();
+    await tester.pumpAndSettle();
+    expect(players.last.resumes, 0);
+    expect(inNote(2, play), findsOneWidget);
+  });
+
+  for (final stop in [
+    'other sender',
+    'own reply',
+    'pending',
+    'expired',
+    'deleted',
+    'gap',
+    'external',
+    'data saver',
+    'paused',
+    'backgrounded',
+    'late arrival',
+  ]) {
+    testWidgets('voice playback does not advance after $stop', (tester) async {
+      final second = switch (stop) {
+        'other sender' => note(2, sender: 'other'),
+        'own reply' => note(2, mine: true),
+        'pending' => note(2, status: MessageStatus.sending),
+        'expired' => note(2, expired: true),
+        'deleted' => note(2, deleted: true),
+        'gap' => note(2, minute: 9),
+        'external' => note(2, url: 'https://example.org/track.mp3'),
+        _ => note(2),
+      };
+      rows = [if (stop != 'late arrival') second, note(1)];
+      await thread(tester, saveData: stop == 'data saver');
+      await tester.tap(inNote(1, play));
+      await tester.pumpAndSettle();
+      final first = players.single;
+      expect(first.resumes, 1);
+      if (stop == 'paused') {
+        await tester.tap(inNote(1, find.byTooltip('Pause voice note')));
+      } else if (stop == 'backgrounded') {
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      } else if (stop == 'late arrival') {
+        rebuild(() => rows = [second, ...rows]);
+      }
+      await tester.pumpAndSettle();
+      if (!first.states.isClosed) first.states.add(PlayerState.completed);
+      await tester.pumpAndSettle();
+      expect(players, hasLength(1));
+      if (stop == 'paused' || stop == 'backgrounded') {
+        expect(replay, findsNothing);
+      }
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+  }
+
   testWidgets('recycling restores a cue only until playback completes', (
     tester,
   ) async {
@@ -160,12 +379,17 @@ void main() {
     expect(player.seeks, [const Duration(seconds: 37)]);
     expect(player.resumes, 1);
     player.states.add(PlayerState.completed);
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(replay, findsOneWidget);
     rebuild(() => inList = false);
     await tester.pump();
     rebuild(() => inList = true);
     await tester.pump();
     expect(find.text('1:40'), findsOneWidget);
+    expect(replay, findsOneWidget);
+    rebuild(() => source = 'https://example.org/replacement');
+    await tester.pump();
+    expect(replay, findsNothing);
   });
 
   testWidgets('a cue belongs to the exact message and audio source', (

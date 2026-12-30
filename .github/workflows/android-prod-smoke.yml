@@ -160,6 +160,7 @@ jobs:
           set -euo pipefail
           flutter build apk \
             --profile \
+            --dart-define=AZAMAN_BUILD_COMMIT="$GITHUB_SHA" \
             --dart-define=ENV=${{ inputs.environment }} \
             --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="$GOOGLE_SERVER_CLIENT_ID" \

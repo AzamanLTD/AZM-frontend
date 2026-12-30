@@ -544,7 +544,7 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
               ? 'Arrived at ${p.arrivalStation}'
               : p.state.words,
           if (p.state == ParcelState.way &&
-              steps.lastOrNull?.words == 'Arrived')
+              steps.where((s) => !s.priceEvent).lastOrNull?.words == 'Arrived')
             'arrived',
           if (p.fragile) 'breaks easily',
         ].join(' · '),
@@ -629,7 +629,7 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
             icon: HugeIconsStroke.money01,
             title: 'Price',
             value: cedis(p.price),
-            onTap: works && !_busy && !p.state.over
+            onTap: works && !_busy && p.canPrice
                 ? () => _go(ParcelPriceStep(businessId: id, parcel: p))
                 : null,
           ),
@@ -751,7 +751,13 @@ class _ParcelScreenState extends ConsumerState<ParcelScreen> {
         ),
       ],
       SettingsGroupTitle('What happened', look: look),
-      ParcelHistory(tone: tone, look: look, steps: steps),
+      ParcelHistory(
+        tone: tone,
+        look: look,
+        steps: works
+            ? steps
+            : steps.where((s) => !s.priceEvent).toList(growable: false),
+      ),
     ];
   }
 }

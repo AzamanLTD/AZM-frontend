@@ -105,7 +105,7 @@ class _MarketplaceShareSheetState extends ConsumerState<MarketplaceShareSheet>
           .valueOrNull
           ?.where((g) => g.id == to.id)
           .firstOrNull;
-      return group != null && (group.muted || group.archived);
+      return group?.muted ?? false;
     }
     return !to.isGroup && quietFriend(to.id);
   }

@@ -103,6 +103,10 @@ class BranchTransfer {
   String get toId => _identity['toLocationId'] as String;
   String get fromSku => _identity['fromSku'] as String;
   String get toSku => _identity['toSku'] as String;
+  String get fromProductId => _identity['fromProductId'] as String;
+  String get toProductId => _identity['toProductId'] as String;
+  String get barcode => _identity['barcode'] as String;
+  String? get sizeGroup => _identity['sizeGroup'] as String?;
 
   String get state {
     if (remaining == 0) {

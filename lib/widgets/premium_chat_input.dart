@@ -14,11 +14,11 @@ import 'package:azaman/widgets/chat_photo_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:azaman/services/chat_media_service.dart' show chatDocumentTypes;
 import 'package:azaman/services/chat_files.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/widgets/chat/chat_document_selection.dart';
 import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
@@ -41,6 +41,10 @@ class PremiumChatInput extends ConsumerStatefulWidget {
   /// and goes up from there, so nothing here waits for it.
   final void Function(ChatFileToSend file) onSendFile;
 
+  /// Returns once this file has been handed to the original conversation.
+  /// Only the first document carries the reply. A refusal stops the batch.
+  final Future<bool> Function(ChatFileToSend file, bool first)? onQueueDocument;
+
   /// Sends the chosen sticker. Null hides the sticker button: only personal
   /// friend and group chats take stickers.
   final void Function(String assetPath)? onSendSticker;
@@ -59,6 +63,7 @@ class PremiumChatInput extends ConsumerStatefulWidget {
     this.onClearReply,
     required this.onSendText,
     required this.onSendFile,
+    this.onQueueDocument,
     this.onSendSticker,
     required this.onTypingChanged,
     this.controller,
@@ -98,6 +103,11 @@ class _State extends ConsumerState<PremiumChatInput> {
   @override
   void didUpdateWidget(covariant PremiumChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller ||
+        oldWidget.replyTo?.id != widget.replyTo?.id ||
+        (oldWidget.editBar == null) != (widget.editBar == null)) {
+      _dismissDocumentReview();
+    }
     if ((oldWidget.editBar == null) != (widget.editBar == null)) {
       _draftVersion++;
       if (_typingTimer?.isActive ?? false) {
@@ -123,6 +133,7 @@ class _State extends ConsumerState<PremiumChatInput> {
 
   @override
   void dispose() {
+    _dismissDocumentReview();
     _ctrl.removeListener(_onTextChanged);
     if (widget.controller == null) _ctrl.dispose();
     if (widget.focusNode == null) _focus.dispose();
@@ -245,55 +256,91 @@ class _State extends ConsumerState<PremiumChatInput> {
     }
   }
 
-  /// What the server takes as a document.
-  static final _documents = chatDocumentTypes.keys.toList(growable: false);
+  GlobalKey? _reviewButton;
+
+  // The review lives on the navigator, above the account-bound composer.
+  // Remove just that review when its conversation goes away.
+  void _dismissDocumentReview() {
+    final button = _reviewButton;
+    if (button == null) return;
+    _reviewButton = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final ctx = button.currentContext;
+      if (ctx == null || !ctx.mounted) return;
+      final route = ModalRoute.of(ctx);
+      if (route != null && route.isActive) route.navigator?.removeRoute(route);
+    });
+  }
 
   Future<void> _pickDocument() async {
     if (_choosing) return;
     _choosing = true;
-    String? problem;
     final version = _draftVersion;
+    final reply = widget.replyTo?.id;
+    final queue = widget.onQueueDocument;
+    bool active() =>
+        mounted &&
+        version == _draftVersion &&
+        ModalRoute.isCurrentOf(context) != false &&
+        TickerMode.valuesOf(context).enabled;
+    var started = false;
+    var validating = false;
     try {
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: _documents,
-      );
-      final file = result?.files.firstOrNull;
-      final path = file?.path;
-      if (file == null ||
-          path == null ||
-          !mounted ||
-          version != _draftVersion) {
+      final picked = await ref.read(chatDocumentPicker)();
+      if (picked == null ||
+          picked.isEmpty ||
+          !active() ||
+          reply != widget.replyTo?.id) {
         return;
       }
-      if (!_documents.contains(file.name.split('.').last.toLowerCase())) {
-        problem =
-            'Choose a PDF, Word, Excel, PowerPoint, text or CSV document.';
-      } else if (file.size > 25 * 1024 * 1024) {
-        problem = 'Choose a document up to 25 MB.';
-      } else if (file.size == 0) {
-        problem = 'This document is empty.';
-      } else {
-        widget.onSendFile(
-          ChatFileToSend(
-            path: path,
-            kind: MessageKind.document,
-            size: file.size,
-            // The message has no field of its own for a file name; it travels
-            // as the caption (see documentName).
-            caption: file.name,
-            mimeType:
-                chatDocumentTypes[file.name.split('.').last.toLowerCase()],
-          ),
+      validating = true;
+      final files = reviewChatDocuments(picked);
+      validating = false;
+      if (files.length > 1) {
+        if (!mounted) return;
+        if (queue == null) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(azMessage('Choose one document in this chat.'));
+          return;
+        }
+        final button = _reviewButton = GlobalKey();
+        final send = await AzamanConfirmSheet.show(
+          context,
+          title: 'Send ${files.length} documents?',
+          message: files.map((f) => f.caption).join('\n'),
+          confirmLabel: 'Send documents',
+          confirmKey: button,
+          cancelKey: const ValueKey('chat_documents_cancel'),
         );
+        if (send != true ||
+            _reviewButton != button ||
+            !active() ||
+            reply != widget.replyTo?.id) {
+          return;
+        }
+        _reviewButton = null;
       }
-    } catch (_) {
-      problem = 'Your documents could not be opened. Try again.';
-    } finally {
-      _choosing = false;
-    }
-    if (problem != null && mounted && version == _draftVersion) {
+      if (queue == null) {
+        widget.onSendFile(files.single);
+        return;
+      }
+      for (var i = 0; i < files.length; ++i) {
+        if (!active()) return;
+        started = true;
+        if (!await queue(files[i], i == 0)) return;
+      }
+    } catch (error) {
+      if (!mounted || !active()) return;
+      final problem = started
+          ? 'Sending stopped. Check this chat before sending any remaining documents.'
+          : validating && error is FormatException
+          ? error.message
+          : 'Your documents could not be opened. Try again.';
       ScaffoldMessenger.of(context).showSnackBar(azMessage(problem));
+    } finally {
+      _reviewButton = null;
+      _choosing = false;
     }
   }
 

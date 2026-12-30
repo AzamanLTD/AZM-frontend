@@ -89,6 +89,7 @@ class _Client extends ApiClient {
   final List<(String, Map<String, dynamic>)> posts = [];
   bool friendsFail = false;
   String? quietFlag;
+  bool archived = false;
   Future<http.Response> Function() onSend = () async => _json({
     'success': true,
     'message': {'id': 'm1'},
@@ -110,6 +111,7 @@ class _Client extends ApiClient {
             'friendshipId': 'f1',
             'friend': {'id': 7, 'username': 'ama'},
             if (quietFlag != null) quietFlag!: true,
+            if (archived) 'archived': true,
           },
         ],
         'hasMore': true,
@@ -137,6 +139,7 @@ class _Client extends ApiClient {
             'name': 'Market Team',
             'status': 'ACTIVE',
             if (quietFlag != null) quietFlag!: true,
+            if (archived) 'archived': true,
           },
           {'id': 'g2', 'name': 'Old Team', 'status': 'ARCHIVED'},
         ],
@@ -501,45 +504,47 @@ void main() {
     final send = find.byKey(const Key('market-share-send'));
     final ama = find.byKey(const ValueKey('market-share-to-friend-f1'));
 
-    for (final chat in [_ama, _team]) {
-      testWidgets(
-        'a confirmed share to ${chat.key} plays once, including a duplicate receipt',
-        (t) async {
-          final heard = <ChatCue>[];
-          ChatSounds.resetForTesting();
-          addTearDown(ChatSounds.resetForTesting);
-          ChatSounds.debugPlayer = (cue) async => heard.add(cue);
-          await pump(t, member: _Member()..signIn('42'));
-          await open(t);
-          final target = find.byKey(ValueKey('market-share-to-${chat.key}'));
-          await t.ensureVisible(target);
-          await t.tap(target);
-          await t.pumpAndSettle();
-          final answer = Completer<http.Response>();
-          client.onSend = () => answer.future;
-          final before = List.of(client.gets);
-          await t.tap(send);
-          await t.pump();
-          expect(heard, isEmpty);
-          answer.complete(_receipt(chat));
-          await t.pumpAndSettle();
-          expect(heard, [ChatCue.sent]);
-          expect(client.posts, hasLength(1));
-          expect(client.gets, before);
-          expect(find.text('Sent to ${chat.name}'), findsOneWidget);
-          ChatSounds.sent(
-            threadKey: '${chat.isGroup ? 'group' : 'friend'}:${chat.id}',
-            messageId: 'stored',
-          );
-          expect(heard, [ChatCue.sent]);
-          expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.requested);
-        },
-      );
+    for (final archived in [false, true]) {
+      for (final chat in [_ama, _team]) {
+        testWidgets(
+          'a confirmed share to ${chat.key} plays once, including a duplicate receipt (archived=$archived)',
+          (t) async {
+            final heard = <ChatCue>[];
+            ChatSounds.resetForTesting();
+            addTearDown(ChatSounds.resetForTesting);
+            ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+            await pump(t, member: _Member()..signIn('42'));
+            client.archived = archived;
+            await open(t);
+            final target = find.byKey(ValueKey('market-share-to-${chat.key}'));
+            await t.ensureVisible(target);
+            await t.tap(target);
+            await t.pumpAndSettle();
+            final answer = Completer<http.Response>();
+            client.onSend = () => answer.future;
+            final before = List.of(client.gets);
+            await t.tap(send);
+            await t.pump();
+            expect(heard, isEmpty);
+            answer.complete(_receipt(chat));
+            await t.pumpAndSettle();
+            expect(heard, [ChatCue.sent]);
+            expect(client.posts, hasLength(1));
+            expect(client.gets, before);
+            expect(find.text('Sent to ${chat.name}'), findsOneWidget);
+            ChatSounds.sent(
+              threadKey: '${chat.isGroup ? 'group' : 'friend'}:${chat.id}',
+              messageId: 'stored',
+            );
+            expect(heard, [ChatCue.sent]);
+            expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.requested);
+          },
+        );
+      }
     }
-
     for (final scenario in [
       'muted',
-      'archived',
+      'archived and muted',
       'blockedByMe',
       'group mute',
       'switched',
@@ -562,7 +567,11 @@ void main() {
         await pump(t, member: member);
         final chat = scenario == 'group mute' ? _team : _ama;
         if (chat.isGroup) client.quietFlag = 'muted';
-        if (['muted', 'archived', 'blockedByMe'].contains(scenario)) {
+        if (scenario == 'archived and muted') {
+          client.archived = true;
+          client.quietFlag = 'muted';
+        }
+        if (['muted', 'blockedByMe'].contains(scenario)) {
           client.quietFlag = scenario;
         }
         await open(t);

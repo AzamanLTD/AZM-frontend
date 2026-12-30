@@ -110,9 +110,7 @@ mixin ConversationCues<T extends ConsumerStatefulWidget>
     if (!ref.exists(friendProvider)) return false;
     for (final row in ref.read(friendProvider).friends) {
       if ((row['friendshipId'] ?? row['id'])?.toString() == friendshipId) {
-        return row['muted'] == true ||
-            row['archived'] == true ||
-            row['blockedByMe'] == true;
+        return row['muted'] == true || row['blockedByMe'] == true;
       }
     }
     return false;

@@ -373,7 +373,22 @@ class RideServer extends BusinessServer {
       }, 201);
     }
     if (path == '/transit/cargo') {
-      return yes({'parcel': rideParcel('9'), 'handoverCode': '482915'});
+      return yes({
+        'parcel': {
+          ...rideParcel('9'),
+          ...body,
+          'senderPhone': body['senderPhone'],
+        },
+        'handoverCode': '482915',
+      });
+    }
+    if (method == 'PATCH' && RegExp(r'^/transit/cargo/[^/]+$').hasMatch(path)) {
+      final parcel = parcels.singleWhere((p) => p['id'] == path.split('/')[3]);
+      parcel.addAll({
+        'priceGhs': body['priceGhs'],
+        'updatedAt': '2027-01-04T07:01:00.000Z',
+      });
+      return yes({'parcel': parcel});
     }
     if (path.startsWith('/transit/cargo/') &&
         (path.endsWith('/status') || path.endsWith('/handover'))) {

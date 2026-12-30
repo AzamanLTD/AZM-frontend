@@ -1700,6 +1700,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   bool get _canCue => _cueAllowed(preview: false);
 
+  // Archive only changes where a thread appears. Muting is the separate
+  // choice to suppress sound, including while this chat is on screen.
   bool _cueAllowed({required bool preview, bool reaction = false}) {
     if (!mounted || _denied || !_sameSession || state.noLongerMember) {
       return false;
@@ -1716,9 +1718,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       for (final row in _ref.read(friendProvider).friends) {
         if ((row['friendshipId'] ?? row['id'])?.toString() ==
             _params.contextId) {
-          return row['muted'] != true &&
-              row['archived'] != true &&
-              row['blockedByMe'] != true;
+          return row['muted'] != true && row['blockedByMe'] != true;
         }
       }
     }
@@ -1729,7 +1729,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           .valueOrNull
           ?.where((g) => g.id == _params.contextId)
           .firstOrNull;
-      if (group != null) return !group.muted && !group.archived;
+      if (group != null) return !group.muted;
     }
     return true;
   }
