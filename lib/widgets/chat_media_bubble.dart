@@ -18,6 +18,7 @@
 import 'package:azaman/services/chat_sounds.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -1473,7 +1474,24 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
         behavior: HitTestBehavior.opaque,
         child: Row(
           children: [
-            _PaperIcon(name, widget.payload.mimeType),
+            if (state != null &&
+                state.phase == ChatDownloadPhase.ready &&
+                transfer != null &&
+                widget.downloads?.active == true &&
+                widget.payload.messageId != null &&
+                name.toLowerCase().endsWith('.pdf') &&
+                widget.canOpen?.call() != false)
+              _PdfPaper(
+                key: ObjectKey(state),
+                session: widget.downloads!,
+                transfer: transfer,
+                state: state,
+                messageId: widget.payload.messageId!,
+                canOpen: widget.canOpen,
+                name: name,
+              )
+            else
+              _PaperIcon(name, widget.payload.mimeType),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -1554,8 +1572,85 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
   }
 }
 
+/// The thumbnail belongs to this mounted transfer alone. Decode the fixed
+/// RGBA buffer directly so no file or Flutter image cache retains the page.
+class _PdfPaper extends StatefulWidget {
+  const _PdfPaper({
+    super.key,
+    required this.session,
+    required this.transfer,
+    required this.state,
+    required this.messageId,
+    required this.canOpen,
+    required this.name,
+  });
+  final ChatDocumentDownloads session;
+  final ChatDocumentTransfer transfer;
+  final ChatDownloadState state;
+  final String messageId;
+  final bool Function()? canOpen;
+  final String name;
+
+  @override
+  State<_PdfPaper> createState() => _PdfPaperState();
+}
+
+class _PdfPaperState extends State<_PdfPaper> {
+  ui.Image? _page;
+
+  bool _allowed() =>
+      mounted &&
+      widget.session.active &&
+      identical(widget.transfer.value, widget.state) &&
+      widget.canOpen?.call() != false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    final pixels = await ChatDocumentPreview.firstPage(
+      session: widget.session,
+      transfer: widget.transfer,
+      state: widget.state,
+      messageId: widget.messageId,
+      allowed: _allowed,
+    );
+    if (pixels == null || !_allowed()) return;
+    ui.decodeImageFromPixels(
+      pixels,
+      ChatDocumentPreview.width,
+      ChatDocumentPreview.height,
+      ui.PixelFormat.rgba8888,
+      (image) {
+        if (!_allowed()) {
+          image.dispose();
+          return;
+        }
+        setState(() => _page = image);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _page?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _PaperIcon(
+    widget.name,
+    'application/pdf',
+    image: _allowed() ? _page : null,
+  );
+}
+
 class _PaperIcon extends StatelessWidget {
-  const _PaperIcon(this.name, this.mime);
+  const _PaperIcon(this.name, this.mime, {this.image});
+  final ui.Image? image;
   final String name;
   final String? mime;
 
@@ -1578,7 +1673,8 @@ class _PaperIcon extends StatelessWidget {
         width: 42,
         height: 54,
         child: CustomPaint(
-          painter: _PaperPainter(color),
+          key: image == null ? null : const ValueKey('chat-pdf-preview'),
+          painter: _PaperPainter(color, image),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(4, 30, 4, 5),
             child: FittedBox(
@@ -1600,8 +1696,9 @@ class _PaperIcon extends StatelessWidget {
 }
 
 class _PaperPainter extends CustomPainter {
-  const _PaperPainter(this.color);
+  const _PaperPainter(this.color, this.image);
   final Color color;
+  final ui.Image? image;
   @override
   void paint(Canvas canvas, Size size) {
     final paper = Path()
@@ -1616,6 +1713,18 @@ class _PaperPainter extends CustomPainter {
       ..quadraticBezierTo(0, 0, 6, 0)
       ..close();
     canvas.drawPath(paper, Paint()..color = color);
+    final page = image;
+    if (page != null) {
+      canvas.save();
+      canvas.clipPath(paper);
+      canvas.drawImageRect(
+        page,
+        Rect.fromLTWH(0, 0, page.width.toDouble(), page.height.toDouble()),
+        const Rect.fromLTWH(7, 2, 28, 36),
+        Paint()..filterQuality = FilterQuality.low,
+      );
+      canvas.restore();
+    }
     final light = Paint()..color = const Color(0x99ffffff);
     canvas.drawPath(
       Path()
@@ -1626,12 +1735,15 @@ class _PaperPainter extends CustomPainter {
         ..close(),
       light,
     );
-    canvas.drawRect(const Rect.fromLTWH(8, 18, 23, 2), light);
-    canvas.drawRect(const Rect.fromLTWH(8, 23, 15, 2), light);
+    if (page == null) {
+      canvas.drawRect(const Rect.fromLTWH(8, 18, 23, 2), light);
+      canvas.drawRect(const Rect.fromLTWH(8, 23, 15, 2), light);
+    }
   }
 
   @override
-  bool shouldRepaint(_PaperPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(_PaperPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.image != image;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

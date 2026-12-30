@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -9,6 +10,8 @@ import 'package:path_provider/path_provider.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/chat_picture_index.dart';
+
+part 'chat_document_preview.dart';
 
 enum ChatDownloadPhase { idle, downloading, ready, failed }
 
@@ -259,6 +262,7 @@ class ChatDocumentDownloads {
     // Let those callbacks and all file writes finish before disposal.
     await Future.wait(tasks);
     for (final item in items) {
+      item._forgetPreview();
       item.dispose();
     }
     try {
@@ -283,6 +287,15 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
   final String? _extension;
   final int? _expectedBytes;
   Future<String?>? _task;
+  ChatDownloadState? _publishedPdf;
+  void _forgetPreview() {
+    if (_publishedPdf == null) return;
+    _publishedPdf = null;
+    if (value.phase == ChatDownloadPhase.ready) {
+      value = const ChatDownloadState(ChatDownloadPhase.idle);
+    }
+  }
+
   Completer<void>? _stop;
   static const _timeout = Duration(seconds: 30);
   static const _restartLimit = 1024 * 1024;
@@ -504,12 +517,14 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       if (cancelled()) return null;
       final ready = await partial.rename('${unique.path}/document$extension');
       if (cancelled()) return null;
-      value = ChatDownloadState(
+      final complete = ChatDownloadState(
         ChatDownloadPhase.ready,
         received: received,
         total: received,
         path: ready.path,
       );
+      _publishedPdf = extension == '.pdf' ? complete : null;
+      value = complete;
       if (cancelled()) return null;
       partial = null;
       return ready.path;

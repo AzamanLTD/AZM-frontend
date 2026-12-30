@@ -44,6 +44,8 @@ import UserNotifications
     )
     phone.setMethodCallHandler { call, result in
       switch call.method {
+      case "chatPdfPreview":
+        ChatPdfPreview.draw(call.arguments, result: result)
       case "protectChatOutbox":
         ChatStorage.queue.async {
           let ok = ChatStorage.protectFolder(create: true)
@@ -96,6 +98,74 @@ import UserNotifications
       }
     }
     ReadTextChannel.register(with: engineBridge.applicationRegistrar.messenger())
+  }
+}
+
+// A small PDF can describe an enormous page. The native destination is
+// fixed and no rendered image is placed in the photo library or on disk.
+enum ChatPdfPreview {
+  static let queue = DispatchQueue(label: "com.azaman.app.chat-pdf", qos: .utility)
+  static let width = 126
+  static let height = 162
+
+  static func draw(_ arguments: Any?, result: @escaping FlutterResult) {
+    guard UIApplication.shared.isProtectedDataAvailable,
+          let args = arguments as? [String: Any],
+          let session = args["session"] as? String,
+          session.range(of: #"\Aazaman-documents-[a-zA-Z0-9_-]{1,64}\z"#, options: .regularExpression) != nil,
+          let folder = args["folder"] as? String,
+          folder.range(of: #"\Afile-[a-zA-Z0-9_-]{1,64}\z"#, options: .regularExpression) != nil,
+          let length = args["length"] as? Int, (8...1048576).contains(length) else {
+      result(nil)
+      return
+    }
+    queue.async {
+      let output = autoreleasepool { render(session, folder, length) }
+      DispatchQueue.main.async {
+        guard UIApplication.shared.isProtectedDataAvailable, let data = output else {
+          result(nil)
+          return
+        }
+        result(FlutterStandardTypedData(bytes: data))
+      }
+    }
+  }
+
+  private static func render(_ session: String, _ folder: String, _ length: Int) -> Data? {
+    guard let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else {
+      return nil
+    }
+    let url = cache.resolvingSymlinksInPath().appendingPathComponent(session)
+      .appendingPathComponent(folder).appendingPathComponent("document.pdf")
+    guard url.resolvingSymlinksInPath().path == url.path,
+          let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    defer { try? handle.close() }
+    guard let bytes = try? handle.read(upToCount: length + 1), bytes.count == length else { return nil }
+    return firstPage(bytes)
+  }
+
+  static func firstPage(_ bytes: Data) -> Data? {
+    guard (8...1048576).contains(bytes.count),
+          let provider = CGDataProvider(data: bytes as CFData),
+          let document = CGPDFDocument(provider), !document.isEncrypted,
+          (1...256).contains(document.numberOfPages),
+          let page = document.page(at: 1) else { return nil }
+    for box in [CGPDFBox.mediaBox, .cropBox] {
+      let bounds = page.getBoxRect(box)
+      guard (1...4096).contains(bounds.width), (1...4096).contains(bounds.height),
+            abs(bounds.minX) <= 8192, abs(bounds.minY) <= 8192 else { return nil }
+    }
+    let info = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+    guard let canvas = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8,
+                                 bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                                 bitmapInfo: info) else { return nil }
+    let target = CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height))
+    canvas.setFillColor(CGColor(gray: 1, alpha: 1))
+    canvas.fill(target)
+    canvas.concatenate(page.getDrawingTransform(.mediaBox, rect: target, rotate: 0, preserveAspectRatio: true))
+    canvas.drawPDFPage(page)
+    guard let data = canvas.data else { return nil }
+    return Data(bytes: data, count: width * height * 4)
   }
 }
 
