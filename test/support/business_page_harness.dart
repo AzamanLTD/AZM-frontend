@@ -26,6 +26,7 @@ abstract class BusinessServer {
   final List<String> rights;
   String get kind;
   final said = <Said>[];
+  Map<String, String> lastWriteQuery = const {};
 
   /// More about the business itself, as /business/me sends it.
   Json get facts => const {};
@@ -71,6 +72,7 @@ abstract class BusinessServer {
     final body = r.body.isEmpty
         ? <String, dynamic>{}
         : jsonDecode(r.body) as Json;
+    lastWriteQuery = r.url.queryParameters;
     said.add((method: r.method, path: path, body: body));
     if (refuse case final no?) {
       refuse = null;

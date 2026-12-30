@@ -364,6 +364,126 @@ void main() {
   );
 
   test(
+    'per-pack removal leaves its neighbour intact and rejects late downloads',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final folder = await Directory.systemTemp.createTemp('azaman-packs-');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var storageUnavailable = false;
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        if (storageUnavailable) throw PlatformException(code: 'unavailable');
+        return folder.path;
+      });
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        await folder.delete(recursive: true);
+      });
+      final api = _CatalogueApi();
+      final session = ChatStickerCatalogue(api, userId: 'one');
+      addTearDown(session.close);
+      final ready = session.refresh();
+      api.requests.single.complete(
+        http.Response.bytes(utf8.encode(fixture), 200),
+      );
+      expect(await ready, isTrue);
+      final first = session.packs.first;
+      final last = session.packs.last;
+      final downloads = StickerDownloads(() {});
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final requests = <String>[];
+      final client = MockClient((request) async {
+        final pack = request.url.path.contains(first.id) ? first : last;
+        requests.add(pack.id);
+        if (requests.length == 3) {
+          started.complete();
+          await release.future;
+        }
+        final bytes = <int>[];
+        for (final file in pack.stickers) {
+          bytes.addAll(
+            Uint8List.sublistView(await rootBundle.load(file.legacyPath)),
+          );
+        }
+        return http.Response.bytes(bytes, 200);
+      });
+      addTearDown(client.close);
+      expect(await downloads.install(session, first, client), isTrue);
+      expect(await downloads.install(session, last, client), isTrue);
+      expect(await downloads.configure(false, packId: '../unknown'), isFalse);
+      expect(await downloads.inspectPacks(), {
+        first.id: (enabled: true, bytes: first.bytes),
+        last.id: (enabled: true, bytes: last.bytes),
+      });
+      storageUnavailable = true;
+      expect(await downloads.configure(false, packId: first.id), isFalse);
+      expect((await downloads.inspectPacks())[first.id], (
+        enabled: false,
+        bytes: null,
+      ));
+      storageUnavailable = false;
+      expect((await downloads.inspectPacks())[first.id], (
+        enabled: false,
+        bytes: first.bytes,
+      ));
+      expect(await downloads.configure(false, packId: first.id), isTrue);
+      final restarted = StickerDownloads(() {});
+      restarted.checkForUpdates();
+      expect(await restarted.inspectPacks(), {
+        first.id: (enabled: false, bytes: 0),
+        last.id: (enabled: true, bytes: last.bytes),
+      });
+      expect(await restarted.inspect(), (enabled: true, bytes: last.bytes));
+      expect(await restarted.install(session, first, client), isFalse);
+      expect(await restarted.install(session, last, client), isTrue);
+      expect(requests, [first.id, last.id]);
+      expect(await restarted.configure(true, packId: first.id), isTrue);
+      final late = restarted.install(session, first, client);
+      await started.future;
+      expect(await restarted.configure(false, packId: first.id), isTrue);
+      release.complete();
+      expect(await late, isFalse);
+      expect(await restarted.inspect(), (enabled: true, bytes: last.bytes));
+      for (final pack in [first, last]) {
+        final file = pack.stickers.first;
+        expect(
+          (await StickerFiles().load(file.legacyPath)).lengthInBytes,
+          file.bytes,
+        );
+      }
+      expect(await restarted.configure(false), isTrue);
+      expect(await restarted.inspect(), (enabled: false, bytes: 0));
+      expect(await restarted.configure(true, packId: last.id), isTrue);
+      expect(await restarted.install(session, first, client), isFalse);
+      expect(await restarted.install(session, last, client), isTrue);
+      expect(requests, [first.id, last.id, first.id, last.id]);
+    },
+  );
+
+  test('an older pause survives upgrade until a pack is resumed', () async {
+    SharedPreferences.setMockInitialValues({
+      'chat.stickers.downloads.enabled': false,
+    });
+    final downloads = StickerDownloads(() {});
+    expect(await downloads.enabled(), isFalse);
+    expect(await downloads.configure(true, packId: 'boys-club'), isTrue);
+    final restarted = StickerDownloads(() {});
+    expect(await restarted.enabled(), isTrue);
+    final choices = await restarted.inspectPacks();
+    expect(choices['boys-club']?.enabled, isTrue);
+    expect(choices['resistance-dog']?.enabled, isFalse);
+    expect(await restarted.configure(true), isTrue);
+    expect(
+      (await restarted.inspectPacks()).values.every(
+        (entry) => entry.enabled == true,
+      ),
+      isTrue,
+    );
+  });
+
+  test(
     'removing downloads survives restart and a late transfer without touching history',
     () async {
       SharedPreferences.setMockInitialValues({});

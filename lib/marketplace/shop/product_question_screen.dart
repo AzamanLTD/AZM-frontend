@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'basket_price.dart';
 import 'chat_fulfilment.dart';
+import 'my_problem_steps.dart';
 import 'shop_fulfilment.dart';
 
 import 'package:azaman/business_chats/business_unread.dart';
@@ -19,6 +20,8 @@ import 'package:uuid/uuid.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/widgets/chat/conversation_cues.dart';
+import 'package:azaman/widgets/az_message.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -145,6 +148,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   /// The trip was named to the operator, so messages go to the conversation.
   bool _tripNamed = false;
   bool _orderNamed = false;
+  bool _checkingHelp = false;
   bool _cartNamed = false;
   bool get _sharing => widget.cart != null && !_cartNamed;
   String? _cartText;
@@ -162,7 +166,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   // order action. Only this customer's order read supplies context.
   ShopOrderView? _matchingOrder(AsyncValue<ShopOrderView>? state) {
     final order = state?.asData?.value;
-    if (order == null ||
+    if (state?.isLoading == true ||
+        order == null ||
         order.id != widget.orderId ||
         order.storeId != _businessId ||
         order.supportReference == null) {
@@ -173,6 +178,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
 
   String _progress(ShopOrderView order) {
     if (order.isCancelled) return 'Cancelled';
+    if (order.openProblem != null) return 'Waiting for the shop’s answer';
     return switch (order.status) {
       'REFUNDED' => 'Refunded',
       'EXPIRED' => 'Expired',
@@ -199,6 +205,54 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
 
   String _prefix(ShopOrderView? order) =>
       order == null || _orderNamed ? '' : 'Order ${order.orderRef}: ';
+
+  // Neither an order reference typed in chat nor an earlier read entitles
+  // someone to report a problem. Check the purchase again before opening it.
+  Future<void> _reportProblem(ShopOrderView reviewed) async {
+    if (!_active || _busy || _checkingHelp || _stopped != null) return;
+    final user = ref.read(authProvider).user?.id;
+    if (user == null || ref.read(authProvider).sessionUnconfirmed) return;
+    final provider = myShopOrderProvider(reviewed.id);
+    setState(() => _checkingHelp = true);
+    try {
+      final fresh = await ref.refresh(provider.future);
+      if (!mounted ||
+          !_active ||
+          !_onTop ||
+          _history == null ||
+          _stopped != null ||
+          ref.read(authProvider).user?.id != user ||
+          ref.read(authProvider).sessionUnconfirmed) {
+        return;
+      }
+      if (!identical(_matchingOrder(ref.read(provider)), fresh) ||
+          !sameProblemPurchase(reviewed, fresh)) {
+        if (fresh.openProblem == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            azMessage('Check the latest order before reporting a problem.'),
+          );
+        }
+        return;
+      }
+      FocusScope.of(context).unfocus();
+      await pushWithHorizontalTransition<void>(
+        context,
+        MyProblemSteps(order: fresh),
+      );
+      if (_active && identical(ref.read(provider).asData?.value, fresh)) {
+        ref.invalidate(provider);
+      }
+    } catch (_) {
+      // A refused or failed read replaces the summary with its refresh hint.
+      if (mounted && _active && _onTop) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          azMessage('Could not check this order. Refresh to try again.'),
+        );
+      }
+    } finally {
+      if (_active) setState(() => _checkingHelp = false);
+    }
+  }
 
   void _reload() {
     if (widget.orderId case final id?) {
@@ -475,6 +529,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     } catch (e) {
       if (!_active) return;
       final code = e is ApiException ? e.statusCode : 0;
+      if (widget.orderId != null && const {401, 403, 404, 410}.contains(code)) {
+        _history = null;
+      }
       if (send && (code < 400 || code >= 500 || code == 408)) {
         _check = true;
         _uncertainDraft = draft;
@@ -559,6 +616,16 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         ? null
         : ref.watch(myShopOrderProvider(widget.orderId!));
     final order = _matchingOrder(orderState);
+    final canReport =
+        order != null &&
+        order.mayAskShop &&
+        !AppConfig.demoMode &&
+        widget.canReply &&
+        _stopped == null &&
+        history != null &&
+        ref.watch(
+          authProvider.select((a) => a.user != null && !a.sessionUnconfirmed),
+        );
 
     final shop = widget.name ?? widget.business!.businessName;
     final compact =
@@ -605,7 +672,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         actions: [
           IconButton(
             tooltip: 'Refresh messages',
-            onPressed: _busy ? null : _reload,
+            onPressed: _busy || _checkingHelp ? null : _reload,
             icon: const Icon(HugeIconsStroke.refresh01),
           ),
         ],
@@ -617,18 +684,47 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
             if (orderState != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    order == null
-                        ? orderState.isLoading
-                              ? 'Checking order…'
-                              : 'Order unavailable. Refresh to check again.'
-                        : '${order.orderRef} · ${_progress(order)}${_orderNamed || compact ? '' : '\nYour first message includes this reference.'}',
-                    style: TextStyle(color: c.textPrimary),
-                    maxLines: compact ? 1 : 3,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        order == null
+                            ? orderState.isLoading
+                                  ? 'Checking order…'
+                                  : 'Order unavailable. Refresh to check again.'
+                            : '${order.orderRef} · ${_progress(order)}${_orderNamed || compact ? '' : '\nYour first message includes the order ID.'}',
+                        style: TextStyle(color: c.textPrimary),
+                        maxLines: compact ? 1 : 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (canReport)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * 0.44,
+                        ),
+                        child: TextButton(
+                          key: const ValueKey('question-report-problem'),
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(48, 48),
+                            backgroundColor: c.textPrimary.withValues(
+                              alpha: 0.07,
+                            ),
+                            textStyle: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                            foregroundColor: c.textPrimary,
+                          ),
+                          onPressed: _busy || _checkingHelp
+                              ? null
+                              : () => _reportProblem(order),
+                          child: const Text(
+                            'Report issue',
+                            textAlign: TextAlign.center,
+                            semanticsLabel: 'Report a problem with this order',
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             if (widget.cart case final question?)
