@@ -66,7 +66,7 @@ jobs:
         run: |
           find test -name '*_test.dart' | sort | awk 'NR % 3 == ${{ matrix.shard }}' > part.txt
           wc -l part.txt
-          flutter test --coverage $(cat part.txt)
+          bash tool/ci/test_shard.sh part.txt
 
       - name: Upload coverage
         if: always()
