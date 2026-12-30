@@ -102,8 +102,10 @@ class DemoInterceptor {
     // ── Exact matches ────────────────────────────────────────────────────
     switch (path) {
       // ── Health/version gate (fail-open in demo) ──────────────────────
+      case '/app-version':
+        return {'versionGate': null};
       case '/health':
-        return {'status': 'ok', 'versionGate': null};
+        return {'status': 'healthy'};
       case '/friends':
         return {'friends': DemoSeedData.friends()};
       case '/friends/requests':

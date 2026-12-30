@@ -8,7 +8,7 @@ import 'package:azaman/services/api_client.dart';
 // =============================================================================
 // AZAMAN — VERSION GATE SERVICE (Phase Q15-FE)
 //
-// Calls GET /health at the server root (no auth) and inspects the `versionGate` field.
+// Calls GET /app-version at the server root (no auth) and inspects the `versionGate` field.
 // If the backend signals a minimum version newer than the running client,
 // the splash screen blocks with a "Force Update" screen.
 // =============================================================================
@@ -60,6 +60,7 @@ class VersionGateService {
   final http.Client? _client;
 
   /// The server answers health checks at its root, not under /api.
+  static Uri get policyUri => Uri.parse('${AppConfig.baseUrl}/app-version');
   static Uri get healthUri => Uri.parse('${AppConfig.baseUrl}/health');
 
   /// The version the store installed. The build constant is only a fallback:
@@ -75,7 +76,7 @@ class VersionGateService {
     return AppConfig.appVersion;
   }
 
-  /// Check the /health endpoint and compare the backend's minVersion
+  /// Check the /app-version endpoint and compare the backend's minVersion
   /// against [clientVersion], by default the installed version.
   ///
   /// Returns [VersionGateResult.noUpdate()] if:
@@ -85,9 +86,12 @@ class VersionGateService {
   Future<VersionGateResult> check([String? clientVersion]) async {
     try {
       final client = _client;
-      final response = client == null
-          ? await ApiClient.wire.get(healthUri)
-          : await client.get(healthUri);
+      Future<http.Response> read(Uri uri) =>
+          client == null ? ApiClient.wire.get(uri) : client.get(uri);
+      var response = await read(policyUri);
+      // Only older servers lack the dedicated endpoint. Don't double the
+      // requests on timeouts, overload or a deliberately empty policy.
+      if (response.statusCode == 404) response = await read(healthUri);
       if (response.statusCode != 200) return VersionGateResult.noUpdate();
 
       final data = jsonDecode(response.body);
@@ -118,7 +122,7 @@ class VersionGateService {
         message: message,
       );
     } catch (e) {
-      // Fail-open: if /health is unreachable, don't block the user.
+      // Fail-open: if the policy is unreachable, don't block the user.
       debugPrint('[VersionGate] Health check failed (fail-open): $e');
       return VersionGateResult.noUpdate();
     }

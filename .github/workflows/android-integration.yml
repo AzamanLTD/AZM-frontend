@@ -490,6 +490,9 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      - name: Verify bundled chat sounds before publishing downloads
+        run: python3 tool/ci/check_chat_sounds.py build/app/outputs/flutter-apk/app-release.apk build/app/outputs/bundle/release/app-release.aab
+
       # Keep phone testing independent of the Play bundle download.
       - name: Upload the signed APK for phone testing
         uses: actions/upload-artifact@v4
@@ -529,6 +532,7 @@ jobs:
           "$BT/apksigner" verify --print-certs "$APK" > /tmp/arm64-certs.txt
           grep 'SHA-256 digest' /tmp/certs.txt > /tmp/expected-signer.txt
           grep 'SHA-256 digest' /tmp/arm64-certs.txt | diff /tmp/expected-signer.txt -
+          python3 tool/ci/check_chat_sounds.py "$APK"
           python3 - "$APK" <<'PY'
           import re, sys, zipfile
           source = open('lib/config.dart', encoding='utf-8').read()
