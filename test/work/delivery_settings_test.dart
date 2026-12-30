@@ -58,6 +58,9 @@ Future<_Store> _open(
   WidgetTester tester, {
   String shop = 'north',
   String right = 'retail.manage',
+  String category = 'RETAIL',
+  bool selfServiceDineIn = false,
+  Map<String, dynamic>? initial,
 }) async {
   stubSecureStorage(token: 'signed-in');
   SharedPreferences.setMockInitialValues({});
@@ -65,6 +68,7 @@ Future<_Store> _open(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final api = _Store();
+  if (initial != null) api.options.addAll(initial);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -73,7 +77,8 @@ Future<_Store> _open(
             business: BusinessProfile.fromJson({
               'id': shop,
               'businessName': 'North Shop',
-              'category': 'RETAIL',
+              'category': category,
+              'selfServiceDineIn': selfServiceDineIn,
             }),
             permissions: {right},
           ),
@@ -94,6 +99,87 @@ Future<void> frames(WidgetTester tester) async {
 }
 
 void main() {
+  Future<void> turnBothOff(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('delivery-setting-Delivery')));
+    await frames(tester);
+    await tester.tap(find.text('Pickup'));
+    await frames(tester);
+    await tester.tap(find.text('Save changes'));
+    await frames(tester);
+  }
+
+  testWidgets('a QR restaurant can save table-only service and read it back', (
+    tester,
+  ) async {
+    final api = await _open(
+      tester,
+      category: 'FOOD_BEVERAGE',
+      right: 'storefront.manage',
+      selfServiceDineIn: true,
+    );
+    await turnBothOff(tester);
+    expect(api.writes.single, {'pickup': false, 'delivery': false});
+    expect(find.text('Delivery settings saved.'), findsOneWidget);
+    await tester.tap(find.text('Reload settings'));
+    await frames(tester);
+    expect(find.text('Save changes'), findsNothing);
+    await tester.tap(find.text('Pickup'));
+    await frames(tester);
+    await tester.tap(find.text('Save changes'));
+    await frames(tester);
+    expect(api.writes.last, {'pickup': true});
+    expect(
+      api.calls,
+      List.filled(4, 'north /business-os/shop/fulfilment-settings'),
+    );
+  });
+
+  for (final category in ['RETAIL', 'FOOD_BEVERAGE']) {
+    testWidgets(
+      '$category cannot disable the last service without restaurant QR',
+      (tester) async {
+        final api = await _open(
+          tester,
+          category: category,
+          selfServiceDineIn: category == 'RETAIL',
+        );
+        await turnBothOff(tester);
+        expect(api.writes, isEmpty);
+        expect(find.text('Keep pickup or delivery on.'), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
+    'a restaurant can restore delivery if QR ordering was disabled later',
+    (tester) async {
+      final api = await _open(
+        tester,
+        category: 'FOOD_BEVERAGE',
+        initial: {'pickup': false, 'delivery': false, 'deliveryPlan': null},
+      );
+      await tester.tap(find.byKey(const ValueKey('delivery-setting-Delivery')));
+      await frames(tester);
+      await tester.tap(find.text('Save changes'));
+      await frames(tester);
+      expect(api.writes.single, {'delivery': true});
+      expect(find.text('Delivery settings saved.'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a refused QR-only save cannot display success', (tester) async {
+    final api = await _open(
+      tester,
+      category: 'FOOD_BEVERAGE',
+      selfServiceDineIn: true,
+    );
+    api.fail = true;
+    await turnBothOff(tester);
+    expect(api.writes.single, {'pickup': false, 'delivery': false});
+    expect(find.text('Delivery settings saved.'), findsNothing);
+    expect(find.textContaining('Save not confirmed'), findsOneWidget);
+  });
+
   testWidgets(
     'manager saves two ordered services and retries an unconfirmed update',
     (tester) async {

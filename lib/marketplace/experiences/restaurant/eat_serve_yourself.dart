@@ -41,6 +41,7 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
@@ -555,6 +556,9 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
     final lowerFill = homeLowerFill(theme.colors.isDark, theme.cardVariant);
     final tier = azTierOf(context, ref);
     final business = _config.business;
+    if (_config.ordering.checkServices) {
+      ref.watch(eatOptionsFor(business));
+    }
 
     // Read live: this page may open before the dishes' choices have loaded.
     final products = ref.watch(storefrontProductsProvider(business.id));
@@ -569,6 +573,7 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
       business: business,
       dishes: raw == null ? _config.ordering.dishes : eatDishesFrom(raw),
       mode: _config.mode,
+      checkServices: _config.ordering.checkServices,
       colors: lower,
       tab: tab,
     );
@@ -595,7 +600,7 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
             ToneTide.backdrop(upper: upper.background, lower: lowerFill),
             Column(
               children: [
-                _header(upper, tab),
+                _header(upper, tab, ordering.serviceIssue),
                 Expanded(
                   child: SingleChildScrollView(
                     key: const Key('serve-scroll'),
@@ -699,12 +704,14 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
     ),
   );
 
-  Widget _header(AzamanColors c, DineInTab? tab) {
-    final how = switch (_config.mode) {
-      RestaurantOrderMode.delivery => 'Delivery',
-      RestaurantOrderMode.takeaway => 'Pickup',
-      RestaurantOrderMode.dineIn => _tableName(tab) ?? 'At a table',
-    };
+  Widget _header(AzamanColors c, DineInTab? tab, String? serviceIssue) {
+    final how =
+        serviceIssue ??
+        switch (_config.mode) {
+          RestaurantOrderMode.delivery => 'Delivery',
+          RestaurantOrderMode.takeaway => 'Pickup',
+          RestaurantOrderMode.dineIn => _tableName(tab) ?? 'At a table',
+        };
     return ColoredBox(
       color: c.background,
       child: SafeArea(
@@ -1067,7 +1074,7 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
     final product = item.product;
     final dish = ordering.dishes[product.id];
     final choice = _choices.putIfAbsent(product.id, EatPlateChoice.new);
-    final reason = section.unavailableReason(item);
+    final reason = section.unavailableReason(item) ?? ordering.serviceIssue;
     final total = AzMoney.ghsExact(
       cediTimes(_quoteOf(product, dish, choice).unitGhs, choice.quantity),
     );

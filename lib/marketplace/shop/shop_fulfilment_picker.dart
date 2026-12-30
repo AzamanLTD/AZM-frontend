@@ -45,12 +45,24 @@ class ShopFulfilmentPicker extends ConsumerWidget {
             .asData
             ?.value ??
         const ShopFulfilmentOptions();
+    if (!options.pickup && !options.delivery) {
+      return Text(
+        'Pickup and delivery are unavailable. Your items are still in the basket.',
+        style: TextStyle(color: colors.textPrimary),
+      );
+    }
     // A choice the store turned off is moved to the one it offers.
     if (fulfilment == 'DELIVERY' && !options.delivery ||
         fulfilment == 'PICKUP' && !options.pickup) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => onFulfilment(options.pickup ? 'PICKUP' : 'DELIVERY'),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        final latest = ref
+            .read(storeFulfilmentOptionsProvider(businessProfileId))
+            .asData
+            ?.value;
+        if (latest == null || latest.pickup == latest.delivery) return;
+        onFulfilment(latest.pickup ? 'PICKUP' : 'DELIVERY');
+      });
     }
     final delivery = fulfilment == 'DELIVERY';
     return Column(

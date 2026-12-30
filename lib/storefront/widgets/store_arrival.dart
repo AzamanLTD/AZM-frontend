@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/business_models.dart';
-import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_board.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/screens/marketplace/parcel_request_screen.dart'
@@ -13,6 +13,9 @@ import 'package:azaman/widgets/marketplace/discovery/stay_events.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'business_welcome.dart';
 import 'welcome_palette.dart';
+
+export 'package:azaman/marketplace/shop/confirmed_fulfilment.dart'
+    show arrivalOptionsProvider;
 
 enum ArrivalAction {
   browse,
@@ -26,13 +29,6 @@ enum ArrivalAction {
   request,
   station,
 }
-
-/// Strict availability is separate from the historic basket fallback. A
-/// business's preferred welcome cannot enable an unsupported service.
-final arrivalOptionsProvider = FutureProvider.autoDispose
-    .family<ShopFulfilmentOptions, String>(
-      (ref, id) => ref.watch(shopFulfilmentApiProvider).confirmedOptions(id),
-    );
 
 List<StationDetails> arrivalStations(
   BusinessProfile b,
@@ -97,7 +93,7 @@ class _StoreArrivalState extends ConsumerState<StoreArrival> {
       case 'RETAIL':
         final shop = b.category.toUpperCase() == 'RETAIL';
         final state = ref.watch(arrivalOptionsProvider(b.id));
-        final options = state.asData?.value;
+        final options = state.isLoading ? null : state.asData?.value;
         final pickup = options?.pickup == true;
         final delivery = options?.delivery == true;
         final unavailable = state.isLoading

@@ -20,6 +20,7 @@ Future<List<String>> _work(
   required String kind,
   required Set<String> rights,
   bool team = false,
+  String accessId = 'b1',
 }) async {
   stubSecureStorage(token: 'signed-in');
   SharedPreferences.setMockInitialValues({});
@@ -76,7 +77,7 @@ Future<List<String>> _work(
         staffAccessProvider.overrideWith(
           (ref) async => StaffAccess(
             business: BusinessProfile.fromJson({
-              'id': 'b1',
+              'id': accessId,
               'businessName': 'Osu Mart',
               'category': kind,
             }),
@@ -115,6 +116,31 @@ void main() {
     );
     await _tap(tester, find.byKey(const ValueKey('work-delivery')));
     expect(opened.first, '/business-delivery?business=b1');
+  });
+
+  testWidgets('restaurant managers can reach service settings for this venue', (
+    tester,
+  ) async {
+    final opened = await _work(
+      tester,
+      kind: 'FOOD_BEVERAGE',
+      rights: {'storefront.manage'},
+    );
+    expect(find.text('Choose how customers can order ahead'), findsOneWidget);
+    await _tap(tester, find.byKey(const ValueKey('work-delivery')));
+    expect(opened.first, '/business-delivery?business=b1');
+  });
+
+  testWidgets('a previous venue cannot offer its settings on a new shift', (
+    tester,
+  ) async {
+    await _work(
+      tester,
+      kind: 'FOOD_BEVERAGE',
+      rights: {'storefront.manage'},
+      accessId: 'other-venue',
+    );
+    expect(find.byKey(const ValueKey('work-delivery')), findsNothing);
   });
 
   testWidgets('order readers cannot change delivery options', (tester) async {

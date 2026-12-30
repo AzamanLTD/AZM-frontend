@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -67,6 +68,10 @@ Future<void> _pumpWithFailure(
 ProviderContainer _containerFor(Object error) {
   final container = ProviderContainer(
     overrides: [
+      storeFulfilmentOptionsProvider('biz-001').overrideWith(
+        (ref) async =>
+            const ShopFulfilmentOptions(pickup: true, delivery: false),
+      ),
       storefrontServiceProvider.overrideWithValue(
         _FailingCheckoutService(error),
       ),
@@ -102,7 +107,15 @@ Future<void> _placeOrderExpectingFailure(
   required String expected,
 }) async {
   await _pumpWithFailure(tester, container);
-
+  expect(
+    tester.widget<FilledButton>(_checkoutButton(tester)).onPressed,
+    isNull,
+  );
+  await tester.pumpAndSettle();
+  expect(
+    tester.widget<FilledButton>(_checkoutButton(tester)).onPressed,
+    isNotNull,
+  );
   await tester.tap(_checkoutButton(tester));
   await tester.pump(); // SnackBar begins appearing
   await tester.pumpAndSettle();

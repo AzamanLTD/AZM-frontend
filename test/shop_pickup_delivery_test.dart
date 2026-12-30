@@ -80,7 +80,7 @@ class _FakeApi extends ShopFulfilmentApi {
 
   List<ShopOrderView> orders;
   final List<SavedAddress> addressList;
-  final ShopFulfilmentOptions options;
+  ShopFulfilmentOptions options;
   final String rightCode = '246810';
   final moves = <String>[];
   final handovers = <Map<String, Object?>>[];
@@ -1013,6 +1013,48 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'a table-only change blocks checkout without changing the saved basket',
+      (tester) async {
+        final api = _FakeApi();
+        final svc = await pumpCart(tester, api, preset: 'DINING_JOURNEY');
+        final container = ProviderScope.containerOf(
+          tester.element(find.byType(CartScreen)),
+        );
+        final checkoutButton = find.byKey(const ValueKey('cart-checkout'));
+        final staleTap = tester.widget<FilledButton>(checkoutButton).onPressed!;
+        api.options = ShopFulfilmentOptions.fromJson({
+          'options': {'pickup': false, 'delivery': false},
+        });
+        container.invalidate(storeFulfilmentOptionsProvider('bp-1'));
+        await _frames(tester);
+        expect(
+          find.byKey(const ValueKey('cart-fulfilment-pickup')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey('cart-fulfilment-delivery')),
+          findsNothing,
+        );
+        expect(find.byKey(const ValueKey('cart-directions')), findsNothing);
+        expect(
+          find.textContaining('Pickup and delivery are unavailable'),
+          findsOneWidget,
+        );
+        expect(tester.widget<FilledButton>(checkoutButton).onPressed, isNull);
+        staleTap();
+        await _frames(tester);
+        expect(svc.sent, isEmpty);
+        expect(container.read(cartProvider).itemCount, 1);
+        expect(container.read(cartProvider).selectedFulfilment, isNull);
+        api.options = const ShopFulfilmentOptions(delivery: false);
+        container.invalidate(storeFulfilmentOptionsProvider('bp-1'));
+        await _frames(tester);
+        await checkout(tester);
+        expect(svc.sent.single['fulfilment'], 'PICKUP');
+      },
+    );
 
     // What is eaten at a table goes on the table's bill, never in the cart.
     testWidgets('food in the cart is picked up or delivered like the rest', (

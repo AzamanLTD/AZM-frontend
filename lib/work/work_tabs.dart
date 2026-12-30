@@ -683,13 +683,17 @@ List<WorkAction> _allTools(
     ?_shiftsAction(context, ref),
     ?_wagesAction(context, ref),
     ?_newsAction(context, ref),
-    if (access != null && canSetDelivery(access))
+    if (access != null &&
+        access.business.id == workplace.id &&
+        canSetDelivery(access))
       WorkAction(
         group: 'Storefront',
         tileKey: const ValueKey('work-delivery'),
         icon: HugeIconsStroke.packageReceive,
         title: 'Pickup and delivery',
-        body: 'Set up store riders and backup couriers',
+        body: access.business.category == 'FOOD_BEVERAGE'
+            ? 'Choose how customers can order ahead'
+            : 'Set up store riders and backup couriers',
         onTap: () =>
             context.push(AzRoutes.businessDelivery(access.business.id)),
       ),

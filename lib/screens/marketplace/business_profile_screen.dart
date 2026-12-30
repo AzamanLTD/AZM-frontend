@@ -61,6 +61,8 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
     show storeFulfilmentOptionsProvider;
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart'
+    show eatOptionsFor;
 import 'package:azaman/marketplace/browse/store_interests.dart';
 import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/widgets/marketplace/discovery/store_suggestions.dart';
@@ -361,6 +363,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     _menuLifecycle = AppLifecycleListener(
       onResume: () {
         final business = _business;
+        if (business != null && !widget.asPreview) {
+          ref.invalidate(storeFulfilmentOptionsProvider(business.id));
+          ref.invalidate(arrivalOptionsProvider(business.id));
+        }
         if (business == null ||
             _menuLoading ||
             !const {
@@ -1152,12 +1158,12 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       ref.watch(myDineInTabsProvider).valueOrNull ?? const [],
     );
     final selected = _menuMode(business.id, tab != null);
-    final service = widget.asPreview
-        ? null
-        : ref.watch(storeFulfilmentOptionsProvider(business.id)).valueOrNull;
-    final pickup = service?.pickup ?? true;
-    final delivery = service?.delivery ?? true;
+    final status = widget.asPreview ? null : ref.watch(eatOptionsFor(business));
+    final service = status?.isLoading == true ? null : status?.asData?.value;
+    final pickup = service?.pickup ?? widget.asPreview;
+    final delivery = service?.delivery ?? widget.asPreview;
     final mode = switch (selected) {
+      _ when !pickup && !delivery => RestaurantOrderMode.dineIn,
       RestaurantOrderMode.takeaway when !pickup && delivery =>
         RestaurantOrderMode.delivery,
       RestaurantOrderMode.delivery when !delivery && pickup =>
@@ -1175,6 +1181,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         mode: mode,
         colors: colors,
         tab: tab,
+        checkServices: !widget.asPreview,
       ),
       mode: mode,
       pickup: pickup,
@@ -2590,7 +2597,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         ordering: ordering,
         componentBrand: business.storefrontAccent,
         branch: _locations.length == 1 ? _locations.single.label : null,
-        onCart: showStoreCart && !page.ordering.atTable
+        onCart:
+            showStoreCart &&
+                !page.ordering.atTable &&
+                page.ordering.serviceIssue == null
             ? () => openStoreBag(context)
             : null,
         actionFor: (dish) => Consumer(
@@ -2600,6 +2610,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               cartProvider.select((cart) => order.countInBasket(cart, dish.id)),
             );
             final price = double.tryParse(dish.priceGhs ?? '');
+            if (order.serviceIssue != null) return const SizedBox.shrink();
             if (order.atTable ||
                 order.hasOptions(dish) ||
                 dish.hasOptions ||
@@ -2623,7 +2634,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         },
         unavailable: {
           for (final entry in menu.entries)
-            if (entry.value.$1.unavailableReason(entry.value.$2)
+            if ((entry.value.$1.unavailableReason(entry.value.$2) ??
+                    page.ordering.serviceIssue)
                 case final reason?)
               entry.key: reason,
         },
@@ -2649,6 +2661,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
 
+    final serviceFailed =
+        isEat &&
+        !widget.asPreview &&
+        ref.watch(eatOptionsFor(_experienceBusiness)).hasError;
     Widget retryMenu() => Semantics(
       liveRegion: true,
       child: Padding(
@@ -2659,6 +2675,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               child: Text(
                 _menuLoading
                     ? 'Checking availability...'
+                    : serviceFailed && !_menuFailed
+                    ? 'Could not confirm pickup and delivery.'
                     : _hasCatalog
                     ? 'Prices and availability may be out of date.'
                     : isEat || category == 'FOOD_BEVERAGE'
@@ -2668,7 +2686,14 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             ),
             TextButton(
               style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
-              onPressed: _menuLoading ? null : () => _loadMenu(business.bizId),
+              onPressed: _menuLoading
+                  ? null
+                  : () {
+                      if (serviceFailed) {
+                        ref.invalidate(eatOptionsFor(_experienceBusiness));
+                      }
+                      if (_menuFailed) unawaited(_loadMenu(business.bizId));
+                    },
               child: const Text('Try again'),
             ),
           ],
@@ -2724,7 +2749,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       sliverBodyBuilder: isEat
           ? (context, colors) => [
               SliverToBoxAdapter(
-                child: _menuFailed ? retryMenu() : const SizedBox.shrink(),
+                child: _menuFailed || serviceFailed
+                    ? retryMenu()
+                    : const SizedBox.shrink(),
               ),
               if (!_menuFailed || _hasCatalog)
                 ...eatMenuSlivers(
