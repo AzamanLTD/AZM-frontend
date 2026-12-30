@@ -2,7 +2,10 @@
 // addresses, the order steps and pickup code the customer sees, and the
 // staff orders screen (steps, hand over with the code, a buzz on new
 // orders).
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'support/pickup_staff.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -81,6 +84,7 @@ class _FakeApi extends ShopFulfilmentApi {
   final String rightCode = '246810';
   final moves = <String>[];
   final handovers = <Map<String, Object?>>[];
+  Future<ShopOrderView> Function(ShopOrderView)? onHandover;
   Map<String, dynamic> mine = _orderJson(code: '246810');
   int myOrderReads = 0;
   final newCodeCalls = <String>[];
@@ -135,6 +139,7 @@ class _FakeApi extends ShopFulfilmentApi {
     final order = orders.firstWhere(
       (o) => o.id == (orderId ?? readPickupInput(code)?.orderId),
     );
+    if (onHandover != null) return onHandover!(order);
     final digits = code.startsWith('azaman-pickup')
         ? code.substring(code.lastIndexOf(':') + 1)
         : code;
@@ -152,7 +157,16 @@ class _FakeApi extends ShopFulfilmentApi {
         code: 'PAYMENT_NOT_COLLECTED',
       );
     }
-    return order;
+    return ShopOrderView.fromJson(
+      _orderJson(
+        id: order.id,
+        stage: 'HANDED_OVER',
+        fulfilment: order.fulfilment,
+        payment: order.payment,
+        canHandOver: false,
+        nextStages: const [],
+      ),
+    );
   }
 }
 
@@ -381,13 +395,18 @@ void main() {
       WidgetTester tester,
       _FakeApi api, {
       bool canWork = true,
+      PickupStaff? staff,
       Future<String?> Function(BuildContext)? scanner,
     }) async {
       await tester.binding.setSurfaceSize(const Size(400, 1600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [shopFulfilmentApiProvider.overrideWithValue(api)],
+          overrides: [
+            shopFulfilmentApiProvider.overrideWithValue(api),
+            if (canWork)
+              authProvider.overrideWith((_) => staff ?? PickupStaff()),
+          ],
           child: MaterialApp(
             home: ShopStaffOrdersScreen(
               canWork: canWork,
@@ -488,6 +507,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('handover-code')))
+            .controller!
+            .text,
+        isEmpty,
+      );
       await tester.enterText(
         find.byKey(const ValueKey('handover-code')),
         '246810',
@@ -500,6 +526,149 @@ void main() {
         'collected': false,
       });
       expect(find.text('ORD-C3 handed over'), findsOneWidget);
+    });
+
+    final submit = find.byKey(const ValueKey('handover-confirm'));
+    final codeField = find.byKey(const ValueKey('handover-code'));
+    final review = find.byKey(const ValueKey('handover-recheck'));
+    final handover = find.byKey(const ValueKey('shop-order-handover-c3'));
+    final scan = find.byKey(const ValueKey('shop-orders-scan'));
+
+    testWidgets(
+      'a locked order stays visible but no button or QR bypasses the lock',
+      (tester) async {
+        final api = await pumpStaff(
+          tester,
+          _FakeApi(
+            orders: [
+              _view({
+                ..._orderJson(id: 'c3', stage: 'READY', nextStages: []),
+                'pickupLocked': true,
+              }),
+            ],
+          ),
+          scanner: (_) async => 'azaman-pickup:v1:c3:246810',
+        );
+        expect(handover, findsNothing);
+        expect(find.text(pickupLockedHint), findsOneWidget);
+        await tester.tap(scan);
+        await _frames(tester);
+        expect(codeField, findsNothing);
+        expect(api.handovers, isEmpty);
+      },
+    );
+
+    testWidgets('a QR absent from open orders cannot be submitted blind', (
+      tester,
+    ) async {
+      final api = await pumpStaff(
+        tester,
+        _FakeApi(orders: board()),
+        scanner: (_) async => 'azaman-pickup:v1:other:246810',
+      );
+      await tester.tap(scan);
+      await _frames(tester);
+      expect(codeField, findsNothing);
+      expect(api.handovers, isEmpty);
+    });
+
+    for (final issue in [
+      'PICKUP_LOCKED',
+      'ORDER_CHANGED',
+      'lost reply',
+      'partial reply',
+    ]) {
+      testWidgets('$issue requires a fresh review without a second handover', (
+        tester,
+      ) async {
+        final api = await pumpStaff(tester, _FakeApi(orders: board()));
+        api.onHandover = (order) async {
+          if (issue == 'lost reply') throw TimeoutException('No confirmation');
+          if (issue == 'partial reply') return order;
+          throw ApiException(
+            message: 'Rejected',
+            statusCode: issue == 'PICKUP_LOCKED' ? 423 : 409,
+            code: issue,
+          );
+        };
+        await tester.tap(handover);
+        await _frames(tester);
+        await tester.enterText(codeField, '246810');
+        final stale = tester.widget<FilledButton>(submit).onPressed!;
+        stale();
+        stale();
+        await _frames(tester);
+        expect(codeField, findsNothing);
+        expect(submit, findsNothing);
+        expect(review, findsOneWidget);
+        expect(find.text('ORD-C3 handed over'), findsNothing);
+        if (issue == 'PICKUP_LOCKED') {
+          expect(find.text(pickupLockedHint), findsOneWidget);
+        } else {
+          expect(
+            find.textContaining('Do not charge or release twice'),
+            findsOneWidget,
+          );
+        }
+        stale();
+        api.orders = [];
+        await tester.tap(review);
+        await _frames(tester);
+        expect(handover, findsNothing);
+        expect(api.handovers, hasLength(1));
+      });
+    }
+
+    testWidgets(
+      'a different worker cannot reuse a code after opening the sheet',
+      (tester) async {
+        final staff = PickupStaff();
+        final api = await pumpStaff(
+          tester,
+          _FakeApi(orders: board()),
+          staff: staff,
+        );
+        await tester.tap(handover);
+        await _frames(tester);
+        await tester.enterText(codeField, '246810');
+        final stale = tester.widget<FilledButton>(submit).onPressed!;
+        staff.select('8');
+        staff.select('7');
+        stale();
+        await _frames(tester);
+        expect(codeField, findsNothing);
+        expect(api.handovers, isEmpty);
+      },
+    );
+
+    testWidgets('an unconfirmed session cannot open the code field', (
+      tester,
+    ) async {
+      final api = await pumpStaff(
+        tester,
+        _FakeApi(orders: board()),
+        staff: PickupStaff()..sessionUnconfirmed = true,
+      );
+      await tester.tap(handover);
+      await _frames(tester);
+      expect(codeField, findsNothing);
+      expect(api.handovers, isEmpty);
+    });
+
+    testWidgets('a wrong code does not prompt staff to collect twice', (
+      tester,
+    ) async {
+      final api = await pumpStaff(tester, _FakeApi(orders: board()));
+      await tester.tap(find.byKey(const ValueKey('shop-order-handover-b2')));
+      await _frames(tester);
+      final collected = find.byKey(const ValueKey('handover-collected'));
+      await tester.tap(collected);
+      await tester.enterText(codeField, '111111');
+      await tester.tap(submit);
+      await _frames(tester);
+      expect(tester.widget<CheckboxListTile>(collected).value, isTrue);
+      expect(tester.widget<TextField>(codeField).controller!.text, isEmpty);
+      expect(api.handovers.single['collected'], isTrue);
     });
 
     testWidgets('paid at the store: the payment must be ticked', (

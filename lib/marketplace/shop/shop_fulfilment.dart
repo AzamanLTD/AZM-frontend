@@ -348,6 +348,25 @@ class ShopOrderView {
       !courierOptions.contains(courier);
   bool get handedOver => stage == 'HANDED_OVER';
 
+  // The shop can still pack, progress or cancel an order during a code lock.
+  bool get canRelease =>
+      canHandOver && !pickupLocked && !_closed && !handedOver && !awaitingShop;
+
+  bool matchesPickup(ShopOrderView reviewed) =>
+      id == reviewed.id &&
+      orderRef == reviewed.orderRef &&
+      storeId == reviewed.storeId &&
+      fulfilment == reviewed.fulfilment &&
+      currency == reviewed.currency &&
+      amount == reviewed.amount;
+
+  bool confirmsPickup(ShopOrderView reviewed) =>
+      matchesPickup(reviewed) &&
+      handedOver &&
+      !_closed &&
+      !pickupLocked &&
+      !awaitingShop;
+
   /// Cedis only, through the app's one money formatter.
   String? get moneyLabel =>
       currency == 'GHS' && amount != null ? AzMoney.ghsExact(amount) : null;
@@ -468,6 +487,9 @@ String shopActionWord(String stage) => switch (stage) {
       : null;
 }
 
+const pickupLockedHint =
+    'Too many wrong codes. Ask the customer to get a new code in the app.';
+
 /// What a refusal says to the person at the counter.
 String handoverRefusal(Object error) {
   final code = error is ApiException ? error.code : null;
@@ -479,8 +501,7 @@ String handoverRefusal(Object error) {
       'Enter the six-digit code or scan the customer’s QR.',
     'PAYMENT_NOT_COLLECTED' =>
       'This order is paid at the store. Take the payment, then confirm.',
-    'PICKUP_LOCKED' =>
-      'Too many wrong codes. Ask the customer to get a new code in the app.',
+    'PICKUP_LOCKED' => pickupLockedHint,
     'ALREADY_HANDED_OVER' => 'This order was already handed over.',
     'ORDER_NOT_PAID' => 'This order is not paid yet.',
     'ORDER_CHANGED' =>
@@ -646,7 +667,16 @@ class ShopFulfilmentApi {
       }, headers: _staffHeaders),
     );
     final saved = _order(data);
-    if (saved.id != expectedId || !saved.handedOver) {
+    if (saved.id != expectedId ||
+        !saved.handedOver ||
+        saved._closed ||
+        saved.pickupLocked ||
+        saved.awaitingShop ||
+        saved.status.isEmpty ||
+        _text(data['order']['orderRef']) == null ||
+        (workplaceId != null &&
+            saved.storeId != null &&
+            saved.storeId != workplaceId)) {
       throw const FormatException(
         'Check this order before releasing the goods.',
       );
@@ -909,10 +939,10 @@ final myShopOrderProvider = FutureProvider.autoDispose
 /// The staff side for one store, by BusinessProfile.id. Keyed by store, so
 /// changing store never shows or acts on the last one's orders.
 final staffShopApiProvider = Provider.autoDispose
-    .family<ShopFulfilmentApi, String?>(
-      (ref, workplaceId) =>
-          ref.watch(shopFulfilmentApiProvider).forWorkplace(workplaceId),
-    );
+    .family<ShopFulfilmentApi, String?>((ref, workplaceId) {
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      return ref.watch(shopFulfilmentApiProvider).forWorkplace(workplaceId);
+    });
 
 final staffShopOrdersProvider = FutureProvider.autoDispose
     .family<List<ShopOrderView>, String?>(

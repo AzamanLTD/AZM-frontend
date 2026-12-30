@@ -23,6 +23,8 @@ import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_order_screen.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import '../support/pickup_staff.dart';
 import 'package:azaman/screens/marketplace/cart_screen.dart';
 import 'package:azaman/services/api_client.dart';
 
@@ -245,6 +247,7 @@ Future<void> _capture(
     ProviderScope(
       overrides: [
         shopFulfilmentApiProvider.overrideWithValue(_Api()),
+        if (shot == 'handover') authProvider.overrideWith((_) => PickupStaff()),
         cartProvider.overrideWith((ref) => cart),
       ],
       child: RepaintBoundary(
@@ -288,7 +291,7 @@ Future<void> _capture(
     matchesGoldenFile(
       '../../docs/screenshots/shop-orders/${shot}_${dark ? 'dark' : 'light'}.png',
     ),
-  );  // Let the sheet's and the buzz's timers run out before the test ends.
+  ); // Let the sheet's and the buzz's timers run out before the test ends.
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(seconds: 30));
 }

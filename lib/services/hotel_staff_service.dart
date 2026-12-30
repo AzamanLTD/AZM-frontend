@@ -117,9 +117,12 @@ class HotelStaffService {
     return MyRooms.fromJson(_data(res.body));
   }
 
-  HousekeepingTask _taskAnswer(String raw) {
+  HousekeepingTask _taskAnswer(String raw, {bool requireStatus = false}) {
     final body = _decode(raw);
     if (body case {'success': true, 'data': final Map task}) {
+      if (requireStatus && task['status'] is! String) {
+        throw const FormatException('Missing task status.');
+      }
       final hotel = task['businessProfileId'];
       if (hotel == null || workplaceId == null || hotel == workplaceId) {
         return HousekeepingTask.fromJson(task);
@@ -158,12 +161,27 @@ class HotelStaffService {
     required String note,
     String? photoUrl,
   }) async {
+    final words = note.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (roomId.trim().isEmpty || words.isEmpty || words.length > 300) {
+      throw const FormatException('Check the room and description.');
+    }
     final res = await _api.post(
       '/business-os/hotel/rooms/${Uri.encodeComponent(roomId)}/problem',
       {'note': note.trim(), 'photoUrl': ?photoUrl},
       headers: _headers,
     );
-    return HousekeepingTask.fromJson(_data(res.body));
+    final saved = _taskAnswer(utf8.decode(res.bodyBytes), requireStatus: true);
+    final details = saved.description;
+    if (saved.id.trim().isEmpty ||
+        saved.taskType != 'MAINTENANCE' ||
+        saved.status != 'PENDING' ||
+        saved.room?.id != roomId ||
+        saved.beforePhotoUrl != photoUrl ||
+        (details != words &&
+            details?.startsWith('$words \u00b7 reported by ') != true)) {
+      throw const FormatException('Room report not confirmed.');
+    }
+    return saved;
   }
 
   /// Uploads a photo taken on the phone and returns its https address.

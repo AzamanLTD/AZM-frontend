@@ -194,9 +194,17 @@ void main() {
         DemoServer.post('/business-os/shop/orders/$id/handover', {
           'code': '111111',
         }),
-        throwsA(isA<ApiException>()),
+        throwsA(
+          isA<ApiException>().having(
+            (e) => e.code,
+            'code',
+            i == 4 ? 'PICKUP_LOCKED' : 'PICKUP_CODE_MISMATCH',
+          ),
+        ),
       );
     }
+    expect((await _staff(id)).canRelease, isFalse);
+    expect((await _staff(id)).pickupLocked, isTrue);
     var v = await _mine(id);
     expect(v.pickupLocked, isTrue);
     await expectLater(
@@ -211,6 +219,7 @@ void main() {
     expect(fresh!.statusCode, 200);
     v = await _mine(id);
     expect(v.pickupLocked, isFalse);
+    expect((await _staff(id)).canRelease, isTrue);
     final ok = await DemoServer.post('/business-os/shop/orders/$id/handover', {
       'code': v.pickupCode,
     });

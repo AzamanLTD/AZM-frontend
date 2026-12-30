@@ -55,6 +55,8 @@ class _Fake extends HotelStaffService {
   final finished = <String>[];
   bool offline = false;
   final problems = <String>[];
+  Completer<void>? holdReport;
+  String problemRoom = '204';
   Completer<void>? hold;
   Completer<void>? holdTake;
   Completer<void>? holdUpload;
@@ -78,7 +80,10 @@ class _Fake extends HotelStaffService {
     String? photoUrl,
   }) async {
     problems.add(roomId);
-    return HousekeepingTask.fromJson(_task('p1', '204', type: 'MAINTENANCE'));
+    await holdReport?.future;
+    return HousekeepingTask.fromJson(
+      _task('p1', problemRoom, type: 'MAINTENANCE', status: 'PENDING'),
+    );
   }
 
   @override
@@ -603,6 +608,34 @@ void main() {
     expect(find.byKey(const ValueKey('task-t1')), findsNothing);
     expect(find.byKey(const ValueKey('task-t2')), findsOneWidget);
   });
+
+  for (final switchDesk in [false, true]) {
+    testWidgets(
+      'a repair reply cannot confirm another room or desk (switch $switchDesk)',
+      (tester) async {
+        final fake = _Fake([_task('t1', '204')])
+          ..holdReport = Completer<void>();
+        if (!switchDesk) fake.problemRoom = '501';
+        await _pump(tester, fake, otherWorkplace: _Fake([_task('b1', '501')]));
+        await _tapKey(tester, const ValueKey('task-problem-t1'));
+        await tester.enterText(
+          find.byKey(const Key('problem-note')),
+          'AC leaks',
+        );
+        await _tapKey(tester, const Key('problem-send'));
+        if (switchDesk) {
+          _scope(tester).read(activeWorkplaceProvider.notifier).state = 'other';
+        }
+        await _settle(tester);
+        fake.holdReport!.complete();
+        await _settle(tester);
+        expect(find.textContaining('is on the repair list.'), findsNothing);
+        expect(find.textContaining('Report not confirmed'), findsOneWidget);
+        await _tapKey(tester, const Key('problem-send'));
+        expect(fake.problems, ['room-204']);
+      },
+    );
+  }
 
   testWidgets('a problem is never sent to a workplace chosen meanwhile', (
     tester,

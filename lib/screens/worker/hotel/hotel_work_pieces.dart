@@ -253,7 +253,7 @@ Future<bool> showRoomProblemSheet(BuildContext context, StaffRoom room) async {
       child: _ProblemSheet(room: room, job: job),
     ),
   );
-  if (sent == true && context.mounted) {
+  if (sent == true && context.mounted && job.changed == null) {
     showStaffNote(context, 'Sent. Room ${room.number} is on the repair list.');
   }
   return sent == true;
@@ -271,6 +271,7 @@ class _ProblemSheet extends ConsumerStatefulWidget {
 class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
   final _note = TextEditingController();
   File? _photo;
+  bool _checkBoard = false;
   bool _busy = false;
   String? _error;
 
@@ -290,7 +291,7 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
   }
 
   Future<void> _send() async {
-    if (_busy) return;
+    if (_busy || _checkBoard) return;
     final words = _note.text.trim();
     if (words.isEmpty) {
       setState(() => _error = 'Say what is wrong.');
@@ -315,21 +316,37 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
     }
 
     if (!ready()) return;
+    bool submitted = false;
     try {
       String? url;
       if (_photo != null) url = await job.service.uploadPhoto(_photo!);
       if (!ready()) return;
-      await job.service.reportProblem(
+      submitted = true;
+      final saved = await job.service.reportProblem(
         widget.room.id,
         note: words,
         photoUrl: url,
       );
-      if (mounted) closeStaffSheet(context, true);
+      if (!mounted || route?.isActive == false) return;
+      if (route?.isCurrent != true ||
+          job.changed != null ||
+          saved.room?.id != widget.room.id ||
+          saved.id.trim().isEmpty ||
+          saved.taskType != 'MAINTENANCE' ||
+          saved.status != 'PENDING') {
+        throw const FormatException('Room report not confirmed.');
+      }
+      closeStaffSheet(context, true);
     } catch (e) {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = staffSaid(e, 'It did not send. Try again.');
+          _checkBoard =
+              submitted &&
+              !(e is ApiException && const {400, 422}.contains(e.statusCode));
+          _error = _checkBoard
+              ? 'Report not confirmed. Check the repair list before sending again.'
+              : staffSaid(e, 'Check the details and try again.');
         });
       }
     }
@@ -358,6 +375,7 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
           const SizedBox(height: AzSpace.sm),
           TextField(
             key: const Key('problem-note'),
+            readOnly: _busy || _checkBoard,
             controller: _note,
             autofocus: true,
             maxLength: 300,
@@ -376,7 +394,7 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
                     borderRadius: BorderRadius.circular(28),
                   ),
                 ),
-                onPressed: _busy ? null : _takePhoto,
+                onPressed: _busy || _checkBoard ? null : _takePhoto,
                 icon: Icon(
                   _photo == null
                       ? HugeIconsStroke.camera01
@@ -404,8 +422,18 @@ class _ProblemSheetState extends ConsumerState<_ProblemSheet> {
               ),
               padding: const EdgeInsets.symmetric(vertical: 14),
             ),
-            onPressed: _busy ? null : _send,
-            child: Text(_busy ? 'Sending…' : 'Send'),
+            onPressed: _busy
+                ? null
+                : _checkBoard
+                ? () => closeStaffSheet(context, false)
+                : _send,
+            child: Text(
+              _busy
+                  ? 'Sending…'
+                  : _checkBoard
+                  ? 'Close'
+                  : 'Send',
+            ),
           ),
         ],
       ),
