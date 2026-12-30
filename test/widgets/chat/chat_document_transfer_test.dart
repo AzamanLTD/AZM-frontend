@@ -3,9 +3,13 @@ import 'dart:async';
 import 'dart:io';
 import 'package:azaman/services/chat_document_download.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
+import 'package:file/memory.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 class _Transfer extends ValueNotifier<ChatDownloadState>
     implements ChatDocumentTransfer {
@@ -157,6 +161,110 @@ void main() {
     ),
   );
   final button = find.byKey(const ValueKey('document_action'));
+  for (final rendered in [false, true]) {
+    testWidgets(
+      rendered
+          ? 'a local PDF first page disappears as soon as the session ends'
+          : 'a downloaded PDF keeps its action and badge when rendering fails',
+      (tester) async {
+        const url = 'https://res.cloudinary.com/test/raw/upload/menu';
+        const channel = MethodChannel('azaman/phone');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        var renders = 0;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'chatPdfPreview') {
+            renders++;
+            if (rendered) {
+              return Uint8List(
+                ChatDocumentPreview.width * ChatDocumentPreview.height * 4,
+              )..fillRange(
+                0,
+                ChatDocumentPreview.width * ChatDocumentPreview.height * 4,
+                255,
+              );
+            }
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+        final fs = MemoryFileSystem();
+        var requests = 0;
+        final downloads = ChatDocumentDownloads(
+          userId: 'member',
+          temporaryDirectory: () async => fs.systemTempDirectory,
+          client: () => MockClient((_) async {
+            requests++;
+            return http.Response('%PDF-1.4\n%%EOF', 200);
+          }),
+        );
+        await IOOverrides.runZoned(
+          () async {
+            final transfer = downloads.forDocument(
+              url: url,
+              filename: 'Menu.pdf',
+              messageId: 'm1',
+            );
+            await tester.pumpWidget(
+              ProviderScope(
+                overrides: [
+                  chatDocumentDownloadsProvider.overrideWithValue(downloads),
+                ],
+                child: const MaterialApp(
+                  home: Scaffold(
+                    body: ChatMediaBubble(
+                      isMe: false,
+                      payload: ChatMediaPayload(
+                        messageId: 'm1',
+                        type: 'DOCUMENT',
+                        url: url,
+                        caption: 'Menu.pdf',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            expect(requests, 0);
+            expect(renders, 0);
+            expect(find.byTooltip('Download'), findsOneWidget);
+            final path = await tester.runAsync(transfer.download);
+            expect(path, isNotNull);
+            await tester.pump();
+            for (var frame = 0; frame < 16 && renders == 0; frame++) {
+              await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+              await tester.pump(const Duration(milliseconds: 16));
+            }
+            expect(find.byTooltip('Open'), findsOneWidget);
+            expect(renders, 1);
+            expect(requests, 1);
+            expect(find.text('PDF'), findsOneWidget);
+            expect(find.byTooltip('Open'), findsOneWidget);
+            final preview = find.byKey(const ValueKey('chat-pdf-preview'));
+            if (rendered) {
+              for (var i = 0; i < 50 && preview.evaluate().isEmpty; i++) {
+                await tester.runAsync(
+                  () => Future<void>.delayed(const Duration(milliseconds: 10)),
+                );
+                await tester.pump();
+              }
+              expect(preview, findsOneWidget);
+            } else {
+              expect(preview, findsNothing);
+            }
+            await tester.runAsync(downloads.close);
+            await tester.pump();
+            expect(preview, findsNothing);
+            expect(find.byTooltip('Open'), findsNothing);
+            expect(tester.takeException(), isNull);
+          },
+          createFile: fs.file,
+          fseGetType: (path, followLinks) =>
+              fs.type(path, followLinks: followLinks),
+        );
+      },
+    );
+  }
   testWidgets(
     'a still-mounted shared document rechecks access at the tap and after download',
     (tester) async {

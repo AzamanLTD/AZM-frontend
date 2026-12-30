@@ -13,6 +13,33 @@ class RunnerTests: XCTestCase {
 
 }
 
+final class ChatPdfPreviewTests: XCTestCase {
+  private func pdf(width: CGFloat) -> Data {
+    let bounds = CGRect(x: 0, y: 0, width: width, height: 324)
+    return UIGraphicsPDFRenderer(bounds: bounds).pdfData { context in
+      for color in [UIColor.black, UIColor.white] {
+        context.beginPage()
+        context.cgContext.setFillColor(color.cgColor)
+        context.cgContext.fill(bounds)
+      }
+    }
+  }
+
+  func testDrawsOnlyTheFirstPageIntoFixedRGBAStorage() throws {
+    let pixels = try XCTUnwrap(ChatPdfPreview.firstPage(pdf(width: 252)))
+    XCTAssertEqual(pixels.count, 126 * 162 * 4)
+    let center = (81 * 126 + 63) * 4
+    XCTAssertEqual(Array(pixels[center..<(center + 4)]), [0, 0, 0, 255])
+  }
+
+  func testRejectsSmallFileWithExcessivePageSize() {
+    let oversized = pdf(width: 4097)
+    XCTAssertLessThan(oversized.count, 1048576)
+    XCTAssertNil(ChatPdfPreview.firstPage(oversized))
+    XCTAssertNil(ChatPdfPreview.firstPage(Data("%PDF-1.4".utf8)))
+  }
+}
+
 final class ChatStorageTests: XCTestCase {
   func testScope() {
     for key in ["azm.chat.outbox", "azm.chat.direct.v1", "az.friend.device.1.7", "az.friend.device.1.7.inbox"] {
