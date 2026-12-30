@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/e2ee/e2ee_service.dart';
+import 'package:azaman/services/e2ee/friend_consent.dart';
 import 'package:azaman/services/e2ee/friend_device.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -404,6 +405,38 @@ void main() {
         await expectLater(send(alice, 'b', 'Private'), invalid);
         expect(peer['oneTimePreKeys'], hasLength(12));
         expect(messages, isEmpty);
+      },
+    );
+    test(
+      'a changed phone blocks an established chat even if both consented',
+      () async {
+        final writer = device(alice);
+        Future<FriendReview> review() =>
+            writer.inspect(friendship: 'f1', peer: 2);
+        final peer = alice.users[2]!;
+        final original = peer['deviceId'];
+        expect((await review()).change, PhoneChange.none);
+        peer['deviceId'] = 'other-device';
+        expect((await review()).change, PhoneChange.afterApproval);
+        peer['deviceId'] = original;
+        await send(alice, 'l1', 'Hello');
+        final saved = Map.of(av.data);
+        peer['deviceId'] = 'other-device';
+        final changed = await review();
+        expect(changed.ready, isTrue);
+        expect(changed.change, PhoneChange.afterSession);
+        await expectLater(
+          writer.approve(changed),
+          throwsA(
+            isA<E2eeException>().having(
+              (e) => e.code,
+              'code',
+              'CONTACT_CHANGED',
+            ),
+          ),
+        );
+        expect(av.data, saved);
+        expect(alice.attempts, hasLength(1));
       },
     );
     test('revoked approval prevents retry or decryption', () async {

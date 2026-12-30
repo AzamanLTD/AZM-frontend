@@ -66,11 +66,8 @@ jobs:
         run: |
           find test -name '*_test.dart' | sort | awk 'NR % 3 == ${{ matrix.shard }}' > part.txt
           wc -l part.txt
-          # Run one tester at a time within each of the three parallel jobs.
-          # Linux coverage crashed during teardown in different overlapping suites.
-          mapfile -t suites < part.txt
-          test "${#suites[@]}" -gt 0
-          flutter test --coverage --concurrency=1 "${suites[@]}"
+          python3 -m unittest tool/ci/test_flutter_coverage.py
+          python3 tool/ci/flutter_coverage.py part.txt
           test -s coverage/lcov.info
 
       - name: Upload coverage

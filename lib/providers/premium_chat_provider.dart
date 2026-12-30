@@ -371,7 +371,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       friendship: _params.contextId,
       peer: peer,
     );
-    _observeMode(result.required || result.consented);
+    _observeMode(
+      result.required || result.consented || result.change != PhoneChange.none,
+    );
     return result;
   }
 

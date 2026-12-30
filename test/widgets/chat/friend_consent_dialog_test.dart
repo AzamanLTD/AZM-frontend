@@ -112,6 +112,31 @@ void main() {
     },
   );
 
+  testWidgets('a changed phone takes priority over a waiting receipt', (
+    tester,
+  ) async {
+    final first = await open(
+      tester,
+      waiting.withChange(PhoneChange.afterApproval),
+    );
+    expect(find.textContaining('identity changed'), findsOneWidget);
+    expect(find.textContaining('Waiting for your friend'), findsNothing);
+    expect(tester.widget<FilledButton>(find.byKey(confirm)).onPressed, isNull);
+    await _tap(tester, find.text('Close'));
+    expect(first, [false]);
+
+    final locked = await open(
+      tester,
+      waiting.withChange(PhoneChange.afterSession),
+    );
+    expect(find.textContaining('Sending is paused'), findsOneWidget);
+    expect(find.textContaining('Waiting for your friend'), findsNothing);
+    expect(find.byKey(check), findsNothing);
+    expect(find.byKey(confirm), findsNothing);
+    await _tap(tester, find.text('Close'));
+    expect(locked, [false]);
+  });
+
   testWidgets(
     'dismissal is not consent and reconfirming also needs comparison',
     (tester) async {

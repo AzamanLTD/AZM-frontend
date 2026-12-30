@@ -29,6 +29,7 @@ import 'package:azaman/screens/chat_profile_screen.dart';
 import 'package:azaman/screens/tickets/ticket_workspace_screen.dart';
 import 'package:azaman/screens/tickets/ticket_create_sheet.dart';
 import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/services/e2ee/e2ee_service.dart' show E2eeException;
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/screens/friends/transfer_modal.dart';
@@ -686,11 +687,16 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
               : 'Waiting for your friend to confirm both phones.',
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (mounted && _sameChat(chat)) {
+        final changed =
+            error is E2eeException &&
+            (error.code == 'DEVICE_CHANGED' || error.code == 'CONTACT_CHANGED');
         ScaffoldMessenger.of(context).showSnackBar(
           azMessage(
-            'Could not confirm both phones. Ask your friend to open Encrypted texts and try again.',
+            changed
+                ? 'A phone’s identity changed. Check with your friend in person or on a trusted call.'
+                : 'Could not confirm both phones. Ask your friend to open Encrypted texts and try again.',
           ),
         );
       }

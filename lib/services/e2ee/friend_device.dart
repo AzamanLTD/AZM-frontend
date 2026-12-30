@@ -162,7 +162,15 @@ class FriendDevice {
   }) => _run(() async {
     _validate(friendship, peer);
     final state = await _read();
-    return _review(state, friendship, peer);
+    final current = await _review(state, friendship, peer);
+    if (_sessionChanged(state, current)) {
+      return current.withChange(PhoneChange.afterSession);
+    }
+    final pin = state['approvals']?[friendship] as Packet?;
+    if (pin != null && !mapEquals(pin, {'peer': peer, ...current.submission})) {
+      return current.withChange(PhoneChange.afterApproval);
+    }
+    return current;
   });
 
   Future<FriendReview> _review(
@@ -182,13 +190,17 @@ class FriendDevice {
     return checked;
   }
 
-  void _matchSession(Packet state, FriendReview current) {
+  bool _sessionChanged(Packet state, FriendReview current) {
     final session = state['sessions'][current.friendship] as Packet?;
-    if (session != null &&
+    return session != null &&
         (session['peer'] != current.peer ||
             session['device'] != current.theirs.device ||
             session['identity'] != current.theirs.identity ||
-            session['signing'] != current.theirs.signing)) {
+            session['signing'] != current.theirs.signing);
+  }
+
+  void _matchSession(Packet state, FriendReview current) {
+    if (_sessionChanged(state, current)) {
       throw E2eeException('CONTACT_CHANGED');
     }
   }
@@ -213,10 +225,10 @@ class FriendDevice {
       checked.friendship,
       state['public'],
     );
-    if (!receipt.consented ||
-        !mapEquals(checked.submission, receipt.submission)) {
-      throw E2eeException('CHAT_UNCONFIRMED');
+    if (!mapEquals(checked.submission, receipt.submission)) {
+      throw E2eeException('CONTACT_CHANGED');
     }
+    if (!receipt.consented) throw E2eeException('CHAT_UNCONFIRMED');
     final approvals = state['approvals'] ??= <String, dynamic>{};
     approvals[checked.friendship] = {
       'peer': checked.peer,

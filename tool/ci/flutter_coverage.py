@@ -1,0 +1,67 @@
+"""Run Linux coverage in complete batches. Only retry a native teardown crash."""
+
+from pathlib import Path
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+
+
+def attempt(files, report):
+    cmd = [shutil.which("flutter") or "flutter", "test", "--coverage", "--concurrency=1",
+           "--coverage-path=" + str(report), "--reporter=github", *files]
+    saw_segfault = False
+    other_failure = False
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          text=True, encoding="utf-8", errors="replace", start_new_session=True) as proc:
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+            if "Shell subprocess crashed with segmentation fault." in line:
+                saw_segfault = True
+            if "❌" in line:
+                teardown = "loading " in line and "(failed after test completion)" in line
+                if teardown and saw_segfault and not other_failure:
+                    # Flutter can wait forever for coverage from the dead tester.
+                    # The child has a dedicated process group, separate from CI.
+                    try:
+                        if os.name == 'nt':
+                            proc.kill()
+                        else:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    return "teardown"
+                other_failure = True
+        if proc.wait() or saw_segfault or other_failure:
+            return "failed"
+    return "passed" if report.is_file() and report.stat().st_size else "failed"
+
+
+def run(files, output):
+    if not files or len(files) != len(set(files)):
+        raise SystemExit("Expected a nonempty list of distinct suites")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as folder:
+        reports = []
+        for start in range(0, len(files), 80):
+            batch = files[start:start + 80]
+            report = Path(folder) / f"{start}.info"
+            outcome = attempt(batch, report)
+            if outcome == "teardown":
+                print("::warning::Native tester failed after completion. Repeating this complete coverage batch once.")
+                report.unlink(missing_ok=True)
+                outcome = attempt(batch, report)
+            if outcome != "passed":
+                raise SystemExit("Flutter tests or coverage collection failed")
+            reports.append(report)
+        # LCOV is a sequence of source records. Retain each complete record.
+        with output.open("wb") as combined:
+            for report in reports:
+                combined.write(report.read_bytes().rstrip() + b"\n")
+
+
+if __name__ == "__main__":
+    run(Path(sys.argv[1]).read_text().splitlines(), Path("coverage/lcov.info"))

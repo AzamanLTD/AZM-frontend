@@ -46,6 +46,9 @@ final class FriendIdentity {
       key['signingPublicKey'] == signing;
 }
 
+/// Local comparison for the review sheet. The server cannot set this value.
+enum PhoneChange { none, afterApproval, afterSession }
+
 /// The two full fingerprints must be reviewed before submitting this exact
 /// snapshot. A successful request from one person is not mutual confirmation.
 final class FriendReview {
@@ -58,12 +61,27 @@ final class FriendReview {
     this.consented,
     this.peerConsented,
     this.required,
-    this.ready,
-  );
+    this.ready, {
+    this.change = PhoneChange.none,
+  });
   final int account, peer;
   final String friendship;
   final FriendIdentity mine, theirs;
   final bool consented, peerConsented, required, ready;
+  final PhoneChange change;
+
+  FriendReview withChange(PhoneChange value) => FriendReview._(
+    account,
+    peer,
+    friendship,
+    mine,
+    theirs,
+    consented,
+    peerConsented,
+    required,
+    ready,
+    change: value,
+  );
 
   static Future<FriendReview> read(
     Packet data,

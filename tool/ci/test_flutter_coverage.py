@@ -1,0 +1,60 @@
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from tool.ci import flutter_coverage as runner
+
+
+class CoverageTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.output = Path(folder.name) / "lcov.info"
+
+    def test_complete_batches(self):
+        files = [f"{n}_test.dart" for n in range(161)]
+        seen = []
+
+        def collect(batch, output):
+            seen.extend(batch)
+            output.write_text("SF:file\nend_of_record\n")
+            return "passed"
+
+        with patch.object(runner, "attempt", side_effect=collect):
+            runner.run(files, self.output)
+        self.assertEqual(seen, files)
+        self.assertEqual(self.output.read_text().count("end_of_record"), 3)
+
+    def test_failure_is_not_retried_and_stale_report_is_removed(self):
+        self.output.write_text("old")
+        with patch.object(runner, "attempt", return_value="failed") as attempt:
+            with self.assertRaises(SystemExit):
+                runner.run(["a"], self.output)
+        self.assertEqual(attempt.call_count, 1)
+        self.assertFalse(self.output.exists())
+
+    def test_native_teardown_retries_entire_batch_once(self):
+        with patch.object(runner, "attempt", return_value="teardown") as attempt, patch("builtins.print"):
+            with self.assertRaises(SystemExit):
+                runner.run(["a", "b"], self.output)
+        self.assertEqual(attempt.call_count, 2)
+        self.assertEqual(attempt.call_args_list[0], attempt.call_args_list[1])
+        self.assertFalse(self.output.exists())
+
+    def test_only_native_failure_after_completion_can_trigger_restart(self):
+        crash = "Shell subprocess crashed with segmentation fault."
+        teardown = "❌ loading test/a_test.dart (failed after test completion)"
+        for lines, expected in [
+            ([crash, teardown], "teardown"), ([crash], "failed"),
+            ([teardown], "failed"), (["❌ actual assertion", crash, teardown], "failed"),
+            ([], "failed"),  # Missing coverage even with a zero exit code.
+        ]:
+            with self.subTest(lines=lines), patch.object(runner.subprocess, "Popen") as spawn, \
+                    patch.object(runner.os, "killpg", create=True) as kill, \
+                    patch.object(runner.signal, "SIGKILL", 9, create=True), patch("builtins.print"):
+                child = spawn.return_value.__enter__.return_value
+                child.stdout = lines
+                child.wait.return_value = 0
+                self.assertEqual(runner.attempt(["a"], self.output), expected)
+                self.assertEqual(kill.called or child.kill.called, expected == "teardown")

@@ -8,6 +8,8 @@ Future<bool> showFriendConsentDialog(
   BuildContext context,
   FriendReview review,
 ) async {
+  final changed = review.change != PhoneChange.none;
+  final blocked = review.change == PhoneChange.afterSession;
   var compared = false;
   final answer = await AzamanSheet.showWhisper<bool>(
     context,
@@ -27,13 +29,17 @@ Future<bool> showFriendConsentDialog(
                 Semantics(
                   header: true,
                   child: Text(
-                    'Check both phones',
+                    changed
+                        ? 'A phone’s identity changed'
+                        : 'Check both phones',
                     style: theme.textTheme.titleLarge,
                   ),
                 ),
                 const SizedBox(height: 12),
-                const Text(
-                  'Compare these fingerprints in person or on a trusted call. Your code must match what your friend sees for you, and theirs must match what you see for them.',
+                Text(
+                  blocked
+                      ? 'These phones no longer match this encrypted chat. Sending is paused. Contact your friend in person or on a trusted call. You cannot switch phones in this chat.'
+                      : 'Compare these fingerprints in person or on a trusted call. Your code must match what your friend sees for you, and theirs must match what you see for them.',
                 ),
                 for (final pair in [
                   ('Your phone', review.mine.fingerprint),
@@ -57,42 +63,49 @@ Future<bool> showFriendConsentDialog(
                   'Only new text messages on these two phones are covered. One phone per person. No backups. Losing your phone or reinstalling the app can mean losing access to messages.',
                 ),
                 const SizedBox(height: 12),
-                if (review.ready)
+                if (changed && !blocked)
+                  const Text(
+                    'These phones differ from the pair you confirmed. Check both fingerprints again before you continue.',
+                  )
+                else if (!changed && review.ready)
                   const Text('Both of you have confirmed these phones.')
-                else if (review.consented)
+                else if (!changed && review.consented)
                   const Text(
                     'You confirmed these phones. Waiting for your friend.',
                   ),
-                const Text(
-                  'After you confirm, sending pauses until your friend confirms too. If a code differs, cancel.',
-                ),
-                CheckboxListTile(
-                  key: const ValueKey('friend-fingerprints-match'),
-                  contentPadding: EdgeInsets.zero,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text(
-                    'I compared both fingerprints and they match.',
+                if (!blocked) ...[
+                  const Text(
+                    'After you confirm, sending pauses until your friend confirms too. If a code differs, cancel.',
                   ),
-                  value: compared,
-                  onChanged: (value) => update(() => compared = value == true),
-                ),
-                FilledButton(
-                  key: const ValueKey('friend-consent-confirm'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(48, 48),
+                  CheckboxListTile(
+                    key: const ValueKey('friend-fingerprints-match'),
+                    contentPadding: EdgeInsets.zero,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    title: const Text(
+                      'I compared both fingerprints and they match.',
+                    ),
+                    value: compared,
+                    onChanged: (value) =>
+                        update(() => compared = value == true),
                   ),
-                  onPressed: compared
-                      ? () => Navigator.pop(dialog, true)
-                      : null,
-                  child: Text(
-                    review.consented ? 'Reconfirm phones' : 'Confirm phones',
-                    textAlign: TextAlign.center,
+                  FilledButton(
+                    key: const ValueKey('friend-consent-confirm'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: compared
+                        ? () => Navigator.pop(dialog, true)
+                        : null,
+                    child: Text(
+                      review.consented ? 'Reconfirm phones' : 'Confirm phones',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-                ),
+                ],
                 TextButton(
                   style: buttonStyle,
                   onPressed: () => Navigator.pop(dialog, false),
-                  child: Text(review.consented ? 'Close' : 'Cancel'),
+                  child: Text(blocked || review.consented ? 'Close' : 'Cancel'),
                 ),
               ],
             ),
@@ -101,5 +114,5 @@ Future<bool> showFriendConsentDialog(
       },
     ),
   );
-  return answer == true;
+  return !blocked && answer == true;
 }
