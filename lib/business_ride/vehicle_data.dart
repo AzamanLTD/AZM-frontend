@@ -19,6 +19,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:azaman/business_ride/seat_plan.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -223,6 +225,7 @@ class VehiclePage {
   const VehiclePage({
     required this.vehicle,
     required this.seatMapDecides,
+    this.plan,
     required this.trips,
     required this.papers,
     required this.openRepairs,
@@ -232,6 +235,7 @@ class VehiclePage {
 
   /// The drawn seats say how many there are; the number is not typed then.
   final bool seatMapDecides;
+  final SeatPlan? plan;
   final List<ComingTrip> trips;
   final List<Paper> papers;
   final int openRepairs;
@@ -244,7 +248,10 @@ class VehiclePage {
         if (seats['total'] != null) 'capacity': seats['total'],
         'attention': j['attention'],
       }),
-      seatMapDecides: seats['decidedByMap'] == true,
+      seatMapDecides: seats['decidedByMap'] == true || seats['map'] != null,
+      plan: seats['decidedByMap'] == false && seats['map'] == null
+          ? SeatPlan.start(_int(seats['total']))
+          : SeatPlan.parse(seats['map']),
       trips: _list(j['comingTrips'], ComingTrip.fromJson),
       papers: _list(j['papers'], Paper.fromJson),
       openRepairs: (j['repairs'] as List? ?? const []).length,
@@ -288,6 +295,35 @@ class VehicleApi {
   Future<VehiclePage> page(String id) async => VehiclePage.fromJson(
     _body(await _client.get(_one(id), headers: _headers)),
   );
+
+  Future<void> savePlan(String id, SeatPlan plan) async {
+    final reply = _body(
+      await _client.put(_one(id, '/seat-map'), plan.request, headers: _headers),
+    );
+    final map = _map(reply['seatMap']);
+    final saved = SeatPlan.parse(map);
+    if (saved == null ||
+        map['vehicleId'] != id ||
+        (plan.version != null &&
+            saved.version!.compareTo(plan.version!) <= 0) ||
+        saved.slots.length != plan.rows * plan.cols ||
+        saved.rows != plan.rows ||
+        saved.cols != plan.cols ||
+        saved.layout.length != plan.layout.length) {
+      throw const FormatException(
+        'Reopen the vehicle to check the saved seats.',
+      );
+    }
+    final reviewed = plan.layout;
+    final confirmed = saved.layout;
+    for (var i = 0; i < reviewed.length; i++) {
+      if (!mapEquals(reviewed[i], confirmed[i])) {
+        throw const FormatException(
+          'The returned seats differ. Reopen the vehicle to check them.',
+        );
+      }
+    }
+  }
 
   Future<Vehicle> add(Map<String, dynamic> fields) async => Vehicle.fromJson(
     _map(
