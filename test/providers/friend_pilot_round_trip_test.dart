@@ -5,10 +5,13 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/e2ee/e2ee_service.dart' show E2eeException;
 import 'package:azaman/services/e2ee/friend_device.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:flutter/widgets.dart' show Route;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -108,6 +111,11 @@ class _Peer implements FriendTransport {
     String localId,
     Packet envelope,
   ) async => save(friend, localId, envelope);
+}
+
+class _VisibleChat extends Fake implements Route<dynamic> {
+  @override
+  bool get isCurrent => true;
 }
 
 void main() {
@@ -218,6 +226,14 @@ void main() {
         expect(requests.where((r) => r.contains('/e2ee/')), isEmpty);
         return;
       }
+      final route = _VisibleChat();
+      final heard = <ChatCue>[];
+      ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+      OpenConversations.entered('friend:f1', route);
+      addTearDown(() {
+        OpenConversations.left('friend:f1', route);
+        ChatSounds.resetForTesting();
+      });
       final second = FriendDevice(
         account: friend,
         transport: peer,
@@ -238,10 +254,12 @@ void main() {
       expect(chat.encryptionRequired, isTrue);
       expect(await chat.sendPrivateText('first private text'), isFalse);
       expect(peer.messages, isEmpty);
+      expect(heard, isEmpty);
       final theirReview = await second.inspect(friendship: 'f1', peer: me);
       expect(theirReview.mine.fingerprint, review.theirs.fingerprint);
       await second.approve(theirReview);
       expect(await chat.sendPrivateText('first private text'), isTrue);
+      expect(heard, [ChatCue.sent]);
       expect(
         container.read(provider).messages.single.decryptedText,
         'first private text',
@@ -267,6 +285,7 @@ void main() {
             .messages
             .any((m) => m.decryptedText == 'second private text'),
       );
+      expect(heard.where((cue) => cue == ChatCue.sent), hasLength(1));
       final original = peer.messages.first;
       final received = peer.messages.last;
       expect(

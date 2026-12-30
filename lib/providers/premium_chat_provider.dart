@@ -429,20 +429,25 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         (value == null) != privateTextPending) {
       return false;
     }
+    // The retry keeps its original envelope. This attempt key is only
+    // used locally to apply the same visible-chat sound rules.
+    final attempt = _uuid.v4();
     _deliveringPrivate = true;
     try {
       final device = _privateDevice();
+      _rememberSend(attempt);
       final peer = int.parse(_verifiedPeer!);
       final id = value == null
           ? await device.retry(friendship: _params.contextId, peer: peer)
           : await device.send(
               friendship: _params.contextId,
               peer: peer,
-              localId: _uuid.v4(),
+              localId: attempt,
               text: value,
             );
       if (!device.isCurrent()) return false;
       _privatePending = false;
+      _soundConfirmed(attempt, id);
       // Only server rows become messages. Never enqueue, unfurl or quote
       // plaintext via the ordinary outbox, even on a timeout.
       await _loadMessages(
@@ -453,6 +458,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       await _checkPending();
       return false;
     } finally {
+      _audibleSends.remove(attempt);
       _deliveringPrivate = false;
     }
   }
