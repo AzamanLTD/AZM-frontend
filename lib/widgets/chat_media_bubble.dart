@@ -43,12 +43,14 @@ import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat/chat_link_text.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
+import 'package:azaman/widgets/chat/thread_media_viewer.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
 /// callers don't have to remember which message field maps to which UI bit.
 class ChatMediaPayload {
+  final ThreadMediaSource? viewerSource;
   final String? messageId;
   final String? uploadId;
   final String type; // IMAGE | VIDEO | AUDIO | DOCUMENT | LINK
@@ -70,6 +72,7 @@ class ChatMediaPayload {
   bool get isEmpty => url == null && file == null;
 
   const ChatMediaPayload({
+    this.viewerSource,
     this.messageId,
     this.uploadId,
     this.file,
@@ -141,7 +144,12 @@ class ChatMediaBubble extends ConsumerWidget {
   /// What reads well on the bubble around it, when there is one.
   final Color? ink;
 
+  /// Revalidate a shared file before handoff, even between frames when
+  /// its list tile may still be mounted after a permission change.
+  final bool Function()? canOpenDocument;
+
   const ChatMediaBubble({
+    this.canOpenDocument,
     this.ink,
     this.sending,
     super.key,
@@ -208,6 +216,7 @@ class ChatMediaBubble extends ConsumerWidget {
         return _DocumentBubble(
           key: ObjectKey(downloads),
           downloads: downloads,
+          canOpen: canOpenDocument,
           payload: payload,
           ink: ink ?? colors.textPrimary,
           sending: sending,
@@ -261,20 +270,19 @@ String _formatDuration(int? seconds) {
 Future<void> _openMediaViewer(BuildContext ctx, ChatMediaPayload p) async {
   if (p.isEmpty) return;
   final url = p.url ?? '';
+  final hero = 'media_${(p.file ?? url).hashCode}';
+  final item = MediaViewerItem(
+    url: url,
+    file: p.file,
+    type: p.type,
+    caption: p.caption,
+  );
+  final source = p.viewerSource;
   Navigator.of(ctx).push(
     MaterialPageRoute(
-      builder: (_) => MediaViewerScreen(
-        heroTag: 'media_${(p.file ?? url).hashCode}',
-        items: [
-          MediaViewerItem(
-            url: url,
-            file: p.file,
-            type: p.type,
-            caption: p.caption,
-          ),
-        ],
-        initialIndex: 0,
-      ),
+      builder: (_) => source == null
+          ? MediaViewerScreen(heroTag: hero, items: [item])
+          : ThreadMediaViewer(source: source, item: item, heroTag: hero),
     ),
   );
 }
@@ -1295,11 +1303,13 @@ class _DocumentBubble extends ConsumerStatefulWidget {
   const _DocumentBubble({
     super.key,
     required this.downloads,
+    required this.canOpen,
     required this.payload,
     required this.ink,
     this.sending,
   });
   final ChatDocumentDownloads? downloads;
+  final bool Function()? canOpen;
   final ChatMediaPayload payload;
   final Color ink;
   final ChatRingBuilder? sending;
@@ -1313,13 +1323,20 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
   ChatDocumentTransfer? attached;
 
   Future<void> _open(ChatDocumentTransfer? transfer) async {
+    if (!mounted) return;
     final session = widget.downloads;
-    if (opening != null || session == null || !session.active) return;
+    if (opening != null ||
+        session == null ||
+        !session.active ||
+        widget.canOpen?.call() == false) {
+      return;
+    }
     final token = opening = Object();
     final item = widget.payload;
     bool current() =>
         mounted &&
         session.active &&
+        widget.canOpen?.call() != false &&
         identical(opening, token) &&
         identical(transfer, attached) &&
         widget.payload.messageId == item.messageId &&

@@ -124,7 +124,11 @@ void main() {
 
   late _Session session;
   setUp(() => session = _Session());
-  Widget card({bool sent = false, double scale = 1}) => ProviderScope(
+  Widget card({
+    bool sent = false,
+    double scale = 1,
+    bool Function()? canOpen,
+  }) => ProviderScope(
     overrides: [chatDocumentDownloadsProvider.overrideWithValue(session)],
     child: MaterialApp(
       home: Scaffold(
@@ -134,6 +138,7 @@ void main() {
             child: SizedBox(
               width: 224,
               child: ChatMediaBubble(
+                canOpenDocument: canOpen,
                 isMe: sent,
                 payload: ChatMediaPayload(
                   messageId: 'm1',
@@ -152,6 +157,35 @@ void main() {
     ),
   );
   final button = find.byKey(const ValueKey('document_action'));
+  testWidgets(
+    'a still-mounted shared document rechecks access at the tap and after download',
+    (tester) async {
+      var allowed = false;
+      var checks = 0;
+      await tester.pumpWidget(
+        card(
+          canOpen: () {
+            checks++;
+            return allowed;
+          },
+        ),
+      );
+      await tester.tap(button);
+      expect(session.transfer.starts, 0);
+      allowed = true;
+      await tester.tap(button);
+      await tester.pump();
+      expect(session.transfer.starts, 1);
+      final before = checks;
+      allowed = false;
+      session.transfer.done.complete('withdrawn.pdf');
+      await tester.pump();
+      expect(checks, greaterThan(before));
+      expect(find.byType(SnackBar), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('a local document stops opening when its session closes', (
     tester,
   ) async {

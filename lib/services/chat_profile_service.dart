@@ -153,12 +153,13 @@ class ChatProfileResponse {
   }
 }
 
-/// Generic vault row used by media + docs/links tabs. Source-agnostic so
-/// the UI can render either DirectMessage rows or TicketMessage rows
-/// uniformly. The `source` field disambiguates ('DIRECT' or 'TICKET').
+/// The media and docs tabs share a row shape. A group row belongs to a
+/// group only. Direct and ticket rows belong to a friendship.
 class VaultItem {
-  final String source; // DIRECT | TICKET
+  final String source; // DIRECT | TICKET | GROUP
   final String id;
+  final String? friendshipId;
+  final String? groupId;
   final String? ticketId;
   final int senderId;
   final String type; // IMAGE | VIDEO | DOCUMENT | LINK
@@ -169,6 +170,13 @@ class VaultItem {
   final int? mediaDuration;
   final Map<String, dynamic>? linkPreview;
   final DateTime createdAt;
+  final DateTime? expiresAt;
+
+  /// An older server may omit expiry altogether. Its rows are readable, but
+  /// must not create durable references in the phone's storage report.
+  final bool expiryKnown;
+
+  bool get isExpired => expiresAt?.isAfter(DateTime.now()) == false;
 
   const VaultItem({
     required this.source,
@@ -176,6 +184,10 @@ class VaultItem {
     required this.senderId,
     required this.type,
     required this.createdAt,
+    this.friendshipId,
+    this.groupId,
+    this.expiresAt,
+    this.expiryKnown = true,
     this.ticketId,
     this.content,
     this.mediaUrl,
@@ -186,26 +198,61 @@ class VaultItem {
   });
 
   factory VaultItem.fromJson(Map<String, dynamic> json) {
+    final expiry = json['expiresAt'];
+    final type = (json['type'] ?? 'TEXT').toString().toUpperCase();
+    final link = type == 'LINK';
+    final preview = json['linkPreview'];
+    final samePage =
+        link &&
+        json['editedAt'] == null &&
+        preview is Map<String, dynamic> &&
+        preview['url'] == json['content'];
     return VaultItem(
       source: (json['source'] ?? 'DIRECT').toString(),
       id: (json['id'] ?? '').toString(),
+      friendshipId: json['friendshipId'] as String?,
+      groupId: json['groupId'] as String?,
       ticketId: json['ticketId']?.toString(),
       senderId: json['senderId'] is int
           ? json['senderId']
           : int.tryParse(json['senderId'].toString()) ?? 0,
-      type: (json['type'] ?? 'TEXT').toString().toUpperCase(),
+      type: type,
       content: json['content']?.toString(),
-      mediaUrl: json['mediaUrl']?.toString(),
-      mediaMimeType: json['mediaMimeType']?.toString(),
-      mediaSize: json['mediaSize'] is int ? json['mediaSize'] as int : null,
+      mediaUrl: link ? null : json['mediaUrl']?.toString(),
+      mediaMimeType: link ? null : json['mediaMimeType']?.toString(),
+      mediaSize: !link && json['mediaSize'] is int
+          ? json['mediaSize'] as int
+          : null,
       mediaDuration: json['mediaDuration'] is int
           ? json['mediaDuration'] as int
           : null,
-      linkPreview: json['linkPreview'] is Map<String, dynamic>
-          ? json['linkPreview'] as Map<String, dynamic>
+      linkPreview: samePage
+          ? {
+              for (final key in const ['url', 'title', 'siteName'])
+                if (preview[key] is String) key: preview[key],
+            }
           : null,
       createdAt: DateTime.parse(json['createdAt'].toString()),
+      expiresAt: expiry == null ? null : _expiry(expiry),
+      expiryKnown: json.containsKey('expiresAt'),
     );
+  }
+
+  // DateTime.parse normalises impossible dates, which could extend a
+  // disappearing message into the next month. Require an absolute instant.
+  static DateTime _expiry(Object raw) {
+    if (raw is String &&
+        RegExp(
+          r'^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$',
+        ).hasMatch(raw)) {
+      final day = raw.substring(0, 10);
+      final date = DateTime.tryParse('${day}T00:00:00Z');
+      final instant = DateTime.tryParse(raw);
+      if (instant != null && date?.toIso8601String().startsWith(day) == true) {
+        return instant;
+      }
+    }
+    throw const FormatException('Invalid shared item expiry.');
   }
 }
 
@@ -417,52 +464,165 @@ class ChatProfileService {
 
   Future<VaultListResponse<VaultItem>> getMedia(
     String friendshipId, {
-    String? type, // IMAGE | VIDEO | null for both
+    String? type,
+    String? cursor,
     int limit = 50,
-  }) async {
-    final params = <String, String>{
-      'limit': '$limit',
-      if (type != null) 'type': type.toUpperCase(),
-    };
-    final query = params.entries
-        .map(
-          (e) =>
-              '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}',
-        )
-        .join('&');
-    final res = await apiClient.get('/friends/$friendshipId/media?$query');
-    final body = jsonDecode(res.body);
-    if (res.statusCode != 200) {
-      throw _exception(res.statusCode, body, 'Media fetch failed');
-    }
-    final items = (body['items'] as List? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(VaultItem.fromJson)
-        .toList();
-    return VaultListResponse<VaultItem>(
-      items: items,
-      count: body['count'] is int ? body['count'] : items.length,
-    );
-  }
+  }) => _vaultPage(
+    friendshipId,
+    media: true,
+    type: type?.toUpperCase(),
+    cursor: cursor,
+    limit: limit,
+  );
 
   Future<VaultListResponse<VaultItem>> getDocsAndLinks(
     String friendshipId, {
+    String? cursor,
     int limit = 50,
+  }) => _vaultPage(friendshipId, media: false, cursor: cursor, limit: limit);
+
+  Future<VaultListResponse<VaultItem>> getGroupMedia(
+    String groupId, {
+    String? type,
+    String? cursor,
+    int limit = 50,
+  }) => _vaultPage(
+    groupId,
+    group: true,
+    media: true,
+    type: type?.toUpperCase(),
+    cursor: cursor,
+    limit: limit,
+  );
+
+  Future<VaultListResponse<VaultItem>> getGroupDocsAndLinks(
+    String groupId, {
+    String? cursor,
+    int limit = 50,
+  }) => _vaultPage(
+    groupId,
+    group: true,
+    media: false,
+    cursor: cursor,
+    limit: limit,
+  );
+
+  static bool _validCursor(Object? cursor) =>
+      cursor is String &&
+      cursor.length <= 1024 &&
+      RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(cursor);
+
+  static bool _webLink(Object? value) {
+    if (value is! String ||
+        value.length > 2048 ||
+        RegExp(r'[\s\\\x00-\x1f]').hasMatch(value)) {
+      return false;
+    }
+    final uri = Uri.tryParse(value);
+    return uri != null &&
+        (uri.scheme == 'https' || uri.scheme == 'http') &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
+  Future<VaultListResponse<VaultItem>> _vaultPage(
+    String chatId, {
+    bool group = false,
+    required bool media,
+    required int limit,
+    String? type,
+    String? cursor,
   }) async {
+    if (chatId.trim().isEmpty || chatId == '.' || chatId == '..') {
+      throw ArgumentError('Choose a conversation.');
+    }
+    RangeError.checkValueInInterval(limit, 1, 100, 'limit');
+    if (type != null && type != 'IMAGE' && type != 'VIDEO') {
+      throw ArgumentError('Choose photos or videos.');
+    }
+    if (cursor != null && !_validCursor(cursor)) {
+      throw const ChatProfileServiceException(
+        statusCode: 400,
+        code: 'INVALID_CURSOR',
+        message: 'Refresh these shared items.',
+      );
+    }
+    final query = Uri(
+      queryParameters: {
+        'limit': '$limit',
+        if (type != null) 'type': type,
+        if (cursor != null) 'cursor': cursor,
+      },
+    ).query;
+    final section = media ? 'media' : 'docs-links';
+    final route = group ? 'group-chats' : 'friends';
     final res = await apiClient.get(
-      '/friends/$friendshipId/docs-links?limit=$limit',
+      '/$route/${Uri.encodeComponent(chatId)}/$section?$query',
     );
     final body = jsonDecode(res.body);
-    if (res.statusCode != 200) {
-      throw _exception(res.statusCode, body, 'Docs/links fetch failed');
+    const invalid = FormatException('Could not verify the shared items.');
+    if (body is! Map<String, dynamic>) throw invalid;
+    if (res.statusCode != 200 || body['success'] != true) {
+      throw _exception(res.statusCode, body, 'Shared items fetch failed');
     }
-    final items = (body['items'] as List? ?? const [])
-        .whereType<Map<String, dynamic>>()
-        .map(VaultItem.fromJson)
-        .toList();
+
+    // Legacy servers returned a single page. Never append that first page
+    // as a continuation after a server rollback.
+    final paged = body.containsKey('hasMore') || body.containsKey('nextCursor');
+    final rows = body['items'];
+    final more = body['hasMore'];
+    final next = body['nextCursor'];
+    if (rows is! List ||
+        rows.length > limit ||
+        body['count'] != rows.length ||
+        (!paged && (group || cursor != null)) ||
+        (paged && (more is! bool || !body.containsKey('nextCursor'))) ||
+        (more == true ? !_validCursor(next) || next == cursor : next != null)) {
+      throw invalid;
+    }
+    final types = media ? const {'IMAGE', 'VIDEO'} : const {'DOCUMENT', 'LINK'};
+    final items = <VaultItem>[];
+    bool validId(Object? id) => id is String && id.trim().isNotEmpty;
+    bool belongs(Map<String, dynamic> row) {
+      if (group) {
+        return row['source'] == 'GROUP' &&
+            row['groupId'] == chatId &&
+            row['friendshipId'] == null &&
+            row['ticketId'] == null &&
+            row['senderId'] is int;
+      }
+      return row['friendshipId'] == chatId &&
+          row['groupId'] == null &&
+          (row['source'] == 'DIRECT'
+              ? row['ticketId'] == null
+              : row['source'] == 'TICKET' && validId(row['ticketId']));
+    }
+
+    for (final row in rows) {
+      if (row is! Map<String, dynamic> ||
+          !belongs(row) ||
+          !validId(row['id']) ||
+          (int.tryParse('${row['senderId']}') ?? 0) <= 0 ||
+          !types.contains(row['type']) ||
+          (type != null && row['type'] != type) ||
+          (paged && !row.containsKey('expiresAt'))) {
+        throw invalid;
+      }
+      final metadata = row['metadata'];
+      if (row['deletedAt'] != null ||
+          row['isDeleted'] == true ||
+          (metadata is Map && metadata.containsKey('e2ee')) ||
+          (row['type'] == 'LINK' && !_webLink(row['content']))) {
+        continue;
+      }
+      final item = VaultItem.fromJson(row);
+      if (!item.isExpired) items.add(item);
+    }
     return VaultListResponse<VaultItem>(
       items: items,
-      count: body['count'] is int ? body['count'] : items.length,
+      count: items.length,
+      hasMore: more == true,
+      nextCursor: next as String?,
     );
   }
 
@@ -508,6 +668,7 @@ class ChatProfileService {
     return ChatProfileServiceException(
       statusCode: code,
       message: body['message']?.toString() ?? fallback,
+      code: body['code'] is String ? body['code'] as String : null,
     );
   }
 
@@ -526,10 +687,12 @@ class ChatProfileService {
 
 class ChatProfileServiceException implements Exception {
   final int statusCode;
+  final String? code;
   final String message;
   const ChatProfileServiceException({
     required this.statusCode,
     required this.message,
+    this.code,
   });
 
   @override

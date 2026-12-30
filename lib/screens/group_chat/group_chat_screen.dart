@@ -653,6 +653,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                       onBlock: _block,
                                       canBlock: _canBlock,
                                       child: PremiumMessageBubble(
+                                        mediaThread: params,
                                         key: ValueKey(msg.localId),
                                         message: msg,
                                         isHighlighted:

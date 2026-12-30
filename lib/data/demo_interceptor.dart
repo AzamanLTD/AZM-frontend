@@ -400,9 +400,40 @@ class DemoInterceptor {
           'data': {'trustScore': 0.85, 'totalTrades': 12, 'sharedGroups': 1},
         };
       }
-      if (path.endsWith('/media') ||
-          path.endsWith('/receipts') ||
-          path.endsWith('/docs-links')) {
+      final section = RegExp(
+        r'^/friends/([0-9]+)/(media|docs-links)$',
+      ).firstMatch(path);
+      if (section != null) {
+        final id = section.group(1)!;
+        final chat = DemoSeedData.friendMessages(id);
+        if (chat['friend'] == null) return {'success': false};
+        // Only the seeded listing links are usable outside their message.
+        // Local artwork and example.invalid file placeholders have no download.
+        final items = [
+          if (section.group(2) == 'docs-links')
+            for (final row in (chat['messages'] as List).reversed)
+              if (row['messageType'] == 'LINK')
+                {
+                  'source': 'DIRECT',
+                  'friendshipId': id,
+                  'id': row['id'],
+                  'type': 'LINK',
+                  'content': row['content'],
+                  'linkPreview': row['linkPreview'],
+                  'createdAt': row['createdAt'],
+                  'senderId': row['senderId'],
+                  'expiresAt': null,
+                },
+        ];
+        return {
+          'success': true,
+          'items': items,
+          'count': items.length,
+          'hasMore': false,
+          'nextCursor': null,
+        };
+      }
+      if (path.endsWith('/receipts')) {
         return DemoSeedData.emptyData();
       }
       if (path.endsWith('/trust-metrics')) {

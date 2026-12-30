@@ -1083,6 +1083,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                       : () => chat.retryMessage(msg.localId);
 
                                   final bubble = PremiumMessageBubble(
+                                    mediaThread: params,
+                                    friendId: widget.friendId,
                                     key: ValueKey(msg.localId),
                                     isHighlighted:
                                         _finder.lit != null &&

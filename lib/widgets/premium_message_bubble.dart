@@ -12,6 +12,9 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart'
+    show ChatContextParams;
+import 'package:azaman/widgets/chat/thread_media_viewer.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_release.dart';
 import 'package:azaman/theme/media_shadow.dart';
@@ -46,6 +49,8 @@ typedef OnDeleteCallback = void Function(String messageId);
 class PremiumMessageBubble extends ConsumerStatefulWidget {
   final bool isHighlighted;
   final ChatMessage message;
+  final ChatContextParams? mediaThread;
+  final int? friendId;
   final bool showAvatar; // show sender avatar (groups only)
   final bool showSenderName; // show name above bubble (groups only)
   final int myUserId;
@@ -66,6 +71,8 @@ class PremiumMessageBubble extends ConsumerStatefulWidget {
   final bool joinsNewer;
 
   const PremiumMessageBubble({
+    this.mediaThread,
+    this.friendId,
     this.isHighlighted = false,
     this.joinsOlder = false,
     this.joinsNewer = false,
@@ -238,6 +245,18 @@ class _State extends ConsumerState<PremiumMessageBubble>
   }
 
   bool get _isMe => widget.message.isMe;
+
+  ThreadMediaSource? get _mediaSource {
+    final thread = widget.mediaThread;
+    if (thread == null) return null;
+    return ThreadMediaSource(
+      thread: thread,
+      owner: widget.myUserId.toString(),
+      friendId: widget.friendId,
+      message: widget.message,
+    );
+  }
+
   bool get _isDeleted => widget.message.isDeleted;
 
   // ── STATUS TICKS ───────────────────────────────────────────────────────
@@ -1117,6 +1136,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                   : null,
                                               maxWidth: bubbleMaxWidth - 28,
                                               payload: ChatMediaPayload(
+                                                viewerSource: _mediaSource,
                                                 messageId: msg.id.isEmpty
                                                     ? msg.localId
                                                     : msg.id,
@@ -1335,6 +1355,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
           sending: _sendingRing,
           maxWidth: maxWidth,
           payload: ChatMediaPayload(
+            viewerSource: _mediaSource,
             type: msg.kind == MessageKind.video ? 'VIDEO' : 'IMAGE',
             messageId: msg.id.isEmpty ? msg.localId : msg.id,
             uploadId: msg.localId,
