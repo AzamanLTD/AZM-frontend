@@ -1,5 +1,7 @@
 // lib/providers/premium_chat_provider.dart
 import 'dart:async';
+import 'dart:typed_data';
+import 'package:cryptography/cryptography.dart' show SecretKey;
 import 'package:http/http.dart' as http;
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/services/direct_history.dart';
@@ -479,6 +481,37 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
   }
 
+  // Explicit actions for the closed pilot only. A transfer requires a fresh
+  // approved device pair and may never fall back to ordinary chat history.
+  FriendDevice _transferDevice() {
+    if (!encryptionRequired || _deliveringPrivate || state.isLoading) {
+      throw StateError('Refresh private history before transferring');
+    }
+    return _privateDevice();
+  }
+
+  Future<Uint8List> backupRecentPrivateText(SecretKey recoveryKey) =>
+      _transferDevice().backupRecentText(
+        friendship: _params.contextId,
+        peer: int.parse(_verifiedPeer!),
+        recoveryKey: recoveryKey,
+        withdrawn: _withdrawnPrivate,
+      );
+
+  Future<({int restored, int present, int unavailable})>
+  restoreRecentPrivateText(SecretKey recoveryKey, Uint8List archive) async {
+    final device = _transferDevice();
+    final result = await device.restoreRecentText(
+      friendship: _params.contextId,
+      peer: int.parse(_verifiedPeer!),
+      recoveryKey: recoveryKey,
+      archive: archive,
+      withdrawn: _withdrawnPrivate,
+    );
+    if (device.isCurrent()) await loadMessages();
+    return result;
+  }
+
   Future<bool> sendPrivateText(String text) => _privateSend(text.trim());
   Future<bool> retryPrivateText() => _privateSend(null);
 
@@ -644,10 +677,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
                 : null,
           );
         } else {
+          final envelope = original['metadata']['e2ee'];
+          if (envelope is! Packet) continue;
           final cached = await device.cachedIncoming(
             friendship: friendship,
             peer: peer,
             id: row.id,
+            envelope: envelope,
           );
           if (_withdrawnPrivate.contains(row.id)) continue;
           clear =

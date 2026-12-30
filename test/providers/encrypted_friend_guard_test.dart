@@ -2,6 +2,9 @@
 // Exercise real notifier entry points with in-memory storage and transport.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart' show SecretKey;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -243,6 +246,12 @@ void main() {
     history['encryptionRequired'] = true;
     await open(tester);
     expect(chat.encryptionRequired, isTrue);
+    final key = SecretKey(Uint8List(32));
+    expect(() => chat.backupRecentPrivateText(key), throwsStateError);
+    await expectLater(
+      chat.restoreRecentPrivateText(key, Uint8List(32)),
+      throwsStateError,
+    );
     expect(await chat.sendPrivateText('Closed pilot'), isFalse);
     expect(await chat.retryPrivateText(), isFalse);
     await chat.sendTextMessage(

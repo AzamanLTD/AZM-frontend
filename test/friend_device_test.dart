@@ -1,28 +1,34 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/e2ee/e2ee_service.dart';
 import 'package:azaman/services/e2ee/friend_consent.dart';
 import 'package:azaman/services/e2ee/friend_device.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
+import 'package:cryptography/cryptography.dart' show SecretKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 class _Vault implements DeviceVault {
   final data = <String, String>{};
   bool full = false;
+  bool failDeviceWrite = false;
+  bool loseReceipt = false;
   @override
   Future<String?> read(String key) async => data[key];
   @override
   Future<void> save(String key, String value) async {
     if (full) throw StateError('full');
+    if (failDeviceWrite && !key.endsWith('.inbox')) throw StateError('full');
     data[key] = value;
+    if (loseReceipt && !key.endsWith('.inbox')) throw StateError('write lost');
   }
 }
 
 Packet _copy(Packet input) => jsonDecode(jsonEncode(input)) as Packet;
 
-class _Network implements FriendTransport {
+class _Network implements FriendTransport, FriendHistorySource {
   _Network(this.me, this.users, this.messages, this.approved);
   final Set<int> approved;
   final int me;
@@ -30,6 +36,18 @@ class _Network implements FriendTransport {
   final List<Packet> messages;
   bool loseAck = false;
   bool connected = true;
+  void Function()? afterRead;
+
+  @override
+  Future<List<Packet>> recentPrivateRows(String friendship, int peer) async {
+    final rows = [
+      for (final message in messages)
+        {..._copy(message), 'messageType': 'TEXT'},
+    ];
+    afterRead?.call();
+    return rows;
+  }
+
   @override
   Future<Packet> review(String friendship) async {
     final other = 3 - me;
@@ -174,6 +192,43 @@ void main() {
     await expectLater(api.relay('f1', 'different', {'v': 1}), invalid);
     expect(await api.relay('f1', 'local', {'v': 1}), '123');
   });
+  test(
+    'history requires a complete non-disappearing private page from the selected friend',
+    () async {
+      final client = _Client();
+      final api = FriendApi(client);
+      final page = <String, dynamic>{
+        'success': true,
+        'friend': {'id': 2},
+        'encryptionRequired': true,
+        'encryptionPending': false,
+        'disappearAfterSeconds': null,
+        'messages': <Packet>[],
+      };
+      client.result = page;
+      expect(await api.recentPrivateRows('f1', 2), isEmpty);
+      expect(client.endpoint, '/friends/chat/f1/messages?limit=50');
+      for (final change in [
+        {'success': false},
+        {
+          'friend': {'id': 4},
+        },
+        {'encryptionPending': true},
+        {'encryptionRequired': false},
+        {'disappearAfterSeconds': 15},
+        {
+          'messages': [null],
+        },
+        {'messages': List.filled(51, <String, dynamic>{})},
+      ]) {
+        client.result = {...page, ...change};
+        await expectLater(api.recentPrivateRows('f1', 2), invalid);
+      }
+      client.result = {...page}..remove('disappearAfterSeconds');
+      await expectLater(api.recentPrivateRows('f1', 2), invalid);
+    },
+  );
+
   group('Two devices', () {
     late _Network alice, bob;
     late _Vault av, bv;
@@ -191,6 +246,179 @@ void main() {
         device(n).receive(friendship: 'f1', peer: 3 - n.me, message: m);
     Future<String?> cached(String id, {String chat = 'f1'}) =>
         device(bob).cachedIncoming(friendship: chat, peer: 1, id: id);
+
+    group('Recent private history transfer', () {
+      late FriendDevice replacement;
+      late _Vault vault;
+      late Uint8List archive;
+      late Packet sent;
+      late String incomingId;
+      late SecretKey key;
+      setUp(() async {
+        incomingId = await send(alice, 'initial', 'Opening text');
+        final reader = device(bob);
+        await reader.receive(
+          friendship: 'f1',
+          peer: 1,
+          message: messages.single,
+        );
+        await reader.send(
+          friendship: 'f1',
+          peer: 1,
+          localId: 'reply',
+          text: 'Reply text',
+        );
+        sent = {...messages.last, 'messageType': 'TEXT'};
+        await reader.sentText(
+          friendship: 'f1',
+          peer: 1,
+          message: sent,
+          confirmedText: 'Reply text',
+        );
+        key = await RecentFriendHistory.newRecoveryKey();
+        archive = await reader.backupRecentText(
+          friendship: 'f1',
+          peer: 1,
+          recoveryKey: key,
+        );
+        expect(
+          utf8.decode(archive, allowMalformed: true),
+          isNot(contains('Opening text')),
+        );
+        // Simulate an independently registered replacement approved by both
+        // participants. The transfer must never create that approval itself.
+        bob.approved.remove(2);
+        vault = _Vault();
+        replacement = FriendDevice(
+          account: 2,
+          isCurrent: () => bob.connected,
+          transport: bob,
+          vault: vault,
+        );
+        await replacement.enroll();
+        final review = await replacement.inspect(friendship: 'f1', peer: 1);
+        await replacement.approve(review);
+      });
+      Future<({int restored, int present, int unavailable})> restore({
+        SecretKey? secret,
+        Uint8List? bytes,
+      }) => replacement.restoreRecentText(
+        friendship: 'f1',
+        peer: 1,
+        recoveryKey: secret ?? key,
+        archive: bytes ?? archive,
+      );
+      Future<String?> openReceived() => replacement.cachedIncoming(
+        friendship: 'f1',
+        peer: 1,
+        id: incomingId,
+        envelope: messages.first['metadata']['e2ee'],
+      );
+
+      test(
+        'restores both directions without importing sessions, contacts or the old device identity',
+        () async {
+          const deviceKey = 'az.friend.device.1.2';
+          final before = jsonDecode(vault.data[deviceKey]!);
+          expect(await openReceived(), isNull);
+          expect(await restore(), (restored: 2, present: 0, unavailable: 0));
+          expect(await openReceived(), 'Opening text');
+          expect(
+            await replacement.sentText(
+              friendship: 'f1',
+              peer: 1,
+              message: sent,
+            ),
+            'Reply text',
+          );
+          final after = jsonDecode(vault.data[deviceKey]!) as Packet;
+          expect(after..remove('inbox'), before);
+          expect(
+            vault.data['$deviceKey.inbox'],
+            isNot(bv.data['$deviceKey.inbox']),
+          );
+          expect(jsonEncode(vault.data), isNot(contains('Opening text')));
+          expect(jsonEncode(vault.data), isNot(contains('Reply text')));
+          final envelope = messages.first['metadata']['e2ee'] as Packet;
+          envelope['nonce'] = 'different';
+          await expectLater(openReceived(), invalid);
+          await replacement.forgetIncoming(friendship: 'f1', peer: 1);
+          expect(await openReceived(), isNull);
+        },
+      );
+      test(
+        'a failed save or missing acknowledgement can be retried without partial records or duplicates',
+        () async {
+          vault.failDeviceWrite = true;
+          await expectLater(restore(), throwsStateError);
+          expect(await openReceived(), isNull);
+          vault.failDeviceWrite = false;
+          vault.loseReceipt = true;
+          await expectLater(restore(), throwsStateError);
+          vault.loseReceipt = false;
+          expect(await restore(), (restored: 0, present: 2, unavailable: 0));
+          expect(await openReceived(), 'Opening text');
+        },
+      );
+      test(
+        'wrong secret, damage and a different account cannot restore anything',
+        () async {
+          final original = {...vault.data};
+          await expectLater(
+            restore(secret: await RecentFriendHistory.newRecoveryKey()),
+            invalid,
+          );
+          await expectLater(
+            restore(bytes: Uint8List.fromList(archive.sublist(1))),
+            invalid,
+          );
+          await expectLater(
+            restore(bytes: Uint8List.fromList(archive)..[30] ^= 1),
+            invalid,
+          );
+          await expectLater(
+            device(alice).restoreRecentText(
+              friendship: 'f1',
+              peer: 2,
+              recoveryKey: key,
+              archive: archive,
+            ),
+            invalid,
+          );
+          expect(vault.data, original);
+        },
+      );
+      test(
+        'a switched session or revoked approval during the visibility check prevents the write',
+        () async {
+          bob.afterRead = () => bob.connected = false;
+          await expectLater(restore(), invalid);
+          bob.connected = true;
+          expect(await openReceived(), isNull);
+          bob.afterRead = () => bob.approved.remove(1);
+          await expectLater(restore(), invalid);
+          expect(await openReceived(), isNull);
+        },
+      );
+      test('deleted rows and unknown retention never come back', () async {
+        messages.first['deletedAt'] = '2026-12-29T00:00:00Z';
+        messages.last.remove('expiresAt');
+        expect(await restore(), (restored: 0, present: 0, unavailable: 2));
+        expect(await openReceived(), isNull);
+        expect(
+          await replacement.sentText(friendship: 'f1', peer: 1, message: sent),
+          isNull,
+        );
+      });
+      test(
+        'envelope substitution on the second record aborts the complete import',
+        () async {
+          messages.last['metadata']['e2ee']['nonce'] = 'different';
+          await expectLater(restore(), invalid);
+          expect(await openReceived(), isNull);
+        },
+      );
+    });
 
     test(
       'sent history needs its own confirmed row and shares local erasure',
