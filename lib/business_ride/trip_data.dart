@@ -388,6 +388,7 @@ const paidWays = <(String, String)>[
 @immutable
 class TripMoney {
   const TripMoney({
+    required this.status,
     required this.leaves,
     required this.sold,
     required this.counterSeats,
@@ -395,13 +396,18 @@ class TripMoney {
     required this.direct,
     required this.toCollect,
     required this.unknown,
+    required this.totals,
   });
 
-  final DateTime? leaves;
-  final int? sold;
+  final String status;
+  final DateTime leaves;
+  final int sold;
 
   /// Seats sold at the counter.
-  final int? counterSeats;
+  final int counterSeats;
+
+  /// Changes to the whole trip also invalidate a cancellation review.
+  final ({String? sold, String? held, String? released}) totals;
 
   /// Cash taken at the counter; null when a ticket has no amount.
   final String? cash;
@@ -419,27 +425,73 @@ class TripMoney {
       amount != null && !RegExp(r'^0+\.00$').hasMatch(amount);
 
   /// Whether a cancellation leaves money to give back, or may.
-  bool get owes =>
-      _some(cash) ||
-      _some(direct) ||
-      unknown > 0 ||
-      (cash == null && (counterSeats ?? 0) > 0);
+  bool get owes => hasCash || hasDirect || unknown > 0;
 
-  bool get hasCash => _some(cash) || (cash == null && (counterSeats ?? 0) > 0);
-  bool get hasDirect => _some(direct);
+  bool get hasCash => _some(cash) || cash == null;
+  bool get hasDirect => _some(direct) || direct == null;
 
-  factory TripMoney.fromJson(Json j) {
+  bool sameFigures(TripMoney other) =>
+      sold == other.sold &&
+      counterSeats == other.counterSeats &&
+      totals == other.totals &&
+      cash == other.cash &&
+      direct == other.direct &&
+      toCollect == other.toCollect &&
+      unknown == other.unknown;
+
+  factory TripMoney.fromJson(Json j, {required String tripId}) {
+    final trip = readMap(j['trip']);
+    if (tripId.trim().isEmpty || trip['id'] != tripId) {
+      throw const FormatException('The report does not match this trip.');
+    }
+    const incomplete = FormatException(
+      'The trip report is incomplete. Try again.',
+    );
+    final leaves = readTime(trip['departureAt']);
+    final status = trip['status'];
     final money = readMap(j['money']);
     final direct = readMap(j['direct']);
     final seats = readMap(j['seats']);
+    final sold = seats['sold'];
+    final counter = seats['counter'];
+    final unknown = money['amountUnknown'];
+    if (leaves == null ||
+        status is! String ||
+        status.trim().isEmpty ||
+        sold is! int ||
+        sold < 0 ||
+        counter is! int ||
+        counter < 0 ||
+        counter > sold ||
+        unknown is! int ||
+        unknown < 0 ||
+        unknown > sold ||
+        money['currency'] != 'GHS' ||
+        direct['currency'] != 'GHS') {
+      throw incomplete;
+    }
+    String? amount(Json source, String key) {
+      // Only an explicit null with unpriced tickets is an unknown total.
+      if (unknown > 0 && source.containsKey(key) && source[key] == null) {
+        return null;
+      }
+      return readCedis(source[key]) ?? (throw incomplete);
+    }
+
     return TripMoney(
-      leaves: readTime(readMap(j['trip'])['departureAt']),
-      sold: readInt(seats['sold']),
-      counterSeats: readInt(seats['counter']),
-      cash: readCedis(money['counterCash']),
-      direct: readCedis(direct['paid']),
-      toCollect: readCedis(direct['toCollect']),
-      unknown: readInt(money['amountUnknown']) ?? 0,
+      status: status,
+      leaves: leaves,
+      sold: sold,
+      counterSeats: counter,
+      cash: amount(money, 'counterCash'),
+      direct: amount(direct, 'paid'),
+      toCollect: amount(direct, 'toCollect'),
+      unknown: unknown,
+      totals: (
+        sold: amount(money, 'sold'),
+        held: amount(money, 'held'),
+        released: amount(money, 'released'),
+      ),
     );
   }
 }
@@ -647,9 +699,28 @@ class TripApi {
         }),
       );
 
-  Future<TripMoney> money(String id) async => TripMoney.fromJson(
-    readMap((await _api.read('$_root/trips/${inPath(id)}/report'))['report']),
-  );
+  Future<Json> _report(String id) async {
+    final body = await _api.read('$_root/trips/${inPath(id)}/report');
+    if (body['report'] is! Json) {
+      throw const FormatException('The trip report did not come. Try again.');
+    }
+    final report = body['report'] as Json;
+    if (id.trim().isEmpty || readMap(report['trip'])['id'] != id) {
+      throw const FormatException('The report does not match this trip.');
+    }
+    return report;
+  }
+
+  /// Opening a trip from a notice only needs a verified trip and date.
+  /// Missing accounting figures must block cancellation, not the trip page.
+  Future<DateTime> departure(String id) async {
+    final trip = readMap((await _report(id))['trip']);
+    return readTime(trip['departureAt']) ??
+        (throw const FormatException('This trip has no departure.'));
+  }
+
+  Future<TripMoney> money(String id) async =>
+      TripMoney.fromJson(await _report(id), tripId: id);
 
   Future<List<Rider>> riders(String id) async {
     final list = readMap(
@@ -789,9 +860,9 @@ final dayTripsProvider = FutureProvider.autoDispose
           .day(DateTime.parse('${key.$2}T00:00:00Z')),
     );
 
-final tripMoneyProvider = FutureProvider.autoDispose
-    .family<TripMoney, (String, String)>(
-      (ref, key) => ref.watch(tripApiProvider(key.$1)).money(key.$2),
+final tripDepartureProvider = FutureProvider.autoDispose
+    .family<DateTime, (String, String)>(
+      (ref, key) => ref.watch(tripApiProvider(key.$1)).departure(key.$2),
     );
 
 final ridersProvider = FutureProvider.autoDispose
@@ -818,5 +889,5 @@ void readTripsAgain(WidgetRef ref) {
   ref.invalidate(dayTripsProvider);
   ref.invalidate(unpaidSeatsProvider);
   ref.invalidate(ridersProvider);
-  ref.invalidate(tripMoneyProvider);
+  ref.invalidate(tripDepartureProvider);
 }
