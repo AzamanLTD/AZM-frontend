@@ -747,7 +747,7 @@ void main() {
     }
   });
 
-  testWidgets('the property\'s initial reads on its badge, light and dark', (
+  testWidgets('the property\'s initials read on both badges, light and dark', (
     t,
   ) async {
     for (final dark in [false, true]) {
@@ -772,7 +772,7 @@ void main() {
       for (final place in ['stay-design-head', 'stay-host']) {
         final ink = t
             .widget<Text>(
-              find.descendant(of: key(place), matching: find.text('P')),
+              find.descendant(of: key(place), matching: find.text('PH')),
             )
             .style!
             .color!

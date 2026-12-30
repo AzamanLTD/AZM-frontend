@@ -179,6 +179,7 @@ void main() {
           expect(snapshot?.welcome?.template, 'curtain');
           expect(snapshot?.welcome?.palette, 'logo');
           expect(snapshot?.welcome?.motion, 'reveal');
+          expect(snapshot?.welcome?.logoLeft, isTrue);
         }
         return [before!, after!];
       });

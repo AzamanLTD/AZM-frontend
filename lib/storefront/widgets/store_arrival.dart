@@ -48,11 +48,13 @@ class StoreArrival extends ConsumerStatefulWidget {
   const StoreArrival({
     super.key,
     required this.config,
+    this.source,
     required this.business,
     required this.stations,
     required this.onSelect,
   });
   final StoreWelcome config;
+  final GlobalKey? source;
   final BusinessProfile business;
   final List<StationDetails> stations;
   final ValueChanged<ArrivalAction> onSelect;
@@ -255,6 +257,7 @@ class _StoreArrivalState extends ConsumerState<StoreArrival> {
         if (!popped && _ordering) setState(() => _ordering = false);
       },
       child: BusinessWelcome(
+        source: widget.source,
         name: b.businessName,
         location: b.address,
         logoUrl: welcomeLogoDisplayUrl(logo),

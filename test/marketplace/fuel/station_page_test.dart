@@ -63,6 +63,7 @@ class _Taps {
   final opened = <String>[];
   final pumps = <String>[];
   int reviews = 0, retries = 0;
+  int shares = 0, reports = 0;
 }
 
 Future<_Taps> _show(
@@ -71,6 +72,9 @@ Future<_Taps> _show(
   _Server? server,
   Json business = const {},
   bool failed = false,
+  bool logoLeft = false,
+  GlobalKey? landingKey,
+  ValueNotifier<bool>? hideMark,
   String? at,
   DateTime? now,
   double text = 1,
@@ -90,14 +94,17 @@ Future<_Taps> _show(
         ...business,
       }),
       stations: stations,
+      logoLeft: logoLeft,
+      landingKey: landingKey,
+      hideMark: hideMark,
       failed: failed,
       stationId: at,
       clock: () => now ?? _tuesday,
       onOpen: taps.opened.add,
       onReviews: () => taps.reviews++,
       onPump: (s) => taps.pumps.add(s.place.id),
-      onShare: () {},
-      onReport: () {},
+      onShare: () => taps.shares++,
+      onReport: () => taps.reports++,
       onRetry: () async => taps.retries++,
     ),
     text: text,
@@ -115,6 +122,55 @@ String _status(WidgetTester tester) =>
     tester.widget<Text>(byKey('station-status')).data!;
 
 void main() {
+  testWidgets(
+    'the station keeps a single measurable mark as its banner becomes the return pill',
+    (tester) async {
+      final landing = GlobalKey();
+      final hidden = ValueNotifier(true);
+      addTearDown(hidden.dispose);
+      final taps = await _show(
+        tester,
+        [_station('a'), _station('b')],
+        size: const Size(390, 690),
+        logoLeft: true,
+        landingKey: landing,
+        hideMark: hidden,
+      );
+      final mark = byKey('business-header-mark');
+      final start = tester.getRect(mark);
+      expect(start.left, 25);
+      expect(start.width, 78);
+      expect(tester.getRect(find.byKey(landing)), start);
+      expect(byKey('station-water'), findsOneWidget);
+      expect(find.text('Star Fuel'), findsOneWidget);
+      final opacity = find.descendant(of: mark, matching: find.byType(Opacity));
+      expect(tester.widget<Opacity>(opacity.first).opacity, 0);
+      hidden.value = false;
+      await tester.pump();
+      expect(tester.widget<Opacity>(opacity.first).opacity, 1);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView))
+          .controller!;
+      scroll.jumpTo(scroll.position.maxScrollExtent);
+      await settle(tester);
+      final pill = byKey('store-return-to-top');
+      expect(tester.getSize(mark), const Size.square(36));
+      expect(tester.getRect(pill).contains(tester.getCenter(mark)), isTrue);
+      expect(find.text('Star Fuel'), findsOneWidget);
+      await tester.tap(find.byTooltip('Share station'));
+      await tester.tap(find.byTooltip('Report station'));
+      expect(taps.shares, 1);
+      expect(taps.reports, 1);
+      await tester.tap(pill);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, 0);
+      expect(tester.getRect(mark), start);
+      await tapKey(tester, 'station-other-b');
+      await tapKey(tester, 'station-pump');
+      expect(taps.pumps, ['b']);
+    },
+  );
+
   testWidgets('open until when, and the way there is the main button', (
     tester,
   ) async {

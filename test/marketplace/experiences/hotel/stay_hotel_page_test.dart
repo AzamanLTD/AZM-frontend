@@ -17,6 +17,10 @@ import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show StoreWaterline;
+import 'package:azaman/storefront/providers/storefront_provider.dart'
+    show storefrontExperienceProvider;
 
 HotelRoom _room(
   String id,
@@ -104,6 +108,12 @@ void main() {
     required List<HotelRoom> rooms,
     Size size = const Size(390, 844),
     double scale = 1,
+    bool logoLeft = false,
+    bool reduceMotion = false,
+    GlobalKey? landingKey,
+    ValueNotifier<bool>? hideMark,
+    Widget? beforeRooms,
+    VoidCallback? onFollow,
     VoidCallback? onBook,
     void Function(HotelRoomTypeSummary)? onType,
   }) async {
@@ -117,16 +127,25 @@ void main() {
           storefrontHotelRoomsProvider(
             'BIZ-STAY01',
           ).overrideWith((ref) async => rooms),
+          storefrontExperienceProvider(
+            'biz-1',
+          ).overrideWith((ref) async => null),
         ],
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(
-              context,
-            ).copyWith(textScaler: TextScaler.linear(scale)),
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(scale),
+              disableAnimations: reduceMotion,
+            ),
             child: child!,
           ),
           home: StayHotelPage(
             business: _business(),
+            logoLeft: logoLeft,
+            landingKey: landingKey,
+            hideMark: hideMark,
+            beforeRooms: beforeRooms,
+            onToggleFollow: onFollow,
             photos: const [],
             locations: const [],
             isBookmarked: false,
@@ -149,6 +168,99 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
   }
+
+  testWidgets(
+    'one centred mark lands above the waves and shrinks into the name pill',
+    (tester) async {
+      final landing = GlobalKey();
+      final hidden = ValueNotifier(true);
+      addTearDown(hidden.dispose);
+      await pump(
+        tester,
+        rooms: [_room('1', 'Standard', ghs: '450.00')],
+        landingKey: landing,
+        hideMark: hidden,
+        onFollow: () {},
+      );
+      final face = find.byKey(landing);
+      final opacity = find.descendant(of: face, matching: find.byType(Opacity));
+      final initial = tester.getRect(face);
+      expect(tester.widget(face), isA<RepaintBoundary>());
+      expect(initial.center.dx, closeTo(195, .1));
+      expect(initial.width, 78);
+      expect(tester.widget<Opacity>(opacity).opacity, 0);
+      final seam = find.byKey(const Key('stay-waterline'));
+      expect(tester.widget<CustomPaint>(seam).painter, isA<StoreWaterline>());
+      expect(initial.bottom, lessThan(tester.getTopLeft(seam).dy));
+      hidden.value = false;
+      await tester.pump();
+      expect(tester.getRect(face), initial);
+      expect(tester.widget<Opacity>(opacity).opacity, 1);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView).first)
+          .controller!;
+      scroll.jumpTo(106);
+      await tester.pump();
+      expect(tester.getSize(face).width, allOf(greaterThan(36), lessThan(78)));
+      scroll.jumpTo(250);
+      await tester.pump();
+      final target = tester.getRect(
+        find.byKey(const Key('store-return-to-top')),
+      );
+      final pinned = tester.getRect(face);
+      expect(pinned.size, const Size.square(36));
+      expect(pinned.left, closeTo(target.left + 7, .1));
+      expect(pinned.center.dy, closeTo(target.center.dy, .1));
+      expect(find.byKey(const Key('business-header-mark')), findsOneWidget);
+      await tester.tapAt(pinned.center);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      await tester.pump();
+      expect(tester.getRect(face), initial);
+    },
+  );
+
+  testWidgets(
+    'left placement keeps events usable and reduced motion skips travel',
+    (tester) async {
+      final landing = GlobalKey();
+      var opened = false;
+      await pump(
+        tester,
+        size: const Size(320, 640),
+        rooms: [_room('1', 'Standard', ghs: '450.00')],
+        logoLeft: true,
+        landingKey: landing,
+        reduceMotion: true,
+        onFollow: () {},
+        beforeRooms: TextButton(
+          onPressed: () => opened = true,
+          child: const Text('Hotel events'),
+        ),
+      );
+      final face = find.byKey(landing);
+      expect(tester.getTopLeft(face).dx, 24);
+      expect(
+        tester.getBottomLeft(face).dy,
+        lessThan(tester.getTopLeft(find.text('Hotel events')).dy),
+      );
+      await tester.tap(find.text('Hotel events'));
+      expect(opened, isTrue);
+      final scroll = tester
+          .widget<CustomScrollView>(find.byType(CustomScrollView).first)
+          .controller!;
+      scroll.jumpTo(30);
+      await tester.pump();
+      expect(tester.getSize(face).width, 78);
+      scroll.jumpTo(160);
+      await tester.pump();
+      expect(tester.getSize(face).width, 36);
+      await tester.tap(find.byKey(const Key('store-return-to-top')));
+      await tester.pump();
+      expect(scroll.offset, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'hotel and room Wi-Fi have a single label without a room caveat',

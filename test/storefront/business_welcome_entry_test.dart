@@ -30,7 +30,8 @@ import '../support/fixed_tier_support.dart';
 const _bizId = 'BIZ-WELCOME';
 const _profileId = 'profile-one';
 
-StoreWelcome _published() => StoreWelcome.fromExperience(const {
+StoreWelcome _published([bool left = false]) => StoreWelcome.fromExperience({
+  if (left) 'welcomePlacement': 'left',
   'welcome': {
     'version': 1,
     'template': 'curtain',
@@ -135,6 +136,8 @@ Future<ValueNotifier<int>> _open(
   WidgetTester tester, {
   String category = 'FOOD_BEVERAGE',
   bool published = true,
+  bool left = false,
+  AzTier tier = AzTier.still,
   bool paused = false,
   bool preview = false,
   bool fromProfile = false,
@@ -150,7 +153,7 @@ Future<ValueNotifier<int>> _open(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        fixedTier(AzTier.still),
+        fixedTier(tier),
         apiClientProvider.overrideWithValue(client),
         storefrontServiceProvider.overrideWithValue(
           StorefrontService(apiClient: client),
@@ -186,7 +189,7 @@ Future<ValueNotifier<int>> _open(
           builder: (_, _, _) => BusinessProfileScreen(
             bizId: _bizId,
             service: service,
-            publishedWelcome: published ? _published() : null,
+            publishedWelcome: published ? _published(left) : null,
             asPreview: preview,
             initialProductId: productId,
           ),
@@ -199,6 +202,35 @@ Future<ValueNotifier<int>> _open(
 }
 
 void main() {
+  for (final left in [true, false]) {
+    testWidgets('a single mark travels to the measured banner for left=$left', (
+      tester,
+    ) async {
+      await _open(tester, left: left, tier: AzTier.full);
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tap(find.text('Browse the menu'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 340));
+      final flight = find.byKey(const Key('welcome-flying-mark'));
+      expect(flight, findsOneWidget);
+      final halfway = tester.getRect(flight);
+      expect(halfway.width, lessThan(106));
+      final target = find.byKey(const Key('business-header-mark'));
+      expect(target, findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 360));
+      final landed = tester.getRect(flight);
+      expect((landed.center - tester.getCenter(target)).distance, lessThan(8));
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(flight, findsNothing);
+      expect(find.byKey(const Key('welcome-drain')), findsNothing);
+      expect(
+        tester.getCenter(target).dx,
+        left ? lessThan(110) : closeTo(195, 1),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final (reason, published, paused, preview) in [

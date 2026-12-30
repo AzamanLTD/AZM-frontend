@@ -26,7 +26,9 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/merchant_identity.dart' show storefrontInitials;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -39,11 +41,7 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show
-        StoreIdentityPill,
-        StoreCoverClipper,
-        StorePortrait,
-        storefrontCoverHeroTag;
+    show StoreIdentityPill, StoreWaterline, storefrontCoverHeroTag;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart'
@@ -144,6 +142,9 @@ class StayHotelPage extends ConsumerStatefulWidget {
   const StayHotelPage({
     super.key,
     required this.business,
+    this.logoLeft = false,
+    this.landingKey,
+    this.hideMark,
     required this.photos,
     required this.locations,
     required this.isBookmarked,
@@ -165,6 +166,9 @@ class StayHotelPage extends ConsumerStatefulWidget {
   });
 
   final BusinessProfile business;
+  final bool logoLeft;
+  final GlobalKey? landingKey;
+  final ValueListenable<bool>? hideMark;
 
   /// Cover and showcase photos, best first (the first is the card's cover).
   final List<String> photos;
@@ -273,10 +277,52 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     final galleryHeight = math.min(size.height * 0.5, 252.0);
     // The shell already includes its navigation band in the bottom inset.
     final clearance = navBandClearance(context);
-    final tier = azTierOf(context, ref);
-    // Where the top bar turns solid: past the photo, or, with a design, as
-    // soon as the design starts to move under the buttons.
-    final barAt = design == null ? galleryHeight : 108.0;
+    final tier = MediaQuery.disableAnimationsOf(context)
+        ? AzTier.still
+        : azTierOf(context, ref);
+    final galleryFirst = design == null && widget.beforeRooms == null;
+    final barAt = galleryFirst ? math.max(100.0, galleryHeight - 40) : 104.0;
+    double progress() {
+      final offset = _scroll.hasClients ? _scroll.offset : 0.0;
+      final fraction = (offset / barAt).clamp(0.0, 1.0);
+      return switch (tier) {
+        AzTier.full => Curves.easeInOut.transform(fraction),
+        AzTier.lite => fraction,
+        AzTier.still => fraction < .5 ? 0 : 1,
+      };
+    }
+
+    Widget gallery() => Stack(
+      children: [
+        _Gallery(
+          photos: widget.photos,
+          heroTag: storefrontCoverHeroTag(b.id),
+          height: galleryHeight,
+          accent: colors.accent,
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 44,
+          child: IgnorePointer(
+            child: ListenableBuilder(
+              listenable: _scroll,
+              builder: (context, _) => CustomPaint(
+                key: const Key('stay-waterline'),
+                painter: StoreWaterline(
+                  front: colors.background,
+                  rear: Color.lerp(colors.background, colors.accent, .24)!,
+                  swell: tier == AzTier.full
+                      ? math.sin(progress() * math.pi)
+                      : 0,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
     final roomTypes = _Rooms(
       rooms: rooms,
       colors: colors,
@@ -320,7 +366,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                   child: SafeArea(
                     bottom: false,
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 56),
+                      padding: const EdgeInsets.only(top: 166),
                       child: events,
                     ),
                   ),
@@ -328,31 +374,21 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
               if (design == null)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(12, safeTop + 8, 12, 0),
-                    child: Stack(
-                      children: [
-                        ClipPath(
-                          clipper: const StoreCoverClipper(),
-                          child: _Gallery(
-                            photos: widget.photos,
-                            heroTag: storefrontCoverHeroTag(b.id),
-                            height: galleryHeight,
-                            accent: colors.accent,
-                          ),
-                        ),
-                        Positioned(
-                          left: 0,
-                          bottom: 0,
-                          child: StorePortrait(business: b, colors: colors),
-                        ),
-                      ],
+                    padding: EdgeInsets.only(
+                      top: galleryFirst ? safeTop + 8 : 0,
                     ),
+                    child: gallery(),
                   ),
                 )
               else ...[
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(20, safeTop + 76, 20, 14),
+                    padding: EdgeInsets.fromLTRB(
+                      20,
+                      widget.beforeRooms == null ? safeTop + 166 : 12,
+                      20,
+                      14,
+                    ),
                     child: _DesignHead(
                       business: b,
                       colors: colors,
@@ -396,12 +432,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                       padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
                       child: ClipRRect(
                         borderRadius: AzRadius.brXl,
-                        child: _Gallery(
-                          photos: widget.photos,
-                          heroTag: storefrontCoverHeroTag(b.id),
-                          height: galleryHeight,
-                          accent: colors.accent,
-                        ),
+                        child: gallery(),
                       ),
                     ),
                   ),
@@ -498,91 +529,141 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
               ),
             ],
           ),
-          // Top controls: solid round buttons; the bar fills once the photo
-          // has scrolled away so the title stays readable.
           Positioned(
             left: 0,
             right: 0,
             top: 0,
-            child: ListenableBuilder(
-              listenable: _scroll,
-              builder: (context, child) {
-                final scroll = _scroll.hasClients ? _scroll.offset : 0.0;
-                final p = ((scroll - barAt + 96) / 40).clamp(0.0, 1.0);
-                final progress = tier == AzTier.still
-                    ? (p < .5 ? 0.0 : 1.0)
-                    : p;
-                final solidBar = progress > 0;
-                return Container(
-                  padding: EdgeInsets.fromLTRB(
-                    solidBar ? 12 : 22,
-                    safeTop + (solidBar ? 6 : 18),
-                    solidBar ? 12 : 22,
-                    8,
-                  ),
-                  color: colors.background.withValues(alpha: progress),
-                  child: Row(
-                    children: [
-                      _RoundButton(
-                        key: const Key('stay-back'),
-                        icon: HugeIconsStroke.arrowLeft01,
-                        label: 'Back',
-                        onTap: widget.onBack,
-                        colors: colors,
-                      ),
-                      Expanded(
-                        child: solidBar
-                            ? IgnorePointer(
-                                ignoring: progress < .5,
-                                child: Opacity(
-                                  opacity: progress,
-                                  child: Center(
-                                    child: StoreIdentityPill(
-                                      business: b,
-                                      colors: colors,
-                                      controller: _scroll,
-                                    ),
-                                  ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final follow = widget.onToggleFollow != null;
+                // The follow button and gap occupy an extra 56 on the right.
+                final pillWidth = (width - (follow ? 192 : 136)).clamp(
+                  0.0,
+                  212.0,
+                );
+                final pillLeft = (width - pillWidth) / 2 - (follow ? 28 : 0);
+                final start = widget.logoLeft ? 24.0 : (width - 78) / 2;
+                final hidden = widget.hideMark;
+                final face = _HotelMark(business: b, colors: colors, size: 78);
+                return ListenableBuilder(
+                  listenable: _scroll,
+                  child: hidden == null
+                      ? face
+                      : ValueListenableBuilder<bool>(
+                          valueListenable: hidden,
+                          child: face,
+                          builder: (_, hide, child) =>
+                              Opacity(opacity: hide ? 0 : 1, child: child),
+                        ),
+                  builder: (context, child) {
+                    final pin = progress();
+                    final fade = ((pin - .56) / .39).clamp(0.0, 1.0);
+                    final solidBar = fade > 0;
+                    final side = 78.0 - 42.0 * pin;
+                    final slide = widget.logoLeft ? pin * (2 - pin) : pin;
+                    return Stack(
+                      key: design == null
+                          ? null
+                          : const Key('stay-design-head'),
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          padding: EdgeInsets.fromLTRB(12, safeTop + 6, 12, 8),
+                          color: colors.background.withValues(alpha: fade),
+                          child: Row(
+                            children: [
+                              _RoundButton(
+                                key: const Key('stay-back'),
+                                icon: HugeIconsStroke.arrowLeft01,
+                                label: 'Back',
+                                onTap: widget.onBack,
+                                colors: colors,
+                              ),
+                              Expanded(
+                                child: solidBar
+                                    ? IgnorePointer(
+                                        ignoring: fade < .5,
+                                        child: Opacity(
+                                          opacity: fade,
+                                          child: Center(
+                                            child: SizedBox(
+                                              width: pillWidth,
+                                              child: StoreIdentityPill(
+                                                business: b,
+                                                colors: colors,
+                                                controller: _scroll,
+                                                reservePortrait: true,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      )
+                                    : const SizedBox.shrink(),
+                              ),
+                              if (follow) ...[
+                                _RoundButton(
+                                  key: const Key('storefront-follow'),
+                                  icon: widget.isFollowing
+                                      ? HugeIconsStroke.tick02
+                                      : HugeIconsStroke.userAdd01,
+                                  label: widget.isFollowing
+                                      ? 'Following'
+                                      : 'Follow',
+                                  onTap: widget.onToggleFollow!,
+                                  colors: colors,
                                 ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                      if (widget.onToggleFollow != null) ...[
-                        _RoundButton(
-                          key: const Key('storefront-follow'),
-                          icon: widget.isFollowing
-                              ? HugeIconsStroke.tick02
-                              : HugeIconsStroke.userAdd01,
-                          label: widget.isFollowing ? 'Following' : 'Follow',
-                          onTap: widget.onToggleFollow!,
-                          colors: colors,
+                                const SizedBox(width: 8),
+                              ],
+                              if (!solidBar) ...[
+                                _RoundButton(
+                                  key: const Key('stay-share'),
+                                  icon: HugeIconsStroke.share01,
+                                  label: 'Share',
+                                  onTap: widget.onShare,
+                                  colors: colors,
+                                ),
+                                const SizedBox(width: 8),
+                              ],
+                              _RoundButton(
+                                key: const Key('stay-save'),
+                                icon: widget.isBookmarked
+                                    ? HugeIconsSolid.favourite
+                                    : HugeIconsStroke.favourite,
+                                label: widget.isBookmarked
+                                    ? 'Remove from saved'
+                                    : 'Save',
+                                onTap: widget.onToggleBookmark,
+                                colors: colors,
+                                tint: widget.isBookmarked
+                                    ? colors.danger
+                                    : null,
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(width: 8),
-                      ],
-                      if (!solidBar) ...[
-                        _RoundButton(
-                          key: const Key('stay-share'),
-                          icon: HugeIconsStroke.share01,
-                          label: 'Share',
-                          onTap: widget.onShare,
-                          colors: colors,
+                        // The same measured face travels from the cover into
+                        // the 36-point slot seven points inside the name pill.
+                        Positioned(
+                          left: start + (pillLeft + 7 - start) * slide,
+                          top: safeTop + 76 - 64 * pin,
+                          width: side,
+                          height: side,
+                          child: IgnorePointer(
+                            child: ExcludeSemantics(
+                              child: RepaintBoundary(
+                                key: widget.landingKey,
+                                child: FittedBox(
+                                  key: const Key('business-header-mark'),
+                                  child: child,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                        const SizedBox(width: 8),
                       ],
-                      _RoundButton(
-                        key: const Key('stay-save'),
-                        icon: widget.isBookmarked
-                            ? HugeIconsSolid.favourite
-                            : HugeIconsStroke.favourite,
-                        label: widget.isBookmarked
-                            ? 'Remove from saved'
-                            : 'Save',
-                        onTap: widget.onToggleBookmark,
-                        colors: colors,
-                        tint: widget.isBookmarked ? colors.danger : null,
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 );
               },
             ),
@@ -933,6 +1014,19 @@ class _HotelMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final b = business;
+    final logo = b.logoUrl?.trim();
+    final initial = ColoredBox(
+      color: colors.accent,
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            storefrontInitials(b.businessName),
+            style: AzText.titleL.copyWith(color: _inkOn(colors.accent)),
+          ),
+        ),
+      ),
+    );
     return ClipPath(
       clipper: ShapeBorderClipper(
         shape: ContinuousRectangleBorder(
@@ -941,19 +1035,17 @@ class _HotelMark extends StatelessWidget {
       ),
       child: SizedBox.square(
         dimension: size,
-        child: b.logoUrl == null
-            ? ColoredBox(
-                color: colors.accent,
-                child: Center(
-                  child: Text(
-                    b.businessName.isEmpty
-                        ? '—'
-                        : b.businessName.characters.first.toUpperCase(),
-                    style: AzText.titleL.copyWith(color: _inkOn(colors.accent)),
-                  ),
+        child: logo == null || logo.isEmpty
+            ? initial
+            : ColoredBox(
+                color: colors.background,
+                child: AzamanNetworkImage(
+                  imageUrl: logo,
+                  fit: BoxFit.contain,
+                  placeholder: (_, _) => initial,
+                  errorWidget: (_, _, _) => initial,
                 ),
-              )
-            : AzamanNetworkImage(imageUrl: b.logoUrl, fit: BoxFit.cover),
+              ),
       ),
     );
   }
@@ -972,12 +1064,7 @@ class _DesignHead extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Row(
-    key: const Key('stay-design-head'),
     children: [
-      ExcludeSemantics(
-        child: _HotelMark(business: business, colors: colors, size: 40),
-      ),
-      const SizedBox(width: 12),
       if (namedInHero)
         const Spacer()
       else
