@@ -193,10 +193,13 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
   }
 
   Future<void> _scan(List<TillProduct> shelf) async {
+    final phone = _phone;
     final code =
         await (widget.scanner?.call(context) ??
             scanAtTill(context, title: 'Scan a barcode'));
-    if (code != null && mounted) await _lookup(code, shelf, typed: false);
+    if (code == null || !mounted) return;
+    if (isCustomerCode(code) && !identical(phone, _phone)) return;
+    await _lookup(code, shelf, typed: false);
   }
 
   /// The customer's phone, in a real shop.
@@ -209,7 +212,9 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
       await phone.connect(
         code,
         branchId: ref.read(tillBranchProvider(widget.workplaceId)).valueOrNull,
+        current: () => mounted && identical(_phone, phone),
       );
+      if (!mounted) return;
       _search.clear();
       HapticFeedback.mediumImpact();
       _say(null);
@@ -247,6 +252,8 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     if (cart.isEmpty) return;
     final service = ref.read(tillServiceProvider(store));
     final branch = ref.read(tillBranchProvider(store)).asData?.value;
+    final phone = _phone;
+    final nearbyBranch = phone?.presenceBranch;
     final account = ref.read(authProvider).user?.id;
     final authorised = ref.read(staffAccessProvider).asData?.value;
     // The modal can outlive the station or the entire Work tab.
@@ -276,6 +283,12 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
           : !branches.any((b) => b.id == branch)) {
         return false;
       }
+      if (nearbyBranch != null &&
+          (available.hasError ||
+              !branches.any((b) => b.id == nearbyBranch) ||
+              !identical(phone, _phone))) {
+        return false;
+      }
       return ref.read(tillCartProvider(store)).saleKey == cart.saleKey;
     }
 
@@ -290,10 +303,10 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         service: service,
         cart: cart,
         poll: widget.poll,
-        branchId: branch,
+        branchId: branch ?? nearbyBranch,
         stillCurrent: stillCurrent,
         mayUndo: _mayUndo,
-        phone: _phone,
+        phone: phone,
       ),
     );
     if (done == true &&

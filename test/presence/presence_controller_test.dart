@@ -497,6 +497,7 @@ void main() {
       final outcome = await h.controller.runWorkerTest();
       expect(outcome, isA<ScanFound>());
       expect(h.scanner.scannedPurposes, [PresenceScanPurpose.workerTest]);
+      expect(h.scanner.permissionRequests, [true]);
       expect(
         events,
         isEmpty,

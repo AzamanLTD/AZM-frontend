@@ -1498,6 +1498,14 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       name: AzRouteNames.businessProfile,
       builder: (_, state) => BusinessProfileScreen(
         bizId: state.pathParameters['bizId']!,
+        nearbyTill: switch (state.extra) {
+          {
+            'nearbyBusiness': String business,
+            'nearbyLocation': String location,
+          } =>
+            (businessId: business, locationId: location),
+          _ => null,
+        },
         initialProductId: state.uri.queryParameters['product'],
         initialRoomId: state.uri.queryParameters['room'],
       ),

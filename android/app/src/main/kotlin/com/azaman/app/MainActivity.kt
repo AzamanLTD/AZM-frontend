@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -16,6 +17,10 @@ class MainActivity : FlutterFragmentActivity() {
     private var photoStudio: PhotoStudioChannel? = null
     private var readText: ReadTextChannel? = null
     private val incoming = IncomingAlert(this)
+    private var presence: PresenceBleChannel? = null
+    private val presencePermissions = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants -> presence?.onPermissions(grants) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // A phone starts upright. A tablet (and an open foldable) turns freely.
@@ -28,6 +33,9 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        presence = PresenceBleChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
+            presencePermissions.launch(it)
+        }
         photoStudio = PhotoStudioChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // The phone's own time zone, for quiet hours: lib/services/phone_notices.dart.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_CHANNEL)
@@ -93,13 +101,26 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        presence?.resume()
+    }
+
     override fun onPause() {
+        presence?.pause()
         incoming.stop()
         super.onPause()
     }
 
+    override fun onStop() {
+        presence?.stop()
+        super.onStop()
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         incoming.stop()
+        presence?.dispose()
+        presence = null
         photoStudio?.dispose()
         photoStudio = null
         readText?.dispose()

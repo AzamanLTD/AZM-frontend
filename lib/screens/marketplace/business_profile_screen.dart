@@ -100,6 +100,10 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/my_invoices_screen.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/presence_session_controller.dart';
+import 'package:azaman/screens/presence/presence_sheet.dart';
+import 'package:azaman/services/presence/presence_session.dart';
+import 'package:azaman/till_phone/till_phone_data.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/screens/marketplace/invoice_detail_screen.dart';
 import 'package:azaman/screens/marketplace/business_book_tab.dart';
@@ -136,6 +140,7 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
   final VoidCallback? onOpenSections;
   final String? initialProductId;
   final String? initialRoomId;
+  final NearbyTill? nearbyTill;
 
   /// The branch of a fuel business to show first.
   final String? initialStationId;
@@ -158,6 +163,7 @@ class BusinessProfileScreen extends ConsumerStatefulWidget {
     this.onOpenSections,
     this.initialProductId,
     this.initialRoomId,
+    this.nearbyTill,
     this.initialStationId,
     this.service,
     this.asPreview = false,
@@ -1533,7 +1539,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   /// to pay, reviews.
   List<StorefrontAction> _headerActions(BusinessProfile business) {
     final route = storePrimaryRoute(business);
+    final till = widget.nearbyTill;
     return [
+      if (!widget.asPreview &&
+          till != null &&
+          till.businessId == business.id &&
+          till.locationId.isNotEmpty &&
+          ref.watch(presenceVisibleProvider) &&
+          ref.watch(tillMemberProvider) != null)
+        StorefrontAction(
+          label: 'Check this till',
+          icon: HugeIconsStroke.radar03,
+          onTap: () => checkNearbyTill(context, ref, till),
+        ),
       if (widget.onOpenSections case final open?)
         StorefrontAction(
           label: 'Store sections',

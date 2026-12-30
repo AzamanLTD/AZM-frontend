@@ -18,6 +18,8 @@
 // never navigates to a string the server sent.
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,12 +29,18 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/work/work_shell_screen.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
+import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/till_phone/till_phone_data.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_toggle.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/az_loading.dart';
+
+part 'nearby_receipt.dart';
 
 /// Opens the sheet and, unless [startCheck] is false, starts a check.
 Future<void> showPresenceSheet(BuildContext context, {bool startCheck = true}) {
@@ -46,9 +54,10 @@ Future<void> showPresenceSheet(BuildContext context, {bool startCheck = true}) {
 }
 
 class PresenceSheet extends ConsumerStatefulWidget {
-  const PresenceSheet({super.key, this.startCheck = true});
+  const PresenceSheet({super.key, this.startCheck = true, this.nearbyTill});
 
   final bool startCheck;
+  final NearbyTill? nearbyTill;
 
   @override
   ConsumerState<PresenceSheet> createState() => _PresenceSheetState();
@@ -58,6 +67,7 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
   bool _shareWithVenue = false;
   bool _shareSeeded = false;
   bool _saving = false;
+  late NearbyTill? _expectedTill = widget.nearbyTill;
 
   @override
   void initState() {
@@ -85,7 +95,7 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
 
   Future<void> _retry() async {
     AzamanHaptics.nav();
-    await _controller.rescan();
+    await _controller.rescan(requestBluetooth: true);
   }
 
   Future<void> _stop() async {
@@ -119,6 +129,9 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
       dark: dark,
     );
     final state = ref.watch(presenceSessionControllerProvider);
+    ref.listen(tillMemberProvider, (_, _) {
+      if (ModalRoute.isCurrentOf(context) == true) _close();
+    });
 
     // Presence went off while the sheet was open: close quietly.
     ref.listen<PresenceSessionState>(presenceSessionControllerProvider, (
@@ -153,43 +166,45 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
           duration: duration,
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ColoredBox(
-                key: const ValueKey('presence-sheet-upper'),
-                color: tone.upperFill,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 36,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: tone.upper.border,
-                            borderRadius: BorderRadius.circular(2),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ColoredBox(
+                  key: const ValueKey('presence-sheet-upper'),
+                  color: tone.upperFill,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 36,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: tone.upper.border,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 18),
-                      upper,
-                    ],
+                        const SizedBox(height: 18),
+                        upper,
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              ColoredBox(
-                key: const ValueKey('presence-sheet-lower'),
-                color: tone.lowerFill,
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
-                  child: lower,
+                ColoredBox(
+                  key: const ValueKey('presence-sheet-lower'),
+                  color: tone.lowerFill,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 16 + bottomInset),
+                    child: lower,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -199,6 +214,29 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
   (Widget, Widget) _content(PresenceSessionState state, _SheetTone tone) {
     switch (state) {
       case PresenceSessionPlaced(:final session):
+        final hint = _expectedTill;
+        if (hint != null &&
+            (!session.receiptLocation ||
+                session.businessId != hint.businessId ||
+                session.locationId != hint.locationId ||
+                !session.expiresAt!.isAfter(DateTime.now()))) {
+          return (
+            _Headline(
+              tone: tone,
+              icon: HugeIconsStroke.locationOffline01,
+              title: 'We couldn’t confirm this branch',
+              subtitle:
+                  _controller.bluetoothIssue ??
+                  'Try again near the till or show your shopping code.',
+            ),
+            _PrimaryButton(
+              key: const ValueKey('presence-retry'),
+              tone: tone,
+              label: 'Try again',
+              onTap: _retry,
+            ),
+          );
+        }
         return (
           _Identity(
             tone: tone,
@@ -210,6 +248,19 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
             tone: tone,
             session: session,
             onOpen: (route) => _open(route, session: session),
+            onReview: (id) => _open(AzRoutes.tillBasket(id)),
+            onCheckTill: () {
+              if (!identical(_controller.session, session) ||
+                  !ref.read(presenceVisibleProvider) ||
+                  ref.read(tillMemberProvider) == null) {
+                return;
+              }
+              _expectedTill = (
+                businessId: session.businessId,
+                locationId: session.locationId,
+              );
+              unawaited(_retry());
+            },
             onStop: _stop,
           ),
         );
@@ -240,7 +291,10 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
             tone: tone,
             icon: HugeIconsStroke.locationOffline01,
             title: 'We couldn’t place you',
-            subtitle: 'No Azaman place matched where you are right now.',
+            subtitle: _expectedTill == null
+                ? 'No Azaman place matched where you are right now.'
+                : _controller.bluetoothIssue ??
+                      'Try again near the till or show your shopping code.',
           ),
           _NotPlacedPanel(
             tone: tone,
@@ -749,17 +803,21 @@ class _QuietButton extends StatelessWidget {
   }
 }
 
-class _CustomerActions extends StatelessWidget {
+class _CustomerActions extends ConsumerWidget {
   const _CustomerActions({
     required this.tone,
     required this.session,
     required this.onOpen,
+    required this.onReview,
+    required this.onCheckTill,
     required this.onStop,
   });
 
   final _SheetTone tone;
   final PresenceSession session;
   final ValueChanged<String> onOpen;
+  final ValueChanged<String> onReview;
+  final VoidCallback onCheckTill;
   final VoidCallback onStop;
 
   static IconData _icon(PresenceActionType type) => switch (type) {
@@ -779,7 +837,7 @@ class _CustomerActions extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final rows = <Widget>[];
     for (final action in session.actions) {
       final route = presenceActionRoute(action, session);
@@ -817,11 +875,38 @@ class _CustomerActions extends StatelessWidget {
         );
       }
     }
+    final member =
+        session.customerAtBranch &&
+            session.expiresAt!.isAfter(DateTime.now()) &&
+            ref.watch(presenceVisibleProvider)
+        ? ref.watch(tillMemberProvider)
+        : null;
+    final signedIn = member != null && member.trim().isNotEmpty;
+    if (signedIn && session.method != PresenceMatchMethod.beacon) {
+      rows.add(
+        _Row(
+          key: const ValueKey('presence-check-till'),
+          tone: tone,
+          icon: HugeIconsStroke.radar03,
+          label: 'Check this till',
+          detail: 'Use Bluetooth to check this branch for a digital receipt.',
+          onTap: onCheckTill,
+        ),
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (rows.isNotEmpty) _Group(tone: tone, children: rows),
+        if (signedIn && session.receiptLocation)
+          _NearbyReceipt(
+            key: ValueKey((member, session)),
+            member: member,
+            session: session,
+            tone: tone,
+            onReview: onReview,
+          ),
         const SizedBox(height: 6),
         _QuietButton(
           key: const ValueKey('presence-stop'),

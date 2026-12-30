@@ -260,6 +260,7 @@ void main() {
         isTrue,
       );
       expect(rig.location.calls, [true]);
+      expect(rig.scanner.permissionRequests, [true]);
       expect(rig.state, isA<PresenceSessionPlaced>());
     });
 
@@ -285,6 +286,7 @@ void main() {
       addTearDown(rig.dispose);
       await rig.controller.rescan();
       expect(rig.location.calls, [false]);
+      expect(rig.scanner.permissionRequests, [false]);
     });
 
     test(
@@ -312,7 +314,7 @@ void main() {
   });
 
   group('resolve', () {
-    test('the placeholder scanner never blocks: resolves on venue signals '
+    test('unsupported scanning never blocks: resolves on venue signals '
         'and GPS with no observations', () async {
       final rig = Rig.create(session: customerSession());
       addTearDown(rig.dispose);
@@ -328,7 +330,7 @@ void main() {
       expect(state.session.venueName, 'Kofi’s Kitchen');
     });
 
-    test('the production scanner is the documented placeholder', () async {
+    test('a host without the Android scanner stays unsupported', () async {
       const scanner = PlatformPresenceScanner();
       expect(PlatformPresenceScanner.scansBeacons, isFalse);
       expect(
@@ -372,6 +374,22 @@ void main() {
       expect((rig.state as PresenceSessionNotPlaced).scannerSupported, isFalse);
     });
 
+    test(
+      'leaving the foreground discards the check before GPS or resolve',
+      () async {
+        final rig = Rig.create(scenario: FakePresenceScenario.manual);
+        addTearDown(rig.dispose);
+        final check = rig.controller.rescan(requestBluetooth: true);
+        await Future<void>.delayed(Duration.zero);
+        expect(rig.scanner.permissionRequests, [true]);
+        rig.scanner.completeManual(0, scanInterrupted);
+        await check;
+        expect(rig.state, isA<PresenceSessionIdle>());
+        expect(rig.location.calls, isEmpty);
+        expect(rig.gateway.resolveCalls, 0);
+      },
+    );
+
     test('a spent challenge is replaced once, not looped', () async {
       final rig = Rig.create(session: customerSession());
       addTearDown(rig.dispose);
@@ -383,9 +401,10 @@ void main() {
             PresenceSessionState
           >((ref) => PresenceSessionController(ref, gateway: gateway));
       final controller = rig.container.read(provider.notifier);
-      await controller.rescan();
+      await controller.rescan(requestBluetooth: true);
       expect(refusals, 1);
       expect(rig.gateway.challengeCalls, 2);
+      expect(rig.scanner.permissionRequests, [true, false]);
       expect(controller.state, isA<PresenceSessionPlaced>());
     });
 

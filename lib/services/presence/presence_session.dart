@@ -24,6 +24,8 @@ import 'package:azaman/router/route_registry.dart';
 /// a lower version than the server asks for.
 const int kPresenceConsentVersion = 1;
 
+typedef NearbyTill = ({String businessId, String locationId});
+
 /// GET /presence/status. Always answers, even when presence is switched off.
 @immutable
 class PresenceStatus {
@@ -221,6 +223,21 @@ class PresenceSession {
 
   bool get isStaff => role == PresenceRole.staff;
 
+  /// Only a server-matched customer at this specific beacon location can
+  /// ask a till to find them. GPS and an open tab are not interchangeable.
+  bool get customerAtBranch =>
+      role == PresenceRole.customer &&
+      staff == null &&
+      _safeId.hasMatch(id) &&
+      _safeId.hasMatch(businessId) &&
+      _safeId.hasMatch(locationId) &&
+      expiresAt != null;
+
+  bool get receiptLocation =>
+      customerAtBranch &&
+      method == PresenceMatchMethod.beacon &&
+      signal == PresenceSignal.beacon;
+
   /// The name to show: the business, else the branch.
   String get venueName =>
       businessName.trim().isNotEmpty ? businessName : (branchName ?? '');
@@ -228,6 +245,8 @@ class PresenceSession {
   static PresenceSession? maybeFromJson(Object? raw) {
     if (raw is! Map) return null;
     final json = Map<String, dynamic>.from(raw);
+    if (json['role'] != 'CUSTOMER' && json['role'] != 'STAFF') return null;
+    if (json['role'] == 'CUSTOMER' && json['staff'] != null) return null;
     final role = PresenceRole.fromWire(json['role'] as String?);
     final actions = <PresenceAction>[
       if (role == PresenceRole.customer)
