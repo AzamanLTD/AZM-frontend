@@ -13,6 +13,8 @@ import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import '../support/pickup_staff.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
@@ -275,6 +277,26 @@ void main() {
           'success': false,
           'order': {..._order('east'), 'stage': 'HANDED_OVER'},
         },
+        {
+          'success': true,
+          'order': {
+            ..._order('east'),
+            'stage': 'HANDED_OVER',
+            'pickupLocked': true,
+          },
+        },
+        {
+          'success': true,
+          'order': {'id': 'o-east', 'stage': 'HANDED_OVER'},
+        },
+        {
+          'success': true,
+          'order': {
+            ..._order('east'),
+            'stage': 'HANDED_OVER',
+            'store': {'id': 'west'},
+          },
+        },
       ]) {
         api.handoverReply = reply;
         await expectLater(
@@ -282,7 +304,7 @@ void main() {
           throwsFormatException,
         );
       }
-      expect(api.calls, hasLength(3));
+      expect(api.calls, hasLength(6));
     });
 
     test('every staff call names its store', () async {
@@ -417,6 +439,8 @@ void main() {
             themeProvider.overrideWith((ref) => ThemeProvider()),
             apiClientProvider.overrideWithValue(api),
             activeWorkplaceProvider.overrideWith((ref) => 'picked'),
+            if (child is ShopStaffOrdersScreen && child.canWork)
+              authProvider.overrideWith((_) => PickupStaff()),
           ],
           child: MaterialApp(home: child),
         ),

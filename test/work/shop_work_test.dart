@@ -16,6 +16,7 @@ import 'package:azaman/demo/handlers/work_shop_handlers.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import '../support/pickup_staff.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
@@ -340,6 +341,8 @@ void main() {
           overrides: [
             themeProvider.overrideWith((ref) => ThemeProvider()),
             apiClientProvider.overrideWithValue(_demoApi()),
+            if (child is WorkPickupsTab && child.canWork)
+              authProvider.overrideWith((_) => PickupStaff()),
           ],
           child: MaterialApp(
             home: Scaffold(body: SingleChildScrollView(child: child)),

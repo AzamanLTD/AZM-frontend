@@ -26,6 +26,9 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'package:azaman/business_kit/picture_row.dart';
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/business_orders/cancel_steps.dart';
 import 'package:azaman/business_orders/order_screen.dart';
 import 'package:azaman/business_orders/order_words.dart';
@@ -233,18 +236,30 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
         MaterialPageRoute(builder: (_) => const _PickupScanPage()),
       );
 
-  Future<void> _handOver(ShopOrderView? order, {String? prefill}) async {
+  Future<void> _handOver(ShopOrderView order, {String? prefill}) async {
     final store = widget.workplaceId;
+    final worker = pickupWorker(ref.read(authProvider));
     final done = await showShopHandoverSheet(
       context,
       ref,
       order,
       workplaceId: store,
+      canWork: () =>
+          mounted &&
+          widget.canWork &&
+          widget.workplaceId == store &&
+          !_busy.contains(order.id),
       prefill: prefill,
       scanner: _scan,
     );
-    if (!mounted) return;
+    if (!mounted ||
+        store != widget.workplaceId ||
+        !widget.canWork ||
+        worker != pickupWorker(ref.read(authProvider))) {
+      return;
+    }
     ref.invalidate(staffShopOrdersProvider(store));
+    ref.invalidate(staffDoneShopOrdersProvider(store));
     if (done != null) {
       AzamanHaptics.confirm();
       ScaffoldMessenger.of(
@@ -255,20 +270,36 @@ class _ShopStaffOrdersScreenState extends ConsumerState<ShopStaffOrdersScreen> {
 
   /// The QR alone names the order: scan first, then confirm.
   Future<void> _scanAny() async {
+    final store = widget.workplaceId;
+    final worker = pickupWorker(ref.read(authProvider));
+    if (!widget.canWork || worker == null) return;
     final text = await _scan(context);
-    if (text == null || !mounted) return;
+    if (text == null ||
+        !mounted ||
+        !_seen ||
+        !widget.canWork ||
+        widget.workplaceId != store ||
+        worker != pickupWorker(ref.read(authProvider))) {
+      return;
+    }
     final read = readPickupInput(text);
-    if (read?.orderId == null) {
+    if (read == null || read.orderId == null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(azMessage('That is not an Azaman pickup QR.'));
       return;
     }
-    final orders =
-        ref.read(staffShopOrdersProvider(widget.workplaceId)).asData?.value ??
-        const [];
-    final order = orders.where((o) => o.id == read!.orderId).firstOrNull;
-    await _handOver(order, prefill: read!.text);
+    final order = _boardOrder(ref, store, read.orderId!);
+    if (order == null || !order.canRelease) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        azMessage(
+          order?.pickupLocked == true ? pickupLockedHint : _reviewPickup,
+        ),
+      );
+      ref.invalidate(staffShopOrdersProvider(store));
+      return;
+    }
+    await _handOver(order, prefill: read.text);
   }
 
   @override
@@ -806,9 +837,13 @@ class _OrderTile extends StatelessWidget {
               style: AzText.body.copyWith(color: ink),
             ),
           ],
+          if (canWork && order.pickupLocked && !order.handedOver) ...[
+            const SizedBox(height: 8),
+            Text(pickupLockedHint, style: AzText.bodyS.copyWith(color: ink)),
+          ],
           if (canWork &&
               chosen == null &&
-              (next != null || order.canHandOver)) ...[
+              (next != null || order.canRelease)) ...[
             const SizedBox(height: 12),
             Row(
               children: [
@@ -833,8 +868,8 @@ class _OrderTile extends StatelessWidget {
                       ),
                     ),
                   ),
-                if (next != null && order.canHandOver) const SizedBox(width: 8),
-                if (order.canHandOver)
+                if (next != null && order.canRelease) const SizedBox(width: 8),
+                if (order.canRelease)
                   Expanded(
                     child: OutlinedButton(
                       key: ValueKey('shop-order-handover-${order.id}'),
@@ -913,6 +948,28 @@ class FinishedOrdersPage extends ConsumerWidget {
   }
 }
 
+const _reviewPickup =
+    'Refresh the orders and check the order details before handing over.';
+const _uncertainPickup =
+    'Handover not confirmed. Check open and finished orders before trying again. Do not charge or release twice.';
+
+String? pickupWorker(AuthProvider auth) {
+  final user = auth.user;
+  return auth.isAuthenticated &&
+          !auth.sessionUnconfirmed &&
+          user != null &&
+          user.id.trim().isNotEmpty &&
+          user.token.isNotEmpty
+      ? user.id
+      : null;
+}
+
+ShopOrderView? _boardOrder(WidgetRef ref, String? store, String id) {
+  final list = ref.read(staffShopOrdersProvider(store));
+  if (list.hasError || list.isLoading) return null;
+  return list.asData?.value.where((o) => o.id == id).singleOrNull;
+}
+
 /// The hand-over sheet: the customer's six-digit code or QR, then the server
 /// decides. Shared by the store orders screen and the Work mode pickups tab.
 /// [workplaceId] is the store handing over; the sheet keeps it while open.
@@ -920,23 +977,83 @@ class FinishedOrdersPage extends ConsumerWidget {
 Future<ShopOrderView?> showShopHandoverSheet(
   BuildContext context,
   WidgetRef ref,
-  ShopOrderView? order, {
+  ShopOrderView order, {
+  required bool Function() canWork,
+  bool detail = false,
   String? workplaceId,
   String? prefill,
   Future<String?> Function(BuildContext)? scanner,
 }) {
+  final worker = pickupWorker(ref.read(authProvider));
+  bool allowed() {
+    if (!context.mounted ||
+        !canWork() ||
+        worker == null ||
+        pickupWorker(ref.read(authProvider)) != worker) {
+      return false;
+    }
+    if (workplaceId != null && ref.exists(handsProvider(workplaceId))) {
+      final access = ref.read(handsProvider(workplaceId));
+      if (access.isLoading ||
+          access.hasError ||
+          access.asData?.value.can('orders.manage') != true) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  String? check() {
+    if (!allowed()) return _reviewPickup;
+    ShopOrderView? latest;
+    if (detail) {
+      final read = ref.read(staffShopOrderProvider((workplaceId, order.id)));
+      if (!read.isLoading && !read.hasError) latest = read.asData?.value;
+    } else {
+      latest = _boardOrder(ref, workplaceId, order.id);
+    }
+    if (latest?.pickupLocked == true || order.pickupLocked) {
+      return pickupLockedHint;
+    }
+    if (latest == null ||
+        !latest.canRelease ||
+        !order.canRelease ||
+        (workplaceId != null &&
+            latest.storeId != null &&
+            latest.storeId != workplaceId) ||
+        !latest.matchesPickup(order) ||
+        latest.stage != order.stage ||
+        latest.payment != order.payment ||
+        latest.paymentState != order.paymentState ||
+        latest.courier != order.courier ||
+        latest.deliveryFee?.version != order.deliveryFee?.version ||
+        latest.branch?.id != order.branch?.id) {
+      return _reviewPickup;
+    }
+    return null;
+  }
+
+  final issue = check();
+  if (issue != null) {
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(issue));
+    return Future.value();
+  }
+  final api = ref.read(staffShopApiProvider(workplaceId));
   return showModalBottomSheet<ShopOrderView>(
     context: context,
     isScrollControlled: true,
     builder: (ctx) => _HandoverSheet(
       order: order,
+      check: check,
+      allowed: allowed,
+      worker: worker!,
       prefill: prefill,
       scan:
           scanner ??
           (c) => Navigator.of(c).push<String>(
             MaterialPageRoute(builder: (_) => const _PickupScanPage()),
           ),
-      api: ref.read(staffShopApiProvider(workplaceId)),
+      api: api,
     ),
   );
 }
@@ -947,8 +1064,14 @@ class _HandoverSheet extends ConsumerStatefulWidget {
     required this.prefill,
     required this.scan,
     required this.api,
+    required this.worker,
+    required this.allowed,
+    required this.check,
   });
-  final ShopOrderView? order;
+  final ShopOrderView order;
+  final String worker;
+  final bool Function() allowed;
+  final String? Function() check;
   final String? prefill;
   final Future<String?> Function(BuildContext) scan;
   final ShopFulfilmentApi api;
@@ -963,7 +1086,74 @@ class _HandoverSheetState extends ConsumerState<_HandoverSheet> {
   );
   bool _collected = false;
   bool _sending = false;
+  bool _scanning = false;
+  bool _stopped = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual(authProvider.select(pickupWorker), (_, current) {
+      if (current != widget.worker) _stop(_reviewPickup);
+    }, fireImmediately: true);
+  }
+
+  void _stop(String issue) {
+    if (!mounted || _stopped) return;
+    _code.clear();
+    setState(() {
+      _error = issue;
+      _sending = false;
+      _collected = false;
+      _stopped = true;
+    });
+  }
+
+  bool _ready() {
+    if (!mounted ||
+        _stopped ||
+        _scanning ||
+        _sending ||
+        ModalRoute.isCurrentOf(context) != true) {
+      return false;
+    }
+    final issue = widget.check();
+    if (issue == null) return true;
+    _stop(issue);
+    return false;
+  }
+
+  Future<void> _scan() async {
+    if (!_ready()) return;
+    setState(() => _scanning = true);
+    try {
+      final text = await widget.scan(context);
+      if (!mounted ||
+          _stopped ||
+          text == null ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+      final issue = widget.check();
+      if (issue != null) return _stop(issue);
+      final read = readPickupInput(text);
+      if (read == null || read.orderId != widget.order.id) {
+        _code.clear();
+        setState(() => _error = 'Scan the QR for this order.');
+        return;
+      }
+      setState(() {
+        _error = null;
+        _code.text = read.text;
+      });
+    } catch (_) {
+      if (mounted && !_stopped) {
+        setState(() => _error = 'Scan again or enter the code.');
+      }
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -972,6 +1162,7 @@ class _HandoverSheetState extends ConsumerState<_HandoverSheet> {
   }
 
   Future<void> _send() async {
+    if (!_ready()) return;
     final read = readPickupInput(_code.text);
     if (read == null) {
       setState(
@@ -979,20 +1170,44 @@ class _HandoverSheetState extends ConsumerState<_HandoverSheet> {
       );
       return;
     }
+    if (read.orderId != null && read.orderId != widget.order.id) {
+      _code.clear();
+      setState(() => _error = 'That QR is for a different order.');
+      return;
+    }
+    if (widget.order.payment == 'AT_STORE' && !_collected) {
+      setState(() => _error = 'Check payment before handing over.');
+      return;
+    }
+    _code.clear();
     setState(() {
       _sending = true;
       _error = null;
     });
     try {
       final done = await widget.api.handOver(
-        orderId: widget.order?.id,
+        orderId: widget.order.id,
         code: read.text,
         collected: _collected,
       );
-      if (mounted) Navigator.of(context).pop(done);
+      if (!mounted || _stopped) return;
+      if (!widget.allowed() ||
+          !done.confirmsPickup(widget.order) ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return _stop(_uncertainPickup);
+      }
+      Navigator.of(context).pop(done);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _stopped) return;
       AzamanHaptics.warn();
+      if (!widget.allowed()) return _stop(_reviewPickup);
+      final code = e is ApiException ? e.code : null;
+      if (code == 'PICKUP_LOCKED') return _stop(pickupLockedHint);
+      if (code != 'PICKUP_CODE_MISMATCH' &&
+          code != 'PICKUP_CODE_WRONG_ORDER' &&
+          code != 'PICKUP_CODE_REQUIRED') {
+        return _stop(_uncertainPickup);
+      }
       setState(() {
         _sending = false;
         _error = handoverRefusal(e);
@@ -1006,122 +1221,142 @@ class _HandoverSheetState extends ConsumerState<_HandoverSheet> {
     final colors = ref.watch(themeProvider).colors;
     final ink = colors.textPrimary;
     final order = widget.order;
-    final atStore = order?.payment == 'AT_STORE';
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        18,
-        20,
-        20 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            order == null ? 'Hand over' : 'Hand over ${order.orderRef}',
-            style: AzText.titleL.copyWith(color: ink),
-          ),
-          if (order != null) ...[
-            const SizedBox(height: 4),
+    final atStore = order.payment == 'AT_STORE';
+    final busy = _sending || _scanning;
+    return PopScope(
+      canPop: !_sending,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          18,
+          20,
+          20 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
             Text(
-              order.itemsLine,
-              style: AzText.bodyS.copyWith(color: colors.textSecondary),
+              _stopped ? 'Check the order' : 'Hand over ${order.orderRef}',
+              style: AzText.titleL.copyWith(color: ink),
             ),
-          ],
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  key: const ValueKey('handover-code'),
-                  controller: _code,
-                  autofocus: widget.prefill == null,
-                  keyboardType: TextInputType.number,
-                  onSubmitted: (_) => _send(),
-                  cursorColor: ink,
-                  style: AzText.titleL.copyWith(color: ink, letterSpacing: 2),
-                  decoration: InputDecoration(
-                    labelText: 'Customer’s code',
-                    labelStyle: TextStyle(color: colors.textSecondary),
-                    floatingLabelStyle: TextStyle(color: ink),
-                    hintText: '6 digits',
-                    hintStyle: TextStyle(color: colors.textTertiary),
-                    filled: false,
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: colors.divider),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide(color: ink, width: 2),
+            if (!_stopped) ...[
+              const SizedBox(height: 4),
+              Text(
+                order.itemsLine,
+                style: AzText.bodyS.copyWith(color: colors.textSecondary),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('handover-code'),
+                      controller: _code,
+                      enabled: !busy,
+                      enableSuggestions: false,
+                      autocorrect: false,
+                      enableIMEPersonalizedLearning: false,
+                      autofocus: widget.prefill == null,
+                      keyboardType: TextInputType.number,
+                      onSubmitted: (_) => _send(),
+                      cursorColor: ink,
+                      style: AzText.titleL.copyWith(
+                        color: ink,
+                        letterSpacing: 2,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Customer’s code',
+                        labelStyle: TextStyle(color: colors.textSecondary),
+                        floatingLabelStyle: TextStyle(color: ink),
+                        hintText: '6 digits',
+                        hintStyle: TextStyle(color: colors.textTertiary),
+                        filled: false,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: colors.divider),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: ink, width: 2),
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  IconButton.filled(
+                    key: const ValueKey('handover-scan'),
+                    style: IconButton.styleFrom(
+                      backgroundColor: colors.softSurface,
+                      foregroundColor: ink,
+                    ),
+                    tooltip: 'Scan the QR',
+                    onPressed: busy ? null : _scan,
+                    icon: const Icon(HugeIconsStroke.qrCode),
+                  ),
+                ],
               ),
-              const SizedBox(width: 10),
-              IconButton.filled(
-                key: const ValueKey('handover-scan'),
-                style: IconButton.styleFrom(
-                  backgroundColor: colors.softSurface,
-                  foregroundColor: ink,
+              if (atStore) ...[
+                const SizedBox(height: 10),
+                CheckboxListTile(
+                  key: const ValueKey('handover-collected'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _collected,
+                  activeColor: ink,
+                  checkColor: colors.surface,
+                  side: BorderSide(color: ink, width: 1.6),
+                  onChanged: busy
+                      ? null
+                      : (v) => setState(() => _collected = v ?? false),
+                  title: Text(
+                    order.currency == 'GHS'
+                        ? 'I checked that a reviewer confirmed receipt'
+                        : order.moneyLabel == null
+                        ? 'I took the payment'
+                        : 'I took the payment of ${order.moneyLabel}',
+                    style: AzText.body.copyWith(color: ink),
+                  ),
                 ),
-                tooltip: 'Scan the QR',
-                onPressed: () async {
-                  final text = await widget.scan(context);
-                  if (text != null && mounted) {
-                    setState(() => _code.text = text);
-                  }
-                },
-                icon: const Icon(HugeIconsStroke.qrCode),
+              ],
+            ],
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                key: const ValueKey('handover-error'),
+                style: AzText.bodyS.copyWith(color: colors.danger),
               ),
             ],
-          ),
-          if (atStore) ...[
-            const SizedBox(height: 10),
-            CheckboxListTile(
-              key: const ValueKey('handover-collected'),
-              contentPadding: EdgeInsets.zero,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _collected,
-              activeColor: ink,
-              checkColor: colors.surface,
-              side: BorderSide(color: ink, width: 1.6),
-              onChanged: (v) => setState(() => _collected = v ?? false),
-              title: Text(
-                order!.currency == 'GHS'
-                    ? 'I checked that a reviewer confirmed receipt'
-                    : order.moneyLabel == null
-                    ? 'I took the payment'
-                    : 'I took the payment of ${order.moneyLabel}',
-                style: AzText.body.copyWith(color: ink),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 52,
+              child: FilledButton(
+                key: ValueKey(
+                  _stopped ? 'handover-recheck' : 'handover-confirm',
+                ),
+                onPressed: busy
+                    ? null
+                    : _stopped
+                    ? () => Navigator.of(context).pop()
+                    : _send,
+                style: FilledButton.styleFrom(
+                  backgroundColor: ink,
+                  foregroundColor: colors.surface,
+                  disabledBackgroundColor: ink.withValues(alpha: 0.3),
+                  shape: const StadiumBorder(),
+                ),
+                child: Text(
+                  _sending
+                      ? 'Checking…'
+                      : _stopped
+                      ? 'Close and refresh'
+                      : 'Hand over',
+                ),
               ),
             ),
           ],
-          if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(
-              _error!,
-              key: const ValueKey('handover-error'),
-              style: AzText.bodyS.copyWith(color: colors.danger),
-            ),
-          ],
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 52,
-            child: FilledButton(
-              key: const ValueKey('handover-confirm'),
-              onPressed: _sending ? null : _send,
-              style: FilledButton.styleFrom(
-                backgroundColor: ink,
-                foregroundColor: colors.surface,
-                disabledBackgroundColor: ink.withValues(alpha: 0.3),
-                shape: const StadiumBorder(),
-              ),
-              child: Text(_sending ? 'Checking…' : 'Hand over'),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1150,8 +1385,9 @@ class _PickupScanPageState extends State<_PickupScanPage>
   }
 
   void _onDetect(BarcodeCapture capture) {
-    final text = capture.barcodes.firstOrNull?.rawValue;
-    if (_done || text == null || readPickupInput(text) == null) return;
+    if (_done || !mounted || ModalRoute.isCurrentOf(context) != true) return;
+    final text = capture.barcodes.singleOrNull?.rawValue;
+    if (text == null || readPickupInput(text)?.orderId == null) return;
     _done = true;
     HapticFeedback.mediumImpact();
     Navigator.of(context).pop(text);

@@ -148,6 +148,7 @@ Map<String, dynamic> _view(DemoOrder o, {required bool forStaff}) {
     'stage': o.status == 'AWAITING_PAYMENT' ? null : list[idx],
     ..._steps(o, o.status == 'AWAITING_PAYMENT' ? -1 : idx),
     'canHandOver': forStaff && (idx == 3) && o.status != 'DISPUTED',
+    if (forStaff) 'pickupLocked': o.wrongCodes >= 5,
     'items': [
       for (final i in o.items) {'name': i['name'], 'quantity': i['quantity']},
     ],
@@ -352,6 +353,13 @@ DemoReply? shopHandler(DemoCall call) {
     }
     if (code != (o.pickupCode ??= _newCode(o))) {
       o.wrongCodes += 1;
+      if (o.wrongCodes >= 5) {
+        return _err(
+          423,
+          'Too many wrong codes. Ask the customer to get a new code in the app.',
+          'PICKUP_LOCKED',
+        );
+      }
       return _err(
         400,
         'That code does not match this order.',

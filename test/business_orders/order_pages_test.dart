@@ -35,6 +35,28 @@ double _top(WidgetTester tester, String key) =>
     tester.getTopLeft(byKey(key)).dy;
 
 void main() {
+  for (final stage in ['PACKED', 'READY']) {
+    testWidgets('a locked $stage order cannot be handed over from details', (
+      tester,
+    ) async {
+      final server = ShopServer(
+        orders: [
+          orderJson('a', {
+            'stage': stage,
+            'nextStages': stage == 'READY' ? [] : ['READY'],
+            'pickupLocked': true,
+            'canHandOver': true,
+          }),
+        ],
+      );
+      await _show(tester, server, order: 'a');
+      expect(find.textContaining('get a new code'), findsOneWidget);
+      expect(byKey('order-handover'), findsNothing);
+      expect(byKey('order-handover-now'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+  }
+
   testWidgets(
     'the reviewed rider fee names the current service and never dispatches',
     (tester) async {

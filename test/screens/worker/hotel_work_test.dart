@@ -136,7 +136,9 @@ class _Fake extends HotelStaffService {
     String? photoUrl,
   }) async {
     problems.add((roomId, note, photoUrl));
-    return HousekeepingTask.fromJson(_task('p1', '204', type: 'MAINTENANCE'));
+    return HousekeepingTask.fromJson(
+      _task('p1', roomId.replaceFirst('room-', ''), type: 'MAINTENANCE'),
+    );
   }
 
   @override

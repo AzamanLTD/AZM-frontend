@@ -27,6 +27,7 @@ import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -138,14 +139,27 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
   void _open(Widget page) => pushWithHorizontalTransition<void>(context, page);
 
   Future<void> _handOver(ShopOrderView o) async {
+    final store = _shop;
+    final owner = pickupWorker(ref.read(authProvider));
     final done = await showShopHandoverSheet(
       context,
       ref,
       o,
-      workplaceId: _shop,
+      workplaceId: store,
+      detail: true,
+      canWork: () =>
+          mounted &&
+          _shop == store &&
+          widget.orderId == o.id &&
+          (store != null || widget.canWork == true),
       scanner: widget.scanner,
     );
-    if (!mounted) return;
+    if (!mounted ||
+        _shop != store ||
+        widget.orderId != o.id ||
+        pickupWorker(ref.read(authProvider)) != owner) {
+      return;
+    }
     if (done != null) say(context, 'Handed over.');
     await _readAgain();
   }
@@ -227,6 +241,8 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                 },
               ),
             ),
+          if (canWork && o.pickupLocked && !o.handedOver)
+            _Gap(SettingsNote(pickupLockedHint, look: look)),
           if (canWork) ?_next(o, look),
           if (canWork && o.needsCourier) ...[
             _where(o, tone, look, canWork),
@@ -294,7 +310,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
               ),
             ),
           )
-        : o.canHandOver
+        : o.canRelease
         ? ('order-handover', 'Hand over', () => _handOver(o))
         : null;
     if (next == null) return null;
@@ -431,7 +447,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
     SettingsLook look,
     bool canWork,
   ) {
-    final early = o.canHandOver && (o.nextStage != null || o.branchNeeded);
+    final early = o.canRelease && (o.nextStage != null || o.branchNeeded);
     final rows = [
       if (canWork && o.canStepBack && o.stage != null)
         SettingsRow(

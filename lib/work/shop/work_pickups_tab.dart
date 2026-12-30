@@ -19,6 +19,7 @@ import 'package:azaman/business_orders/order_screen.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_staff_orders_screen.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_choice.dart';
@@ -87,6 +88,17 @@ class _WorkPickupsTabState extends ConsumerState<WorkPickupsTab> {
       ref,
       o,
       workplaceId: store,
+      canWork: () {
+        if (!mounted || !widget.canWork || widget.workplaceId != store) {
+          return false;
+        }
+        if (store == null || !ref.exists(staffAccessProvider)) return true;
+        final access = ref.read(staffAccessProvider);
+        return !access.isLoading &&
+            !access.hasError &&
+            ref.read(workBusinessIdProvider) == store &&
+            access.asData?.value?.canWorkOrders == true;
+      },
       scanner: widget.scanner,
     );
     if (!mounted) return;
@@ -312,12 +324,14 @@ class _OrderCard extends ConsumerWidget {
         ],
         if (canWork) ...[
           const SizedBox(height: 10),
-          if (collect)
+          if (o.pickupLocked && !o.handedOver)
+            Text(pickupLockedHint, style: TextStyle(color: colors.danger)),
+          if (collect && !o.pickupLocked)
             WorkButton(
               key: ValueKey('pickup-handover-${o.id}'),
               label: 'Hand over',
               tone: tone,
-              onTap: o.canHandOver ? onHandOver : null,
+              onTap: o.canRelease && !busy ? onHandOver : null,
             )
           else if (o.nextStage != null)
             WorkButton(
