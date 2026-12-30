@@ -73,13 +73,18 @@ class _Kitchen extends KitchenService {
   }
 
   @override
-  Future<void> setItem(String id, String itemId, String status) async {
+  Future<KitchenTicket> setItem(
+    KitchenTicket reviewed,
+    String itemId,
+    String status,
+  ) async {
     writes.add(status);
     if (status == 'PREPARING') await preparing.future;
+    return reviewed;
   }
 
   @override
-  Future<void> setStatus(String id, String status) async {
+  Future<void> setStatus(KitchenTicket ticket, String status) async {
     writes.add(status);
   }
 }
@@ -387,7 +392,10 @@ void main() {
           ['Kelewele', 'Red red'],
         );
         // The kitchen has begun: it cannot be kept back any more.
-        await kitchen.setStatus('k412', 'PREPARING');
+        await kitchen.setStatus(
+          board.firstWhere((x) => x.id == 'k412'),
+          'PREPARING',
+        );
         await expectLater(
           floor.holdCourse('tab-t7', 'l-i6'),
           throwsA(isA<ApiException>()),

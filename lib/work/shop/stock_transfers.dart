@@ -61,6 +61,8 @@ final _scope = Provider.autoDispose.family<_Scope?, String>((ref, store) {
 
 final stockTransfersProvider = FutureProvider.autoDispose
     .family<TransferBoard, String>((ref, store) {
+      // A new grant can cover different outlets with the same store rights.
+      ref.watch(staffAccessProvider);
       if (ref.watch(_scope(store)) == null) {
         throw StateError('Select a shop with stock permissions.');
       }
@@ -70,7 +72,24 @@ final stockTransfersProvider = FutureProvider.autoDispose
 // Hold an uncertain write in memory across station switches. Only this worker
 // at this branch can explicitly retry the exact action. Never resend on load.
 typedef _Attempt = ({TransferOrder order, bool busy});
-final _attempt = StateProvider.family<_Attempt?, _Scope>((ref, key) => null);
+// Hidden attempts must neither block the worker's remaining routes nor be
+// overwritten by work there. Restore the original key only on a matching board.
+final _attempts = StateProvider.family<Map<TransferOrder, bool>, _Scope>(
+  (ref, key) => const {},
+);
+
+_Attempt? _visibleAttempt(
+  Map<TransferOrder, bool> attempts,
+  TransferBoard board,
+) {
+  for (final entry in attempts.entries) {
+    if (entry.key.visibleOn(board)) {
+      return (order: entry.key, busy: entry.value);
+    }
+  }
+  return null;
+}
+
 final _submit = Provider.family<Future<String?> Function(TransferOrder), _Scope>((
   ref,
   scope,
@@ -79,13 +98,16 @@ final _submit = Provider.family<Future<String?> Function(TransferOrder), _Scope>
   ref.onDispose(() => disposed = true);
   return (order) async {
     final store = scope.store;
-    final pending = ref.read(_attempt(scope).notifier);
-    final last = ref.read(_attempt(scope));
-    if (scope != ref.read(_scope(store)) ||
-        (last != null && (last.busy || last.order != order))) {
+    if (scope != ref.read(_scope(store))) return null;
+    final snapshot = ref.read(stockTransfersProvider(store));
+    final board = snapshot.asData?.value;
+    if (snapshot.isLoading || board == null || !order.visibleOn(board)) {
       return null;
     }
-    pending.state = (order: order, busy: true);
+    final pending = ref.read(_attempts(scope).notifier);
+    final last = _visibleAttempt(pending.state, board);
+    if (last != null && (last.busy || last.order != order)) return null;
+    pending.state = {...pending.state, order: true};
     BranchTransfer saved;
     try {
       saved = await StockTransferApi(
@@ -95,17 +117,21 @@ final _submit = Provider.family<Future<String?> Function(TransferOrder), _Scope>
     } catch (error) {
       if (disposed) return null;
       if (error is ApiException &&
-          const {400, 403, 404, 409}.contains(error.statusCode)) {
-        pending.state = null;
+          const {400, 401, 403, 404, 409}.contains(error.statusCode)) {
+        final denied = ApiClient.sessionRefusedBy(error.statusCode);
+        // Losing access on a retry says nothing about the original write.
+        pending.state = denied && last != null
+            ? {...pending.state, order: false}
+            : ({...pending.state}..remove(order));
         ref.invalidate(stockTransfersProvider(store));
-        if (error.statusCode == 403) ref.invalidate(staffAccessProvider);
+        if (denied) ref.invalidate(staffAccessProvider);
         return 'Transfer not confirmed. Check branch access and the latest quantities.';
       }
-      pending.state = (order: order, busy: false);
+      pending.state = {...pending.state, order: false};
       return null;
     }
     if (disposed) return null;
-    pending.state = null;
+    pending.state = {...pending.state}..remove(order);
     ref.invalidate(stockTransfersProvider(store));
     ref.invalidate(lowStockProvider(store));
     ref.invalidate(stockOverviewProvider(store));
@@ -241,7 +267,7 @@ class _EditorState extends ConsumerState<_Editor> {
         ModalRoute.of(context)?.isCurrent == true &&
         scope == ref.read(_scope(scope.store)) &&
         board == ref.read(stockTransfersProvider(scope.store)).asData?.value &&
-        ref.read(_attempt(scope)) == null &&
+        _visibleAttempt(ref.read(_attempts(scope)), board) == null &&
         draft == (action, source, destination, size, prior, qty) &&
         review == null;
     if (_scanning || qty >= limit || qty >= 1000000 || !current()) return;
@@ -309,10 +335,16 @@ class _EditorState extends ConsumerState<_Editor> {
       );
 
   Future<void> confirm(TransferOrder order) async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     final scope = widget.scope;
+    final snapshot = ref.read(stockTransfersProvider(scope.store));
+    if (snapshot.isLoading || snapshot.asData?.value != widget.board) return;
+    final attempt = _visibleAttempt(ref.read(_attempts(scope)), widget.board);
+    if (order != (attempt?.order ?? review)) return;
     final messenger = ScaffoldMessenger.maybeOf(context);
     final result = await ref.read(_submit(scope))(order);
     if (!mounted ||
+        ModalRoute.of(context)?.isCurrent != true ||
         messenger?.mounted != true ||
         result == null ||
         ref.read(_scope(scope.store)) != scope) {
@@ -360,7 +392,10 @@ class _EditorState extends ConsumerState<_Editor> {
 
   @override
   Widget build(BuildContext context) {
-    final attempt = ref.watch(_attempt(widget.scope));
+    final attempt = _visibleAttempt(
+      ref.watch(_attempts(widget.scope)),
+      widget.board,
+    );
     final order = attempt?.order ?? review;
     final heading = Theme.of(context).textTheme.titleMedium;
     if (order != null) {

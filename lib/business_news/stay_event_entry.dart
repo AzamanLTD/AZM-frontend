@@ -76,7 +76,8 @@ class EventAttendance {
     this.end,
     this.going,
     this.admitted,
-    this.open,
+    this.asOf,
+    this._elapsed,
   );
 
   final int id;
@@ -86,9 +87,20 @@ class EventAttendance {
   final DateTime end;
   final int going;
   final int admitted;
-  final bool open;
+  final DateTime asOf;
+  final Stopwatch _elapsed;
+
+  int get unscanned => going - admitted;
+  bool get endedAtRead => !end.isAfter(asOf);
+
+  // Only a server read after closing can supply final totals. Until then,
+  // allow scans for at most the server's remaining window, deducting the
+  // entire report request so a slow read cannot extend admission.
+  Duration get remaining => end.difference(asOf) - _elapsed.elapsed;
+  bool get open => remaining > Duration.zero;
 
   static Future<List<EventAttendance>> load(ApiClient api, String hotel) async {
+    final elapsed = Stopwatch()..start();
     final result = await BusinessApi(api, hotel).read(
       '/stories/events/attendance?businessProfileId=${Uri.encodeQueryComponent(hotel)}',
     );
@@ -137,16 +149,17 @@ class EventAttendance {
           end,
           going,
           admitted,
-          end.isAfter(asOf),
+          asOf,
+          elapsed,
         ),
       );
     }
     return events..sort(
-      (a, b) => a.open == b.open
+      (a, b) => a.endedAtRead == b.endedAtRead
           ? b.start.compareTo(a.start)
-          : a.open
-          ? -1
-          : 1,
+          : a.endedAtRead
+          ? 1
+          : -1,
     );
   }
 

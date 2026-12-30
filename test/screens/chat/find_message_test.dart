@@ -1,29 +1,43 @@
 // Finding one message: search inside a chat, a tap on a quoted message and a
 // chat opened at a message all go to it, however old it is.
+import 'dart:async';
+
+import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/chat/message_search_screen.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/services/chat_files.dart';
+import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../support/chat_server_fake.dart';
+
+class _SearchMember extends SignedInMember {
+  @override
+  bool get isAuthenticated => true;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeChatServer server;
+  late FakeChatSocket socket;
 
   setUpAll(() => FakeChatServer.install(() => server));
   setUp(() {
     server = FakeChatServer()
       ..add(1, 230)
       ..person = {'id': friend, 'username': 'ama'};
-    prepareChat();
+    socket = prepareChat();
   });
   tearDown(() => SocketService.instance.rawSocketForTesting = null);
 
@@ -33,7 +47,14 @@ void main() {
     }
   }
 
-  Future<void> open(WidgetTester tester, Widget page) async {
+  Future<void> open(
+    WidgetTester tester,
+    Widget page, {
+    GoRouter? router,
+  }) async {
+    if (page is MessageSearchScreen || router != null) {
+      useSecureStorage({'auth_token': 'session'});
+    }
     tester.view
       ..physicalSize = const Size(390, 844)
       ..devicePixelRatio = 1;
@@ -41,7 +62,14 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          authProvider.overrideWith((ref) => SignedInMember()),
+          chatFilesProvider.overrideWithValue(
+            ChatFiles(folder: () async => null),
+          ),
+          authProvider.overrideWith(
+            (ref) => page is MessageSearchScreen || router != null
+                ? _SearchMember()
+                : SignedInMember(),
+          ),
           groupDetailProvider.overrideWith(
             (ref, id) async => GroupSummary(
               id: id,
@@ -53,7 +81,9 @@ void main() {
           ),
           susuInitiationStatusProvider.overrideWith((ref, id) async => null),
         ],
-        child: MaterialApp(home: page),
+        child: router == null
+            ? MaterialApp(home: page)
+            : MaterialApp.router(routerConfig: router),
       ),
     );
     await settle(tester);
@@ -154,6 +184,228 @@ void main() {
     expect(find.byType(MessageSearchScreen), findsNothing);
     expectOnScreen(tester, 77);
     expect(lit(tester, 77), isTrue);
+    await end(tester);
+  });
+
+  for (final local in [false, true]) {
+    testWidgets('a direct search returns to the right bubble (local $local)', (
+      tester,
+    ) async {
+      if (local) {
+        server.directMode = {
+          'encryptionRequired': false,
+          'encryptionPending': true,
+        };
+      }
+      final page = friendChat();
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, _) => page),
+          GoRoute(
+            path: '/chat/:conversationId/search',
+            builder: (_, state) {
+              expect(state.extra, {'conversationContext': 'direct'});
+              return MessageSearchScreen(
+                conversationId: state.pathParameters['conversationId'],
+                conversationContext: 'direct',
+              );
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await open(tester, page, router: router);
+      await tester.tap(find.byTooltip('Search messages'));
+      await settle(tester);
+      final id = local ? 213 : 77;
+      await tester.enterText(find.byType(TextField).last, 'message $id');
+      await settle(tester);
+      expect(server.searches, hasLength(local ? 0 : 1));
+      await tester.tap(find.byKey(ValueKey('found-m$id')));
+      await settle(tester);
+      expect(find.byType(MessageSearchScreen), findsNothing);
+      expectOnScreen(tester, id);
+      expect(lit(tester, id), isTrue);
+      await end(tester);
+    });
+  }
+
+  const directSearch = MessageSearchScreen(conversationId: 'f1');
+  final conversation = premiumChatProvider(
+    const ChatContextParams(context: ChatContext.friend, contextId: 'f1'),
+  );
+
+  Map<String, dynamic> sealedRow(int id) => {
+    ...row(id),
+    'metadata': {
+      'e2ee': {'ct': 'opaque'},
+    },
+  };
+
+  test('only opened, current matches lead back to an encrypted bubble', () {
+    final opened = ChatMessage.fromJson(
+      sealedRow(1),
+      myUserId: '$me',
+    ).copyWith(decryptedText: 'Private words');
+    final messages = [
+      opened,
+      ChatMessage.fromJson(sealedRow(2), myUserId: '$me'),
+      opened.copyWith(isDeleted: true),
+      opened.copyWith(expiresAt: DateTime(2000)),
+      ChatMessage.optimistic(
+        localId: 'waiting',
+        senderId: '$me',
+        text: 'Private draft',
+      ),
+    ];
+    final matches = findLoadedFriendMessages('f1', messages, 'PRIVate');
+    expect(matches.single.id, 'm1');
+    expect(matches.single.text, ChatMessage.encryptedLabel);
+    expect(findLoadedFriendMessages('f1', messages, 'encrypted'), isEmpty);
+    expect(findLoadedFriendMessages('f1', messages, 'opaque'), isEmpty);
+    expect(findLoadedFriendMessages('f1', messages, 'Message 2'), isEmpty);
+  });
+
+  for (final mode in [
+    {'encryptionPending': true, 'encryptionRequired': false},
+    {'encryptionPending': false, 'encryptionRequired': true},
+    {'encryptionRequired': false},
+    <String, dynamic>{},
+  ]) {
+    testWidgets('a direct link searches only loaded rows with $mode', (
+      tester,
+    ) async {
+      server.directMode = mode;
+      await open(tester, directSearch);
+      expect(find.text('Only messages loaded on this phone'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'message 230');
+      await settle(tester);
+      expect(find.byKey(const ValueKey('found-m230')), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'message 77');
+      await settle(tester);
+      expect(find.text('No match in the loaded messages'), findsOneWidget);
+      expect(server.searches, isEmpty);
+      await end(tester);
+    });
+  }
+
+  testWidgets('an envelope retires an ordinary search during debounce', (
+    tester,
+  ) async {
+    await open(tester, directSearch);
+    await tester.enterText(find.byType(TextField), 'message 230');
+    await tester.pump();
+    socket.receive('friend_message', sealedRow(231));
+    await settle(tester);
+    expect(find.text('Only messages loaded on this phone'), findsOneWidget);
+    expect(find.text('message 230'), findsNothing);
+    expect(server.searches, isEmpty);
+    await end(tester);
+  });
+
+  testWidgets('a local query never follows a change to ordinary mode', (
+    tester,
+  ) async {
+    server.directMode = {};
+    await open(tester, directSearch);
+    await tester.enterText(find.byType(TextField), 'private words');
+    await settle(tester);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MessageSearchScreen)),
+      listen: false,
+    );
+    server.directMode = {
+      'encryptionPending': false,
+      'encryptionRequired': false,
+    };
+    unawaited(container.read(conversation.notifier).loadMessages());
+    await settle(tester);
+    expect(find.text('Only messages loaded on this phone'), findsNothing);
+    expect(find.text('private words'), findsNothing);
+    expect(server.searches, isEmpty);
+    await tester.enterText(find.byType(TextField), 'message 77');
+    await settle(tester);
+    expect(server.searches.single['query'], 'message 77');
+    await end(tester);
+  });
+
+  testWidgets(
+    'a late ordinary result stays hidden after the privacy mode changes',
+    (tester) async {
+      final held = Completer<void>();
+      server.holdSearchResponse = held.future;
+      await open(tester, directSearch);
+      await tester.enterText(find.byType(TextField), 'message 77');
+      await settle(tester);
+      expect(server.searches.single['query'], 'message 77');
+      socket.receive('friend_message', sealedRow(231));
+      await settle(tester);
+      held.complete();
+      await settle(tester);
+      expect(find.text('Only messages loaded on this phone'), findsOneWidget);
+      expect(find.byKey(const ValueKey('found-m77')), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      await tester.enterText(find.byType(TextField), 'message 230');
+      await settle(tester);
+      expect(find.byKey(const ValueKey('found-m230')), findsOneWidget);
+      expect(server.searches, hasLength(1));
+      await end(tester);
+    },
+  );
+
+  testWidgets('a replacement account cancels a pending search', (tester) async {
+    await open(tester, directSearch);
+    await tester.enterText(find.byType(TextField), 'private words');
+    await tester.pump();
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(MessageSearchScreen)),
+      listen: false,
+    );
+    await container.read(chatOutboxProvider).open('99');
+    await settle(tester);
+    expect(server.searches, isEmpty);
+    await end(tester);
+  });
+
+  testWidgets('a missing session token cannot send search words', (
+    tester,
+  ) async {
+    await open(tester, directSearch);
+    useSecureStorage({});
+    await tester.enterText(find.byType(TextField), 'message 230');
+    await settle(tester);
+    expect(server.searches, isEmpty);
+    expect(find.text("Couldn't search this chat"), findsOneWidget);
+    await end(tester);
+  });
+
+  testWidgets('a lock while the token loads stops the pending POST', (
+    tester,
+  ) async {
+    await open(tester, directSearch);
+    final token = Completer<String>();
+    var reading = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+      (call) async {
+        if (call.method == 'read' &&
+            (call.arguments as Map)['key'] == 'auth_token') {
+          reading = true;
+          return token.future;
+        }
+        return null;
+      },
+    );
+    await tester.enterText(find.byType(TextField), 'message 230');
+    await settle(tester);
+    expect(reading, isTrue);
+    socket.receive('friend_message', sealedRow(231));
+    token.complete('session');
+    await settle(tester);
+    expect(server.searches, isEmpty);
     await end(tester);
   });
 

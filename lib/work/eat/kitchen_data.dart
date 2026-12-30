@@ -91,6 +91,11 @@ class KitchenTicket {
     this.readyAt,
     this.updatedAt,
     this.locationId,
+    this.businessProfileId,
+    this.employeeId,
+    this.hasLocation = false,
+    this.hasEmployee = false,
+    this.validForCooking = true,
     this.openTab = false,
     this.instructionWorkplace,
     this.needsInstructionReview = false,
@@ -116,6 +121,29 @@ class KitchenTicket {
   final DateTime? readyAt;
   final DateTime? updatedAt;
   final String? locationId;
+  final String? businessProfileId;
+  final String? employeeId;
+
+  // An explicit null means unassigned. An omitted field on an older board
+  // tells us nothing about which branch or cook owns this ticket.
+  final bool hasLocation;
+  final bool hasEmployee;
+  final bool validForCooking;
+  bool get canContinueCooking =>
+      validForCooking &&
+      businessProfileId != null &&
+      hasLocation &&
+      hasEmployee &&
+      updatedAt != null;
+
+  bool sameAssignment(KitchenTicket other) =>
+      id == other.id &&
+      businessProfileId == other.businessProfileId &&
+      hasLocation == other.hasLocation &&
+      locationId == other.locationId &&
+      hasEmployee == other.hasEmployee &&
+      employeeId == other.employeeId;
+
   final bool openTab;
   final String? instructionWorkplace;
   final bool needsInstructionReview;
@@ -190,6 +218,22 @@ class KitchenTicket {
               const {'NEW', 'PREPARING', 'CANCELLED'}.contains(i['status']),
         );
     return KitchenTicket(
+      businessProfileId: _s(j['businessProfileId']),
+      employeeId: _s(j['employeeId']),
+      hasLocation: j.containsKey('locationId'),
+      hasEmployee: j.containsKey('employeeId'),
+      validForCooking:
+          _scopeId(j['id']) &&
+          const {'NEW', 'PREPARING', 'READY', 'SERVED'}.contains(j['status']) &&
+          (!j.containsKey('businessProfileId') ||
+              _scopeId(j['businessProfileId'])) &&
+          (j['employeeId'] == null || _scopeId(j['employeeId'])) &&
+          (j['locationId'] == null || _scopeId(j['locationId'])) &&
+          (!j.containsKey('needsInstructionReview') ||
+              j['needsInstructionReview'] is bool) &&
+          (!j.containsKey('updatedAt') ||
+              updated != null &&
+                  updated.toUtc().toIso8601String() == j['updatedAt']),
       needsInstructionReview: j['needsInstructionReview'] == true,
       instructionWorkplace: supportsNotes
           ? j['businessProfileId'] as String
@@ -408,12 +452,88 @@ class KitchenService {
     ];
   }
 
-  Future<void> setStatus(String id, String status) async {
-    await _api.patch(
-      '$_base/$id/status',
-      headers: _headers,
-      body: {'status': status},
+  static const _changed = FormatException('Review the latest kitchen ticket.');
+
+  Future<KitchenTicket?> _move(
+    KitchenTicket ticket,
+    String status, {
+    String? itemId,
+  }) async {
+    final workplace = _headers?['x-azaman-business'];
+    if (!ticket.validForCooking ||
+        !_scopeId(ticket.id) ||
+        ticket.needsInstructionReview ||
+        (workplace != null &&
+            ticket.businessProfileId != null &&
+            workplace != ticket.businessProfileId) ||
+        (branch != null &&
+            ticket.locationId != null &&
+            branch != ticket.locationId)) {
+      throw _changed;
+    }
+    final path = itemId == null ? 'status' : 'item-status';
+    final response = await _api.patch(
+      '$_base/${Uri.encodeComponent(ticket.id)}/$path',
+      headers: workplaceHeaders(ticket.businessProfileId ?? workplace),
+      body: {
+        'status': status,
+        if (itemId != null) 'itemId': itemId,
+        'expectedStatus': ticket.status,
+        if (ticket.hasLocation) 'locationId': ticket.locationId,
+        if (ticket.hasEmployee) 'expectedEmployeeId': ticket.employeeId,
+        if (ticket.updatedAt != null)
+          'expectedUpdatedAt': ticket.updatedAt!.toUtc().toIso8601String(),
+      },
     );
+    final body = jsonDecode(response.body);
+    if (response.statusCode != 200 || body is! Map || body['success'] != true) {
+      throw _changed;
+    }
+    final order = body['order'];
+    // An old status endpoint may only acknowledge the request. The next
+    // board read confirms it. This reply can never drive another dish step.
+    if (order == null && itemId == null && !ticket.canContinueCooking) {
+      return null;
+    }
+    if (order is! Map) throw _changed;
+    final saved = KitchenTicket.fromJson(Map<String, dynamic>.from(order));
+    if (!saved.validForCooking ||
+        !ticket.sameAssignment(saved) ||
+        saved.needsInstructionReview ||
+        (ticket.updatedAt != null &&
+            (saved.updatedAt == null ||
+                saved.updatedAt!.isBefore(ticket.updatedAt!)))) {
+      throw _changed;
+    }
+    if (itemId == null) {
+      if (saved.status != status) throw _changed;
+      return saved;
+    }
+    // Only this line should have changed. The server can also promote
+    // the parent to READY after the last dish leaves the station.
+    if (saved.note != ticket.note ||
+        saved.items.length != ticket.items.length ||
+        (saved.status != ticket.status &&
+            !(status == 'READY' && saved.status == 'READY'))) {
+      throw _changed;
+    }
+    for (final item in ticket.items) {
+      final matches = saved.items.where((i) => i.id == item.id);
+      if (matches.length != 1 ||
+          matches.single.status != (item.id == itemId ? status : item.status) ||
+          matches.single.name != item.name ||
+          matches.single.quantity != item.quantity ||
+          saved.stationOf(matches.single) != ticket.stationOf(item)) {
+        throw _changed;
+      }
+    }
+    return saved;
+  }
+
+  Future<void> setStatus(KitchenTicket ticket, String status) async {
+    const next = {'NEW': 'PREPARING', 'PREPARING': 'READY', 'READY': 'SERVED'};
+    if (next[ticket.status] != status) throw _changed;
+    await _move(ticket, status);
   }
 
   Future<void> instructions(KitchenTicket ticket, {String? addition}) async {
@@ -487,14 +607,24 @@ class KitchenService {
   }
 
   // A stale serve tap may never advance another stage of cooking.
-  Future<void> serve(String id) => setStatus(id, 'SERVED');
+  Future<void> serve(KitchenTicket ticket) => setStatus(ticket, 'SERVED');
 
-  Future<void> setItem(String id, String itemId, String status) async {
-    await _api.patch(
-      '$_base/$id/item-status',
-      headers: _headers,
-      body: {'itemId': itemId, 'status': status},
-    );
+  Future<KitchenTicket> setItem(
+    KitchenTicket ticket,
+    String itemId,
+    String status,
+  ) async {
+    final matches = ticket.items.where((item) => item.id == itemId);
+    const next = {'NEW': 'PREPARING', 'PREPARING': 'READY'};
+    if (!next.containsKey(ticket.status) ||
+        !_scopeId(itemId) ||
+        matches.length != 1 ||
+        next[matches.single.status] != status) {
+      throw _changed;
+    }
+    final saved = await _move(ticket, status, itemId: itemId);
+    if (saved == null) throw _changed;
+    return saved;
   }
 
   /// There is no more of it: it leaves this ticket and the menu.
@@ -728,33 +858,34 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
   }
 
   Future<void> _act(
-    String id,
+    KitchenTicket ticket,
     Future<void> Function() call, {
     bool rereadOnError = false,
-    KitchenTicket? reviewing,
+    bool reviewingInstructions = false,
   }) async {
+    final id = ticket.id;
     if (!mounted || !state.tickets.hasValue || state.busy.contains(id)) return;
     // A dish sheet may still be open when another cook updates the ticket.
     final current = state.tickets.requireValue
         .where((t) => t.id == id)
         .firstOrNull;
     if (current == null) return;
-    if (reviewing != null) {
-      if (current.updatedAt != reviewing.updatedAt ||
-          current.instructionWorkplace != reviewing.instructionWorkplace ||
-          current.locationId != reviewing.locationId ||
-          current.needsInstructionReview != reviewing.needsInstructionReview ||
-          current.note != reviewing.note ||
-          !current.canReviewInstructions) {
-        state = state.copyWith(
-          problems: {
-            ...state.problems,
-            id: 'This ticket changed. Check the latest instructions.',
-          },
-        );
-        return;
-      }
-    } else if (current.needsInstructionReview) {
+    if (!current.sameAssignment(ticket) ||
+        current.status != ticket.status ||
+        current.updatedAt != ticket.updatedAt ||
+        current.instructionWorkplace != ticket.instructionWorkplace ||
+        current.needsInstructionReview != ticket.needsInstructionReview ||
+        current.note != ticket.note ||
+        (reviewingInstructions && !current.canReviewInstructions)) {
+      state = state.copyWith(
+        problems: {
+          ...state.problems,
+          id: 'This ticket changed. Check the latest instructions.',
+        },
+      );
+      return;
+    }
+    if (!reviewingInstructions && current.needsInstructionReview) {
       return;
     }
     final access = _access;
@@ -776,7 +907,9 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
       state = state.copyWith(
         problems: {...state.problems, id: kitchenErrorText(e)},
       );
-      if (rereadOnError || (e is ApiException && e.statusCode == 409)) {
+      if (rereadOnError ||
+          e is FormatException ||
+          (e is ApiException && e.statusCode == 409)) {
         _reading = false;
         await refresh();
       }
@@ -796,56 +929,81 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
   Future<void> releaseQueued(KitchenTicket ticket) async {
     if (!canRelease(ticket)) return;
     await _act(
-      ticket.id,
+      ticket,
       () => _service.releaseQueued(ticket),
       rereadOnError: true,
     );
   }
 
   Future<void> start(KitchenTicket t) =>
-      _act(t.id, () => _service.setStatus(t.id, 'PREPARING'));
+      _act(t, () => _service.setStatus(t, 'PREPARING'), rereadOnError: true);
 
   Future<void> instructions(KitchenTicket ticket, {String? addition}) async {
     if (!mounted || state.stale || !ticket.canReviewInstructions) return;
     await _act(
-      ticket.id,
+      ticket,
       () => _service.instructions(ticket, addition: addition),
       rereadOnError: true,
-      reviewing: ticket,
+      reviewingInstructions: true,
     );
   }
 
   Future<void> reviseEstimate(KitchenTicket ticket, int minutes) async {
     if (!mounted || state.stale || !ticket.canEstimate) return;
-    await _act(ticket.id, () => _service.reviseEstimate(ticket, minutes));
+    await _act(ticket, () => _service.reviseEstimate(ticket, minutes));
   }
 
   /// The whole ticket, or only what one part of the kitchen makes.
-  Future<void> ready(KitchenTicket t, {String? place}) => _act(t.id, () async {
-    if (place == null) return _service.setStatus(t.id, 'READY');
-    final access = _access;
-    for (final i in t.at(place)) {
-      if (!mounted || access != _access) return;
-      await _oneReady(t.id, i);
-    }
-  });
+  Future<void> ready(
+    KitchenTicket t, {
+    String? place,
+    bool Function()? stillAllowed,
+  }) => _act(
+    t,
+    () => place == null
+        ? _service.setStatus(t, 'READY')
+        : _readyDishes(t, t.at(place), stillAllowed),
+    rereadOnError: true,
+  );
+
   Future<void> served(KitchenTicket t) =>
-      _act(t.id, () => _service.serve(t.id));
+      _act(t, () => _service.serve(t), rereadOnError: true);
 
-  Future<void> itemReady(KitchenTicket t, KitchenItem i) =>
-      _act(t.id, () => _oneReady(t.id, i));
+  Future<void> itemReady(
+    KitchenTicket t,
+    KitchenItem i, {
+    bool Function()? stillAllowed,
+  }) => _act(t, () => _readyDishes(t, [i], stillAllowed), rereadOnError: true);
   Future<void> ranOut(KitchenTicket t, KitchenItem i) =>
-      _act(t.id, () => _service.ranOut(t.id, i.id));
+      _act(t, () => _service.ranOut(t.id, i.id));
 
-  /// The server moves a dish one step at a time.
-  Future<void> _oneReady(String id, KitchenItem i) async {
-    if (i.isDone || i.isOut) return;
-    if (i.status == 'NEW') {
-      final access = _access;
-      await _service.setItem(id, i.id, 'PREPARING');
-      if (!mounted || access != _access) return;
+  /// The server moves a dish one step at a time. Keep its confirmed revision
+  /// private to this action. Only the next board read changes the display.
+  Future<void> _readyDishes(
+    KitchenTicket ticket,
+    List<KitchenItem> dishes,
+    bool Function()? stillAllowed,
+  ) async {
+    final access = _access;
+    final displayed = state.tickets.requireValue.firstWhere(
+      (t) => t.id == ticket.id,
+    );
+    var reviewed = ticket;
+    for (final dish in dishes) {
+      if (dish.isDone || dish.isOut) continue;
+      for (final step in [if (dish.status == 'NEW') 'PREPARING', 'READY']) {
+        if (!mounted || access != _access || stillAllowed?.call() == false) {
+          return;
+        }
+        if (!identical(reviewed, ticket) &&
+            (state.stale ||
+                !state.tickets.requireValue.contains(displayed) ||
+                !reviewed.canContinueCooking)) {
+          throw const FormatException('Check the latest dish status.');
+        }
+        reviewed = await _service.setItem(reviewed, dish.id, step);
+      }
     }
-    await _service.setItem(id, i.id, 'READY');
   }
 
   @override

@@ -267,10 +267,39 @@ class TransferOrder {
     'requestId': requestId,
   };
 
-  bool confirms(BranchTransfer saved, bool replayed) {
-    if (_identity.entries.any((e) => saved._identity[e.key] != e.value)) {
-      return false;
+  bool _matchesTransfer(BranchTransfer row) => _identity.entries.every(
+    (entry) => row._identity[entry.key] == entry.value,
+  );
+
+  /// A worker can retain stock access while losing just one destination.
+  /// The server filters the board to their current branches. Do not expose
+  /// an earlier attempt unless this board still identifies both ends.
+  bool visibleOn(TransferBoard board) {
+    final before = prior;
+    if (before != null) {
+      return board.transfers.any(
+        (row) =>
+            row.id == before.id &&
+            row.sent == before.sent &&
+            row.created == before.created &&
+            _matchesTransfer(row),
+      );
     }
+    // A lost dispatch reply may already have reduced the shelf to zero.
+    // Only identity matters for retrying the original request ID.
+    bool matches(BranchStock product, String side) =>
+        product.id == _identity['${side}ProductId'] &&
+        product.locationId == _identity['${side}LocationId'] &&
+        product.sku == _identity['${side}Sku'] &&
+        product.barcode == _identity['barcode'] &&
+        product.group == _identity['sizeGroup'] &&
+        (product.group == null || product.sizes.containsKey(_identity['size']));
+    return board.products.any((p) => matches(p, 'from')) &&
+        board.products.any((p) => matches(p, 'to'));
+  }
+
+  bool confirms(BranchTransfer saved, bool replayed) {
+    if (!_matchesTransfer(saved)) return false;
     final before = prior;
     if (before == null) {
       return saved.sent == quantity &&

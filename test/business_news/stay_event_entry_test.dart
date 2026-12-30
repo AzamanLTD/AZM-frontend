@@ -32,7 +32,9 @@ class _Door extends BusinessServer {
   int reports = 0;
   @override
   String get kind => category;
-  final now = DateTime.now().toUtc();
+  DateTime now = DateTime.now().toUtc();
+  Duration reportAge = Duration.zero;
+  Duration liveFor = const Duration(hours: 1);
   String get start => now.subtract(const Duration(hours: 1)).toIso8601String();
   int admitted = 0;
   Json changes = {};
@@ -47,7 +49,7 @@ class _Door extends BusinessServer {
       200,
       {
         'success': true,
-        'asOf': now.toIso8601String(),
+        'asOf': now.add(reportAge).toIso8601String(),
         'events': [
           for (final id in [10, 11])
             {
@@ -56,7 +58,7 @@ class _Door extends BusinessServer {
               'caption': '#event Concert',
               'eventStartsAt': start,
               'eventEndsAt': now
-                  .add(Duration(minutes: id == 10 ? 60 : -10))
+                  .add(id == 10 ? liveFor : const Duration(minutes: -10))
                   .toIso8601String(),
               'attending': 7,
               'admitted': id == 10 ? admitted : 5,
@@ -112,6 +114,14 @@ void main() {
       await tapKey(t, 'event-attendance');
       expect(find.textContaining('7 RSVPs · 0 admitted'), findsOneWidget);
       expect(
+        find.textContaining('RSVPs without a check-in · 7'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('RSVPs without a check-in · 2'),
+        findsOneWidget,
+      );
+      expect(
         find.textContaining('7 RSVPs · 5 admitted · Ended'),
         findsOneWidget,
       );
@@ -127,6 +137,10 @@ void main() {
       });
       expect(find.text('Entry confirmed for one guest.'), findsOneWidget);
       expect(find.textContaining('7 RSVPs · 1 admitted'), findsOneWidget);
+      expect(
+        find.textContaining('RSVPs without a check-in · 6'),
+        findsOneWidget,
+      );
       desk.refuse = (409, 'ENTRY_INVALID', 'Already used');
       await tapKey(t, 'event-scan-10');
       expect(find.text('Entry confirmed for one guest.'), findsNothing);
@@ -134,6 +148,112 @@ void main() {
       expect(find.textContaining('7 RSVPs · 1 admitted'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'a camera result after the server window closes cannot admit a guest',
+    (t) async {
+      // Neither the phone clock nor elapsed time can establish final counts.
+      final desk = _Door()
+        ..now = DateTime.utc(2020, 1, 1, 16, 45)
+        ..liveFor = const Duration(seconds: 10);
+      final camera = Completer<String?>();
+      var scans = 0;
+      await showPage(
+        t,
+        desk,
+        entry,
+        more: [
+          authProvider.overrideWith((_) => _Member()),
+          eventScannerProvider.overrideWithValue((context, {required title}) {
+            scans++;
+            return camera.future;
+          }),
+        ],
+      );
+      expect(find.text('Counts as of 1 Jan 2020, 16:45 GMT'), findsOneWidget);
+      await tapKey(t, 'event-scan-10');
+      expect(scans, 1);
+      await t.pump(const Duration(seconds: 11));
+      camera.complete(pass);
+      await settle(t);
+      expect(desk.said, isEmpty);
+      expect(byKey('event-scan-10'), findsNothing);
+      expect(find.textContaining('Scanning paused.'), findsOneWidget);
+      expect(find.textContaining('7 RSVPs · 0 admitted · Ended'), findsNothing);
+      expect(find.textContaining('Entry confirmed'), findsNothing);
+      expect(desk.reports, 1);
+
+      // Another phone checked in three guests before closing.
+      desk.reportAge = const Duration(minutes: 1);
+      desk.admitted = 3;
+      await tapKey(t, 'attendance-refresh');
+      expect(desk.reports, 2);
+      expect(find.text('Counts as of 1 Jan 2020, 16:46 GMT'), findsOneWidget);
+      expect(
+        find.textContaining('7 RSVPs · 3 admitted · Ended'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('RSVPs without a check-in · 4'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Scanning paused.'), findsNothing);
+      expect(byKey('event-scan-10'), findsNothing);
+    },
+  );
+
+  testWidgets('a server closure retires only the refused scan window', (
+    t,
+  ) async {
+    final desk = _Door()..refuse = (409, 'ENTRY_CLOSED', 'Door closed');
+    await showPage(
+      t,
+      desk,
+      entry,
+      more: [
+        authProvider.overrideWith((_) => _Member()),
+        eventScannerProvider.overrideWithValue(
+          (context, {required title}) async => pass,
+        ),
+      ],
+    );
+    await tapKey(t, 'event-scan-10');
+    expect(desk.said, hasLength(1));
+    expect(desk.admitted, 0);
+    expect(byKey('event-scan-10'), findsNothing);
+    expect(find.textContaining('Scanning paused.'), findsOneWidget);
+    expect(find.textContaining('refresh their code'), findsNothing);
+    expect(find.textContaining('7 RSVPs · 5 admitted · Ended'), findsOneWidget);
+    await tapKey(t, 'attendance-refresh');
+    expect(byKey('event-scan-10'), findsOneWidget);
+    expect(desk.said, hasLength(1));
+    desk.refuse = (409, 'ENTRY_INVALID', 'Already used');
+    await tapKey(t, 'event-scan-10');
+    expect(byKey('event-scan-10'), findsOneWidget);
+    expect(find.textContaining('Entry refused.'), findsOneWidget);
+    expect(desk.admitted, 0);
+  });
+
+  testWidgets('a renewed report replaces the previous closing timer', (
+    t,
+  ) async {
+    final desk = _Door()..liveFor = const Duration(seconds: 10);
+    await showPage(
+      t,
+      desk,
+      entry,
+      more: [authProvider.overrideWith((_) => _Member())],
+    );
+    desk.liveFor = const Duration(minutes: 20);
+    await tapKey(t, 'attendance-refresh');
+    await t.pump(const Duration(seconds: 11));
+    expect(byKey('event-scan-10'), findsOneWidget);
+    expect(find.textContaining('Scanning paused.'), findsNothing);
+    await t.pump(const Duration(minutes: 20));
+    expect(byKey('event-scan-10'), findsNothing);
+    expect(find.textContaining('Scanning paused.'), findsOneWidget);
+    expect(desk.said, isEmpty);
+  });
 
   for (final owner in [false, true]) {
     testWidgets(

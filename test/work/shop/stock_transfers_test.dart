@@ -87,6 +87,7 @@ class _Api extends ApiClient {
   _Map product = _a;
   List<_Map> products = [_a, _b];
   int? fail;
+  Completer<void>? submitting;
   _Map? transfer;
   String store = 'shop';
   final calls = <({String path, _Map body, String? key, String? store})>[];
@@ -133,6 +134,7 @@ class _Api extends ApiClient {
       key: idempotencyKey,
       store: headers?['x-azaman-business'],
     ));
+    if (submitting != null) await submitting!.future;
     if (fail != null) throw ApiException(statusCode: fail!, message: 'failed');
     return _ok({
       'transfer': transfer,
@@ -539,6 +541,139 @@ void main() {
         ),
         throwsFormatException,
       );
+    },
+  );
+
+  test(
+    'dispatch retries require both reviewed products, even after selling out',
+    () {
+      final from = BranchStock.read(_a), to = BranchStock.read(_b);
+      final dispatch = TransferOrder.dispatch(from, to, quantity: 3, size: 'M');
+      TransferBoard board(List<BranchStock> products) =>
+          (products: products, transfers: const []);
+      final empty = BranchStock.read({
+        ..._a,
+        'stockQty': 0,
+        'sizes': [
+          {'name': 'M', 'left': 0},
+          {'name': 'S', 'left': 0},
+        ],
+      });
+      expect(dispatch.visibleOn(board([empty, to])), isTrue);
+      expect(dispatch.visibleOn(board([to])), isFalse);
+      expect(dispatch.visibleOn(board([from])), isFalse);
+      for (final change in [
+        {'id': 'different'},
+        {'locationId': 'other'},
+        {'sku': 'different'},
+        {'barcode': 'different'},
+        {'sizeGroup': 'shoes'},
+        {
+          'sizes': [
+            {'name': 'S', 'left': 0},
+          ],
+        },
+      ]) {
+        final changed = BranchStock.read({..._b, ...change});
+        expect(dispatch.visibleOn(board([from, changed])), isFalse);
+      }
+    },
+  );
+
+  testWidgets(
+    'a narrowed grant hides a lost return and preserves its retry key',
+    (tester) async {
+      final api = _Api()
+        ..transfer = _transfer
+        ..fail = 503;
+      await _pump(tester, api);
+      await _tap(tester, 'Transfers');
+      await _tap(tester, 'Return');
+      await tester.enterText(find.byType(TextField), '1');
+      await _frames(tester);
+      await _tap(tester, 'Review');
+      await _tap(tester, 'Confirm return');
+      final retry = tester
+          .widget<WorkButton>(find.widgetWithText(WorkButton, 'Retry transfer'))
+          .onTap!;
+      final first = api.calls.single;
+      final root = _root(tester);
+      // The worker is still in Town and can still manage stock, but the new
+      // grant covers Lake instead of Hill.
+      final lake = {
+        ..._transfer,
+        'id': 'lake-delivery',
+        'toProductId': 'lake-shirt',
+        'toLocationId': 'lake',
+        'toLabel': 'Lake',
+        'toSku': 'C1',
+      };
+      api.products = [_a];
+      api.transfer = lake;
+      root.read(_accessState.notifier).state = _access();
+      await _frames(tester);
+      expect(find.textContaining('Hill'), findsNothing);
+      expect(find.textContaining('B1'), findsNothing);
+      expect(find.text('Retry transfer'), findsNothing);
+      expect(find.textContaining('Lake'), findsOneWidget);
+      retry();
+      await _frames(tester);
+      expect(api.calls, hasLength(1));
+      // The earlier request cannot block authorized work or inherit its ID.
+      await _tap(tester, 'Return');
+      await tester.enterText(find.byType(TextField), '2');
+      await _frames(tester);
+      await _tap(tester, 'Review');
+      api.fail = null;
+      api.transfer = {...lake, 'returnedQty': 2, 'remainingQty': 1};
+      await _tap(tester, 'Confirm return');
+      expect(api.calls.last.key, isNot(first.key));
+      expect(api.calls.last.path, endsWith('/lake-delivery/actions'));
+      api.products = [_a, _b];
+      api.transfer = {..._transfer, 'returnedQty': 1, 'remainingQty': 2};
+      root.read(_accessState.notifier).state = _access();
+      await _frames(tester);
+      expect(find.text('Retry transfer'), findsOneWidget);
+      expect(api.calls, hasLength(2));
+      await _tap(tester, 'Retry transfer');
+      expect(api.calls, hasLength(3));
+      expect(api.calls.last.key, first.key);
+      expect(api.calls.last.path, first.path);
+      expect(api.calls.last.body, first.body);
+      expect(api.calls.last.store, first.store);
+      expect(find.text('Retry transfer'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'a late failed receipt cannot revive a transfer after a filtered read',
+    (tester) async {
+      final api = _Api()
+        ..transfer = _transfer
+        ..fail = 503
+        ..submitting = Completer<void>();
+      await _pump(tester, api);
+      final root = _root(tester);
+      root.read(_branch.notifier).state = 'hill';
+      await _tap(tester, 'Transfers');
+      await _tap(tester, 'Receive');
+      await tester.enterText(find.byType(TextField), '1');
+      await _frames(tester);
+      await _tap(tester, 'Review');
+      await _tap(tester, 'Confirm receive');
+      expect(api.calls, hasLength(1));
+      api.transfer = null;
+      api.products = [_b];
+      root.invalidate(stockTransfersProvider('shop'));
+      await _frames(tester);
+      api.submitting!.complete();
+      await _frames(tester);
+      expect(find.textContaining('Town'), findsNothing);
+      expect(find.text('Retry transfer'), findsNothing);
+      expect(find.text('No transfers here yet.'), findsOneWidget);
+      expect(api.calls, hasLength(1));
+      expect(tester.takeException(), isNull);
     },
   );
 

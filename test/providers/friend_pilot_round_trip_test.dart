@@ -2,10 +2,13 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
+import 'package:azaman/screens/chat/message_search_screen.dart'
+    show findLoadedFriendMessages;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/services/open_conversations.dart';
@@ -182,6 +185,8 @@ void main() {
                 'friend': {'id': friend},
                 'hasMore': false,
                 'encryptionRequired': peer.approvals.length == 2,
+                'encryptionPending':
+                    peer.approvals.contains(me) && peer.approvals.length < 2,
                 'disappearAfterSeconds': null,
               });
               if (holdHistory) {
@@ -257,8 +262,17 @@ void main() {
 
       await until(() => !container.read(provider).isLoading);
       expect(chat.canReviewEncryption, enabled);
+      expect(chat.friendSearch, FriendSearch.server);
+      final ordinarySearch = chat.guardFriendSearch();
+      expect(ordinarySearch(), isTrue);
       if (!enabled) {
         await expectLater(chat.inspectEncryption(), throwsStateError);
+        // Approval on another installation protects this phone too, even
+        // with no messages and no local access to the pilot.
+        peer.approvals.add(me);
+        await chat.loadMessages();
+        expect(chat.friendSearch, FriendSearch.onDevice);
+        expect(ordinarySearch(), isFalse);
         expect(requests.where((r) => r.contains('/e2ee/')), isEmpty);
         return;
       }
@@ -278,12 +292,17 @@ void main() {
       await second.enroll();
       final review = await chat.inspectEncryption();
       expect(chat.encryptionRequired, isFalse);
+      expect(ordinarySearch(), isTrue);
       final approving = chat.approveEncryption(review);
       expect(chat.encryptionRequired, isTrue);
+      expect(chat.friendSearch, FriendSearch.onDevice);
+      expect(ordinarySearch(), isFalse);
       await chat.sendTextMessage('private text during approval');
       await expectLater(approving, throwsA(isA<E2eeException>()));
       expect(peer.approvals, contains(me));
       expect(chat.encryptionRequired, isTrue);
+      expect(chat.friendSearch, FriendSearch.onDevice);
+      expect(ordinarySearch(), isFalse);
       await chat.sendTextMessage('private text after a missing receipt');
       expect(container.read(provider).messages, isEmpty);
       expect((await chat.approveEncryption(review)).ready, isFalse);
@@ -324,6 +343,27 @@ void main() {
       expect(heard.where((cue) => cue == ChatCue.sent), hasLength(1));
       final original = peer.messages.first;
       final received = peer.messages.last;
+      // The real rows were opened by this conversation. Search only returns
+      // a generic label and the ID needed to reach the original bubble.
+      void expectLocalMatch(String query, Packet? row) {
+        final current = container.read(provider.notifier);
+        expect(current.friendSearch, FriendSearch.onDevice);
+        final hits = findLoadedFriendMessages(
+          'f1',
+          container.read(provider).messages,
+          query,
+        );
+        if (row == null) {
+          expect(hits, isEmpty);
+          return;
+        }
+        expect(hits.single.id, row['id']);
+        expect(hits.single.text, ChatMessage.encryptedLabel);
+        expect(current.canOpenFriendResult(hits.single.id), isTrue);
+      }
+
+      expectLocalMatch('FIRST private text', original);
+      expectLocalMatch('second private text', received);
       expect(
         DateTime.parse(
           received['createdAt'],
@@ -359,6 +399,15 @@ void main() {
         expect(sent.isEncrypted, isTrue);
         expect(sent.text, 'Encrypted message');
         expect(sent.decryptedText, expected);
+        expectLocalMatch(
+          'first private text',
+          expected == null ? null : original,
+        );
+        expect(
+          container.read(provider.notifier).canOpenFriendResult(sent.id),
+          expected != null,
+        );
+        expectLocalMatch('second private text', received);
       }
 
       await reopen(original, 'first private text');
@@ -397,6 +446,11 @@ void main() {
           .singleWhere((m) => m.id == original['id']);
       expect(deleted.isDeleted, isTrue);
       expect(deleted.decryptedText, isNull);
+      expectLocalMatch('first private text', null);
+      expect(
+        container.read(provider.notifier).canOpenFriendResult(deleted.id),
+        isFalse,
+      );
       releaseHistory.complete();
       await delayed;
       expect(
@@ -438,6 +492,7 @@ void main() {
       expect(await retry, isTrue);
       expect(active.privateTextPending, isFalse);
       expect(peer.messages, hasLength(3));
+      expectLocalMatch('retry private text', retried);
       expect(
         container
             .read(provider)
@@ -454,6 +509,8 @@ void main() {
       peer.messages[1] = deletedRow(received);
       peer.messages[2] = deletedRow(retried);
       await active.catchUp();
+      expectLocalMatch('second private text', null);
+      expectLocalMatch('retry private text', null);
       expect(
         await local.cachedIncoming(
           friendship: 'f1',
@@ -482,10 +539,12 @@ void main() {
       deliverReceipt.complete();
       expect(await sending, isFalse);
       expect(active.canReviewEncryption, isFalse);
+      expect(active.friendSearch, FriendSearch.unavailable);
       expect(await active.retryPrivateText(), isFalse);
       member.activeId = me;
       member.unconfirmed = true;
       expect(active.canReviewEncryption, isFalse);
+      expect(active.friendSearch, FriendSearch.unavailable);
       expect(await active.retryPrivateText(), isFalse);
       expect(heard, hasLength(feedback));
       expect(peer.messages, hasLength(sentCount + 1));
@@ -498,6 +557,7 @@ void main() {
       );
 
       expect(stored.leaked, isFalse);
+      expect(requests.where((r) => r.contains('/messages/search')), isEmpty);
       final preferences = await SharedPreferences.getInstance();
       for (final visible in [
         jsonEncode({

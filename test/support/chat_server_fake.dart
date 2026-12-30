@@ -29,6 +29,7 @@ class FakeChatSocket extends Fake implements io.Socket {
   void emit(String event, [dynamic data]) => sent.add((event, data));
 
   /// The answers the app waits for, by event.
+  @override
   final acks = <String, Function>{};
 
   @override
@@ -100,6 +101,11 @@ class FakeChatServer {
   final messages = <Map<String, dynamic>>[];
   final requests = <String>[];
   bool offline = false;
+  Future<void>? holdSearchResponse;
+  Map<String, dynamic> directMode = {
+    'encryptionRequired': false,
+    'encryptionPending': false,
+  };
 
   /// What the HTTP send route was given, in order.
   final posts = <Map<String, dynamic>>[];
@@ -150,7 +156,11 @@ class FakeChatServer {
     final path = request.url.path;
     if (path.endsWith('/read')) return json({'success': true, 'count': 1});
     if (path.endsWith('/unread-count')) return json({'unreadCount': 0});
-    if (path.endsWith('/messages/search')) return json(_found(request));
+    if (path.endsWith('/messages/search')) {
+      final answer = _found(request);
+      if (holdSearchResponse case final pending?) await pending;
+      return json(answer);
+    }
     if (!path.endsWith('/messages')) return json({'success': true});
 
     if (request.method == 'POST') {
@@ -185,6 +195,7 @@ class FakeChatServer {
               'nextCursor': page.length == limit ? page.last['id'] : null,
             }
           : {
+              ...directMode,
               'messages': page.reversed.toList(),
               if (person != null) 'friend': person,
               'hasMore': skip + limit < newest.length,

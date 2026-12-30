@@ -9,8 +9,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/found_messages_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/friends/friend_chat_gate.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/az_avatar.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -21,7 +25,7 @@ import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
-class MessageSearchScreen extends ConsumerStatefulWidget {
+class MessageSearchScreen extends ConsumerWidget {
   const MessageSearchScreen({
     super.key,
     this.conversationId,
@@ -34,17 +38,78 @@ class MessageSearchScreen extends ConsumerStatefulWidget {
   final String? conversationContext;
 
   @override
-  ConsumerState<MessageSearchScreen> createState() =>
-      _MessageSearchScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final id = conversationId;
+    if (id == null || id.trim().isEmpty) {
+      return const AzTwoTonePage(
+        title: 'Search this chat',
+        body: Center(child: Text('Open a chat to search its messages.')),
+      );
+    }
+    if (conversationContext == 'group') {
+      return _Search(key: ValueKey(id), conversationId: id, group: true);
+    }
+    final provider = premiumChatProvider(
+      ChatContextParams(context: ChatContext.friend, contextId: id),
+    );
+    ref.watch(
+      authProvider.select(
+        (auth) => (auth.isAuthenticated, auth.sessionUnconfirmed),
+      ),
+    );
+    final state = ref.watch(provider);
+    final thread = ref.watch(provider.notifier);
+    final mode = thread.friendSearch;
+    if (mode == FriendSearch.unavailable) {
+      return AzTwoTonePage(
+        title: 'Search this chat',
+        doodles: DoodlePage.chat,
+        body: state.isLoading
+            ? const AzLoadingRows(rows: 3)
+            : LoadFailedState(
+                title: "Couldn't search this chat",
+                message: 'Check your connection and try again.',
+                onRetry: () => thread.loadMessages(),
+              ),
+      );
+    }
+    // A change of mode or account retires the field and its draft together.
+    // An on-device query must never seed a later server search.
+    return _Search(
+      key: ValueKey((thread, mode)),
+      conversationId: id,
+      canOpen: (messageId) =>
+          thread.friendSearch == mode && thread.canOpenFriendResult(messageId),
+      loaded: mode == FriendSearch.onDevice ? state.messages : null,
+    );
+  }
 }
 
-class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
+class _Search extends ConsumerStatefulWidget {
+  const _Search({
+    required super.key,
+    required this.conversationId,
+    this.group = false,
+    this.loaded,
+    this.canOpen,
+  });
+
+  final String conversationId;
+  final bool group;
+  final List<ChatMessage>? loaded;
+  final bool Function(String)? canOpen;
+
+  @override
+  ConsumerState<_Search> createState() => _SearchState();
+}
+
+class _SearchState extends ConsumerState<_Search> {
   final _controller = TextEditingController();
 
   String get _words => _controller.text.trim();
 
   FoundWhere get _where {
-    final group = widget.conversationContext == 'group';
+    final group = widget.group;
     return (
       words: _words,
       group: group ? widget.conversationId : null,
@@ -69,10 +134,16 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
         child: TextField(
           controller: _controller,
           autofocus: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          enableIMEPersonalizedLearning: false,
           onChanged: (_) => setState(() {}),
           style: TextStyle(color: tone.upper.textPrimary),
           decoration: InputDecoration(
             hintText: 'Words in a message',
+            helperText: widget.loaded == null
+                ? null
+                : 'Only messages loaded on this phone',
             hintStyle: TextStyle(color: tone.upper.textSecondary),
             prefixIcon: Icon(
               HugeIconsStroke.search01,
@@ -113,6 +184,12 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
         colors: colors,
       );
     }
+    if (widget.loaded case final messages?) {
+      return _matches(
+        colors,
+        findLoadedFriendMessages(widget.conversationId, messages, _words),
+      );
+    }
     return ref
         .watch(foundMessagesProvider(_where))
         .when(
@@ -127,25 +204,89 @@ class _MessageSearchScreenState extends ConsumerState<MessageSearchScreen> {
               ),
             ],
           ),
-          data: (found) => found.isEmpty
-              ? _Said(
-                  icon: HugeIconsStroke.search01,
-                  title: 'Nothing found for “$_words”',
-                  line: 'Try another word from the message.',
-                  colors: colors,
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.only(top: 8, bottom: 32),
-                  itemCount: found.length,
-                  itemBuilder: (context, i) => _FoundRow(
-                    found: found[i],
-                    words: _words,
-                    colors: colors,
-                    onTap: () => Navigator.of(context).pop(found[i].id),
-                  ),
-                ),
+          data: (found) => _matches(colors, found),
         );
   }
+
+  Widget _matches(AzamanColors colors, List<FoundText> found) => found.isEmpty
+      ? _Said(
+          icon: HugeIconsStroke.search01,
+          title: widget.loaded == null
+              ? 'Nothing found for “$_words”'
+              : 'No match in the loaded messages',
+          line: 'Try another word from the message.',
+          colors: colors,
+        )
+      : ListView.builder(
+          padding: const EdgeInsets.only(top: 8, bottom: 32),
+          itemCount: found.length,
+          itemBuilder: (context, i) => _FoundRow(
+            found: found[i],
+            words: _words,
+            colors: colors,
+            onTap: () {
+              final id = found[i].id;
+              if (widget.canOpen?.call(id) == false) return;
+              final navigator = Navigator.of(context);
+              if (navigator.canPop()) {
+                navigator.pop(id);
+              } else if (!widget.group) {
+                // A restored search has no chat below it to receive the id.
+                navigator.push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => FriendChatGate(
+                      friendshipId: widget.conversationId,
+                      messageId: id,
+                    ),
+                  ),
+                );
+              }
+            },
+          ),
+        );
+}
+
+/// Compare opened messages in memory. Only the original bubble may display
+/// their words. An unopened envelope cannot match its generic placeholder.
+List<FoundText> findLoadedFriendMessages(
+  String friendship,
+  List<ChatMessage> messages,
+  String words,
+) {
+  final query = words.trim().toLowerCase();
+  if (query.length < 2) return const [];
+  const written = {
+    MessageKind.text,
+    MessageKind.link,
+    MessageKind.image,
+    MessageKind.video,
+    MessageKind.audio,
+    MessageKind.document,
+  };
+  final found = <FoundText>[];
+  for (final message in messages) {
+    if (message.id.isEmpty ||
+        message.isDeleted ||
+        message.isExpired ||
+        !written.contains(message.kind)) {
+      continue;
+    }
+    final text = message.isEncrypted ? message.decryptedText : message.text;
+    if (text == null || !text.toLowerCase().contains(query)) continue;
+    found.add(
+      FoundText(
+        id: message.id,
+        conversationId: friendship,
+        inGroup: false,
+        senderId: int.tryParse(message.senderId),
+        senderName: message.isMe ? 'You' : message.senderUsername ?? '',
+        text: message.text,
+        at: message.timestamp,
+        badge: message.senderBadge,
+      ),
+    );
+  }
+  return found;
 }
 
 class _Said extends StatelessWidget {
