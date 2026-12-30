@@ -29,7 +29,7 @@ import 'package:azaman/business_stock/stock_data.dart';
 import 'package:azaman/business_stock/stock_screen.dart'
     show expectedWords, manyOf;
 import 'package:azaman/business_stock/suppliers_screen.dart';
-import 'package:azaman/services/api_client.dart' show ApiException;
+import 'package:azaman/services/api_client.dart' show ApiClient, ApiException;
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -61,11 +61,13 @@ class GoodsOrderScreen extends ConsumerWidget {
     required this.businessId,
     required this.orderId,
     this.justMade = false,
+    this.openBefore,
     this.send,
   });
 
   final String businessId;
   final String orderId;
+  final String? openBefore;
 
   /// Opened straight after it was made.
   final bool justMade;
@@ -75,8 +77,11 @@ class GoodsOrderScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final read = ref.watch(goodsOrdersProvider(businessId));
-    final o = read.valueOrNull?.where((o) => o.id == orderId).firstOrNull;
+    final page = stockOrderPage(businessId, openBefore);
+    final read = ref.watch(page);
+    final o = read.isLoading
+        ? null
+        : read.asData?.value.where((o) => o.id == orderId).firstOrNull;
     final hands = ref.watch(handsProvider(businessId)).asData?.value;
     final may = hands?.can('retail.manage') ?? false;
     final now = ref.watch(azClockProvider)();
@@ -89,9 +94,10 @@ class GoodsOrderScreen extends ConsumerWidget {
     return SettingsPage(
       title: o?.number ?? 'Order',
       onRefresh: () async {
-        ref.invalidate(goodsOrdersProvider(businessId));
+        ref.invalidate(handsProvider(businessId));
+        ref.invalidate(page);
         try {
-          await ref.read(goodsOrdersProvider(businessId).future);
+          await ref.read(page.future);
         } catch (_) {
           // The page says it.
         }
@@ -150,12 +156,12 @@ class GoodsOrderScreen extends ConsumerWidget {
                   ? SettingsProblem(
                       tone: tone,
                       text: plainError(read.error),
-                      onRetry: () =>
-                          ref.invalidate(goodsOrdersProvider(businessId)),
+                      onRetry: () => ref.invalidate(page),
                     )
                   : SettingsNote(
-                      'This order is too old to show here. The web portal '
-                      'has it.',
+                      openBefore != null
+                          ? 'This order is no longer on this page. Refresh stock to check its status.'
+                          : 'This order is too old to show here. The web portal has it.',
                       look: look,
                     ),
             )
@@ -200,8 +206,13 @@ class GoodsOrderScreen extends ConsumerWidget {
                       solid: !justMade,
                       icon: HugeIconsStroke.packageReceive,
                       label: 'It came',
-                      onTap: () =>
-                          act(ReceiveSteps(businessId: businessId, order: o)),
+                      onTap: () => act(
+                        ReceiveSteps(
+                          businessId: businessId,
+                          order: o,
+                          openBefore: openBefore,
+                        ),
+                      ),
                     ),
                   ],
                 ],
@@ -340,10 +351,12 @@ class ReceiveSteps extends ConsumerStatefulWidget {
     super.key,
     required this.businessId,
     required this.order,
+    this.openBefore,
   });
 
   final String businessId;
   final GoodsOrder order;
+  final String? openBefore;
 
   @override
   ConsumerState<ReceiveSteps> createState() => _ReceiveStepsState();
@@ -405,6 +418,25 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   bool _missing = false;
   final _sizes = <String, Map<String, TextEditingController>>{};
   final _batches = <String, _BatchFields>{};
+  bool _denied = false;
+  bool _refused(Object? error) =>
+      error is ApiException && ApiClient.sessionRefusedBy(error.statusCode);
+
+  void _deny() {
+    if (_denied || !mounted) return;
+    setState(() {
+      _denied = true;
+      _busy = false;
+      _isPaid = null;
+    });
+  }
+
+  void _checkAccessAgain() {
+    _deny();
+    ref.invalidate(stockOrderPage(widget.businessId, widget.openBefore));
+    ref.invalidate(handsProvider(widget.businessId));
+  }
+
   bool? _isPaid;
   int _at = 0;
   bool _busy = false;
@@ -482,7 +514,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
       _fields(l).values.fold(0, (sum, c) => sum + (int.tryParse(c.text) ?? 0));
 
   Future<void> _save() async {
-    if (_busy) return;
+    if (_busy || _denied) return;
     if (!_allowed('retail.manage') || !_o.open || _o.lines.isEmpty) {
       setState(() => _error = 'Reopen this order and check your stock access.');
       return;
@@ -542,6 +574,10 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
       }
     } catch (e) {
       if (!mounted) return;
+      if (_refused(e)) {
+        _checkAccessAgain();
+        return;
+      }
       // A refusal or a mismatched success must never turn somebody else's
       // delivery into a payment. A lost response needs a matching read.
       final ambiguous =
@@ -550,7 +586,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
       // The order list cannot prove a batch or its calendar date.
       final recovered =
           ambiguous && trace.isEmpty && await _cameAlready(api, came);
-      if (!mounted) return;
+      if (!mounted || _denied) return;
       if (!recovered) {
         AzamanHaptics.warn();
         setState(() {
@@ -562,7 +598,7 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
         return;
       }
     }
-    if (!mounted) return;
+    if (!mounted || _denied) return;
     String? unwritten;
     if (paid && cost != null) {
       try {
@@ -618,13 +654,32 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
     }
     try {
       return (await api.orders()).any((o) => o.confirmsReceipt(_o, came));
-    } catch (_) {
+    } catch (error) {
+      if (mounted && _refused(error)) _checkAccessAgain();
       return false;
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(stockOrderPage(widget.businessId, widget.openBefore), (_, read) {
+      if (_refused(read.error)) _deny();
+    });
+    ref.listen(handsProvider(widget.businessId), (_, access) {
+      if (_refused(access.error) ||
+          access.asData?.value.can('retail.manage') == false) {
+        _deny();
+      }
+    });
+    if (_denied) {
+      return SettingsPage(
+        title: 'Delivery',
+        lower: (context, tone, look) => SettingsNote(
+          'Access changed. Reopen the order to check your permissions. Check stock and payments before trying again.',
+          look: look,
+        ),
+      );
+    }
     ref.watch(handsProvider(widget.businessId));
     ref.watch(stockApiProvider(widget.businessId));
     ref.watch(tillBranchProvider(widget.businessId));
@@ -1041,7 +1096,7 @@ class PastOrdersScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final read = ref.watch(goodsOrdersProvider(businessId));
     final all = [
-      for (final o in read.valueOrNull ?? const <GoodsOrder>[])
+      for (final o in read.asData?.value ?? const <GoodsOrder>[])
         if (!o.open) o,
     ];
     return SettingsPage(
@@ -1050,7 +1105,7 @@ class PastOrdersScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 16),
-          if (read.hasError && !read.hasValue)
+          if (read.hasError)
             SettingsProblem(
               tone: tone,
               text: plainError(read.error),
