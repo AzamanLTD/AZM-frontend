@@ -24,7 +24,6 @@ import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/nearby_presence_controller.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
 import 'package:azaman/screens/presence/nearby_selector_sheet.dart';
-import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/providers/presence_preferences_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/home/home_reminder_deck.dart';
@@ -72,10 +71,10 @@ HomeReminderCardData? nearbyPresenceCard(WidgetRef ref, BuildContext context) {
       onTap: () {
         final ctrl = ref.read(nearbyPresenceControllerProvider.notifier);
         ctrl.rememberChoice(candidate.locationId, chosen: true);
-        final route =
-            safeStorefrontRoute(candidate.storefrontRoute) ??
-            AzRoutes.businessProfile(candidate.businessId);
-        GoRouter.of(context).push(route);
+        final route = candidate.openStoreRoute;
+        if (route != null) {
+          GoRouter.of(context).push(route, extra: candidate.nearbyTillHint);
+        }
       },
     ),
 
@@ -101,10 +100,10 @@ HomeReminderCardData? nearbyPresenceCard(WidgetRef ref, BuildContext context) {
           return;
         }
         ctrl.rememberChoice(chosen.locationId, chosen: true);
-        final route =
-            safeStorefrontRoute(chosen.storefrontRoute) ??
-            AzRoutes.businessProfile(chosen.businessId);
-        if (context.mounted) GoRouter.of(context).push(route);
+        final route = chosen.openStoreRoute;
+        if (context.mounted && route != null) {
+          GoRouter.of(context).push(route, extra: chosen.nearbyTillHint);
+        }
       },
     ),
 

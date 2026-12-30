@@ -20,7 +20,6 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/nearby_presence_controller.dart';
 import 'package:azaman/providers/presence_preferences_provider.dart';
-import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/presence/nearby_selector_sheet.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -134,6 +133,12 @@ class _NearbyPresenceScreenState extends ConsumerState<NearbyPresenceScreen> {
                 }
               } else {
                 controller.rememberChoice(chosen.locationId, chosen: true);
+                final route = chosen.openStoreRoute;
+                if (context.mounted &&
+                    route != null &&
+                    chosen.storefrontMode != StorefrontMode.paymentOnly) {
+                  context.push(route, extra: chosen.nearbyTillHint);
+                }
               }
             },
           ),
@@ -433,16 +438,13 @@ class _StorefrontAction extends StatelessWidget {
         // Store pages are addressed by the public bizId. The uuid in
         // businessId opened "Business not found", so with neither a server
         // route nor a bizId there is nothing to open and the button rests.
-        final bizId = candidate.bizId?.trim() ?? '';
-        final route =
-            safeStorefrontRoute(candidate.storefrontRoute) ??
-            (bizId.isEmpty ? null : AzRoutes.businessProfile(bizId));
+        final route = candidate.openStoreRoute;
         return FilledButton(
           onPressed: route == null
               ? null
               : () {
                   controller.rememberChoice(candidate.locationId, chosen: true);
-                  context.push(route);
+                  context.push(route, extra: candidate.nearbyTillHint);
                 },
           child: Text(
             candidate.storefrontMode == StorefrontMode.listingOnly

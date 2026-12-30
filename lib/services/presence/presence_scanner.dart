@@ -1,50 +1,14 @@
-// lib/services/presence/presence_scanner.dart
-// =============================================================================
-// AZAMAN — PRESENCE SCANNER SEAM (the beacon scanner)
-//
-// Mirrors the existing NearbyLocationResolver pattern: an abstract seam, one
-// production implementation, one scripted fake.
-//
-// THE PRODUCTION SCANNER IS A PLACEHOLDER. Azaman Presence is built for
-// Bluetooth beacons at each branch, and every step around the scan is real:
-// consent, the server challenge, resolve, the session, the Home button and
-// its sheet. Only the radio step waits for the hardware. Until then
-// [PlatformPresenceScanner] reports [ScanUnsupported] and the server places
-// the member from venue signals (open tab, stay check-in, shift) and GPS.
-//
-// HONESTY NOTE (non-negotiable): no BLE package is in the build. A fake scan
-// proves the CLIENT flow — state machine, privacy gates, throttle, UI — and
-// proves NOTHING about real beacon compatibility, range, or which frame
-// family a given venue broadcasts.
-//
-// ── WHERE THE HARDWARE STEP PLUGS IN ────────────────────────────────────────
-// When the beacons arrive, the work left is:
-//   1. Add the chosen BLE plugin and its platform permissions (Android
-//      BLUETOOTH_SCAN is already declared; iOS NSBluetoothAlwaysUsageDescription
-//      is already in Info.plist).
-//   2. Write `class BlePresenceScanner implements BeaconScanner` whose
-//      [PresenceScanner.scan] listens for `tuning.scanWindow`, in the
-//      FOREGROUND only, and returns:
-//        * [ScanFound] with one [BeaconObservation] per beacon heard, its
-//          `beaconKey` built ONLY through `beaconKeyForIBeacon` /
-//          `beaconKeyForEddystoneUid` in beacon_key.dart (the server
-//          canonicalises keys the same way, so the ids printed on the beacon
-//          are the ids registered in the business portal), `rssi` smoothed
-//          over `tuning.smoothingWindow` samples, `proximity` from
-//          `tuning.bucketFor(rssi)`, and `sampleCount` = samples heard;
-//        * [ScanNone] when nothing was heard;
-//        * [ScanBluetoothOff] / [ScanPermissionDenied] /
-//          [ScanPermissionPermanentlyDenied] / [ScanUnsupported] for those
-//          conditions — outcomes, never exceptions.
-//   3. Return it from [presenceScannerProvider] below instead of
-//      [PlatformPresenceScanner].
-// Nothing else changes: the session controller already sends whatever the
-// scanner reports to POST /presence/resolve with the challenge, and the
-// server already matches registered beacon keys first.
+// Foreground beacon discovery. The Android bridge returns only matching
+// manufacturer or service data, signal strength and the time of reception.
+// The operating system handles permissions. No device address is used.
 // =============================================================================
 
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:azaman/config.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'beacon_key.dart';
@@ -60,37 +24,157 @@ abstract class PresenceScanner {
   ///
   /// Implementations must not throw for expected conditions (Bluetooth off,
   /// permission states, unsupported hardware) — those are outcomes, not
-  /// errors. [timeout] bounds the listen window.
+  /// errors. Only a deliberate action may set [mayAsk].
   Future<PresenceScanOutcome> scan({
     required PresenceScanPurpose purpose,
     required PresenceTuning tuning,
+    bool mayAsk = false,
   });
 
   /// Releases any platform resources. Safe to call repeatedly.
   Future<void> dispose();
 }
 
-/// The beacon scanner seam under its product name. Same interface as
-/// [PresenceScanner]; the hardware step implements this.
+/// The beacon scanner seam under its product name.
 typedef BeaconScanner = PresenceScanner;
 
-/// The production scanner for now: a PLACEHOLDER that always reports
-/// [ScanUnsupported] and observes nothing. See the file header for the
-/// hardware step that replaces it.
-class PlatformPresenceScanner implements BeaconScanner {
-  const PlatformPresenceScanner();
+const scanInterrupted = ScanFailed('The nearby check was interrupted.');
 
-  /// False until a real radio scanner replaces this placeholder.
-  static const bool scansBeacons = false;
+class PlatformPresenceScanner implements BeaconScanner {
+  const PlatformPresenceScanner() : _testChannel = null;
+
+  @visibleForTesting
+  const PlatformPresenceScanner.withChannel(this._testChannel);
+
+  final MethodChannel? _testChannel;
+  static bool get scansBeacons => !kIsWeb && Platform.isAndroid;
+  MethodChannel get _radio =>
+      _testChannel ?? const MethodChannel('azaman/presence');
 
   @override
   Future<PresenceScanOutcome> scan({
     required PresenceScanPurpose purpose,
     required PresenceTuning tuning,
-  }) async => const ScanUnsupported();
+    bool mayAsk = false,
+  }) async {
+    if (!AppConfig.presenceApiEnabled ||
+        (_testChannel == null && !scansBeacons)) {
+      return const ScanUnsupported();
+    }
+    final window = tuning.scanWindow.inMilliseconds.clamp(1, 10000);
+    try {
+      final result = await _radio
+          .invokeMapMethod<String, dynamic>('scan', {
+            'windowMs': window,
+            'mayAsk': mayAsk,
+          })
+          .timeout(Duration(milliseconds: window + (mayAsk ? 62000 : 2000)));
+      return switch (result?['status']) {
+        'complete' => _observations(result?['samples'], tuning),
+        'unsupported' => const ScanUnsupported(),
+        'off' => const ScanBluetoothOff(),
+        'denied' => const ScanPermissionDenied(),
+        'blocked' => const ScanPermissionPermanentlyDenied(),
+        'interrupted' || 'unavailable' => scanInterrupted,
+        _ => const ScanFailed('Bluetooth could not check nearby devices.'),
+      };
+    } on MissingPluginException {
+      return const ScanUnsupported();
+    } on TimeoutException {
+      unawaited(dispose());
+      return scanInterrupted;
+    } catch (_) {
+      return const ScanFailed('Bluetooth could not check nearby devices.');
+    }
+  }
 
   @override
-  Future<void> dispose() async {}
+  Future<void> dispose() async {
+    if (_testChannel == null && !scansBeacons) return;
+    try {
+      await _radio.invokeMethod<void>('stop');
+    } catch (_) {
+      // The activity may already have stopped and detached.
+    }
+  }
+}
+
+String _hex(Uint8List data, int from, int to) => data
+    .getRange(from, to)
+    .map((b) => b.toRadixString(16).padLeft(2, '0'))
+    .join();
+
+String? _identity(Uint8List b) {
+  // Apple manufacturer data after the company ID. Major and minor are
+  // unsigned big-endian words. The last byte is calibrated transmit power.
+  if (b.length == 23 && b[0] == 2 && b[1] == 21) {
+    final words = ByteData.sublistView(b);
+    return beaconKeyForIBeacon(
+      uuid: _hex(b, 2, 18),
+      major: words.getUint16(18),
+      minor: words.getUint16(20),
+    );
+  }
+  // FEAA UID after the service UUID. The two reserved zeroes may be absent.
+  if ((b.length == 18 || (b.length == 20 && b[18] == 0 && b[19] == 0)) &&
+      b[0] == 0) {
+    return beaconKeyForEddystoneUid(
+      namespace: _hex(b, 2, 12),
+      instance: _hex(b, 12, 18),
+    );
+  }
+  return null;
+}
+
+PresenceScanOutcome _observations(Object? samples, PresenceTuning tuning) {
+  if (samples is! List) return const ScanFailed('Could not read the scan.');
+  final groups = <String, List<({int at, int rssi})>>{};
+  for (final sample in samples.take(512)) {
+    if (sample is! Map) continue;
+    final bytes = sample['frame'];
+    final rssi = sample['rssi'];
+    final at = sample['at'];
+    if (bytes is! Uint8List ||
+        rssi is! int ||
+        rssi < -127 ||
+        rssi >= 0 ||
+        at is! int ||
+        at <= 0 ||
+        at > 8640000000000000) {
+      continue;
+    }
+    final key = _identity(bytes);
+    if (key != null) (groups[key] ??= []).add((at: at, rssi: rssi));
+  }
+  if (groups.isEmpty) return const ScanNone();
+  final found = <BeaconObservation>[];
+  for (final entry in groups.entries) {
+    final all = entry.value..sort((a, b) => a.at.compareTo(b.at));
+    final n = tuning.smoothingWindow.clamp(1, all.length);
+    final sum = all.reversed.take(n).fold<int>(0, (s, v) => s + v.rssi);
+    final average = (sum / n).round();
+    found.add(
+      BeaconObservation(
+        beaconKey: entry.key,
+        frameType: beaconFrameTypeOf(entry.key)!,
+        rssi: average,
+        proximity: tuning.bucketFor(average),
+        sampleCount: all.length,
+        observedAt: DateTime.fromMillisecondsSinceEpoch(
+          all.last.at,
+          isUtc: true,
+        ),
+      ),
+    );
+  }
+  // Keep eligible beacons ahead of single packets within the API's limit.
+  found.sort((a, b) {
+    final first = a.sampleCount >= tuning.minSamplesPerBeacon;
+    final second = b.sampleCount >= tuning.minSamplesPerBeacon;
+    if (first != second) return first ? -1 : 1;
+    return b.rssi.compareTo(a.rssi);
+  });
+  return ScanFound(found.take(20).toList(growable: false));
 }
 
 /// Deterministic scripted scenarios. No delays, no Bluetooth, no clocks.
@@ -125,6 +209,7 @@ class FakePresenceScanner implements PresenceScanner {
 
   /// Purposes seen, in order — proves a worker test never scanned as customer.
   final List<PresenceScanPurpose> scannedPurposes = <PresenceScanPurpose>[];
+  final List<bool> permissionRequests = [];
 
   final List<Completer<PresenceScanOutcome>> _pending =
       <Completer<PresenceScanOutcome>>[];
@@ -138,8 +223,10 @@ class FakePresenceScanner implements PresenceScanner {
   Future<PresenceScanOutcome> scan({
     required PresenceScanPurpose purpose,
     required PresenceTuning tuning,
+    bool mayAsk = false,
   }) {
     scanCount += 1;
+    permissionRequests.add(mayAsk);
     scannedPurposes.add(purpose);
     if (_disposed) {
       return Future<PresenceScanOutcome>.value(
@@ -246,8 +333,9 @@ class FakePresenceScanner implements PresenceScanner {
 }
 
 /// Overridable so tests and the demo can inject a fake without touching the
-/// production build. Defaults to the honest placeholder; the hardware step
-/// returns its real scanner here.
+/// production build.
 final presenceScannerProvider = Provider<BeaconScanner>((ref) {
-  return const PlatformPresenceScanner();
+  const scanner = PlatformPresenceScanner();
+  ref.onDispose(() => unawaited(scanner.dispose()));
+  return scanner;
 });

@@ -15,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_kit/business_api.dart'
     show readCedis, readInt, readList, readMap, readText, readTime, pesewasOf;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 
@@ -91,6 +92,8 @@ class TillBasket {
     required this.stage,
     required this.revision,
     required this.shop,
+    this.connectedBy,
+    this.locationId,
     this.branch,
     this.closedBy,
     this.lines = const [],
@@ -105,6 +108,8 @@ class TillBasket {
   final BasketStage stage;
   final int revision;
   final TillShop shop;
+  final String? connectedBy;
+  final String? locationId;
   final String? branch;
 
   /// CUSTOMER, SHOP or TIME.
@@ -137,6 +142,8 @@ class TillBasket {
       stage: stage,
       revision: readInt(j['revision']) ?? 0,
       shop: TillShop.read(j['shop']),
+      connectedBy: readText(j['connectedBy']),
+      locationId: readText(j['locationId']),
       branch: readText(j['branch']),
       closedBy: readText(j['closedBy']),
       lines: readList(j['lines'], TillLine._read),
@@ -263,6 +270,10 @@ class TillReceipt {
 /// phone from when it came: a phone's clock may be wrong.
 typedef ShoppingCode = ({String digits, String picture, DateTime until});
 
+/// This is a short-lived invitation for the cashier to ask. It is never
+/// an acceptance of a basket or a payment credential.
+typedef NearbyReceipt = ({String lastFour, DateTime expiresAt});
+
 class TillPhoneApi {
   TillPhoneApi(this._api);
   final ApiClient _api;
@@ -275,6 +286,34 @@ class TillPhoneApi {
       readMap(jsonDecode((await _api.post(path, body)).body));
   String _basket(String id) => '/me/till-baskets/${Uri.encodeComponent(id)}';
   String _receipt(String id) => '/me/till-receipts/${Uri.encodeComponent(id)}';
+
+  /// A read never opts the member in. Only an explicit choice writes.
+  /// Null denotes a confirmed disabled state. Unknown responses must be retried.
+  Future<NearbyReceipt?> nearby(String sessionId, {bool? enabled}) async {
+    const path = '/me/till-baskets/nearby';
+    final result = enabled == null
+        ? await _get('$path?sessionId=${Uri.encodeQueryComponent(sessionId)}')
+        : await _post(path, {'sessionId': sessionId, 'enabled': enabled});
+    final offer = readMap(result['nearby']);
+    const invalid = FormatException('Could not confirm receipt sharing.');
+    if (result['success'] != true ||
+        offer['sessionId'] != sessionId ||
+        (enabled != null && offer['enabled'] != enabled)) {
+      throw invalid;
+    }
+    if (offer['enabled'] == false) return null;
+    final digits = offer['lastFour'];
+    final until = DateTime.tryParse('${offer['expiresAt'] ?? ''}');
+    if (offer['enabled'] != true ||
+        digits is! String ||
+        !RegExp(r'^[0-9]{4}$').hasMatch(digits) ||
+        until == null ||
+        !until.isUtc ||
+        !until.isAfter(DateTime.now())) {
+      throw invalid;
+    }
+    return (lastFour: digits, expiresAt: until);
+  }
 
   Future<ShoppingCode> newCode() async {
     final asked = DateTime.now();
@@ -348,6 +387,16 @@ final tillPhoneApiProvider = Provider<TillPhoneApi>(
   (ref) => TillPhoneApi(ref.watch(apiClientProvider)),
 );
 
+final tillMemberProvider = Provider<String?>(
+  (ref) => ref.watch(
+    authProvider.select(
+      (auth) => auth.isAuthenticated && !auth.sessionUnconfirmed
+          ? auth.user?.id
+          : null,
+    ),
+  ),
+);
+
 @immutable
 class TillNow {
   const TillNow({this.baskets = const [], this.codes = false});
@@ -370,11 +419,13 @@ class TillNowNotifier extends StateNotifier<TillNow> {
   final TillPhoneApi _api;
   final SocketService _socket;
   late final StreamSubscription<void> _line;
+  int _version = 0;
 
   Future<void> refresh() async {
+    final version = ++_version;
     try {
       final now = await _api.now();
-      if (mounted) state = now;
+      if (mounted && version == _version) state = now;
     } catch (e) {
       debugPrint('[till] what is open could not be read: $e');
     }
@@ -385,6 +436,8 @@ class TillNowNotifier extends StateNotifier<TillNow> {
     if (said == null || !mounted) return;
     final held = state.baskets.where((one) => one.id == said.id).firstOrNull;
     if (held != null && !held.gives(said)) return;
+    // A delayed snapshot must not resurrect a withdrawn receipt request.
+    _version++;
     state = TillNow(
       codes: state.codes,
       baskets: [
@@ -404,12 +457,13 @@ class TillNowNotifier extends StateNotifier<TillNow> {
 }
 
 final tillNowProvider =
-    StateNotifierProvider.autoDispose<TillNowNotifier, TillNow>(
-      (ref) => TillNowNotifier(
+    StateNotifierProvider.autoDispose<TillNowNotifier, TillNow>((ref) {
+      ref.watch(tillMemberProvider);
+      return TillNowNotifier(
         ref.watch(tillPhoneApiProvider),
         ref.watch(socketServiceProvider),
-      ),
-    );
+      );
+    });
 
 @immutable
 class ReceiptsState {
@@ -503,9 +557,10 @@ class ReceiptsNotifier extends StateNotifier<ReceiptsState> {
 }
 
 final tillReceiptsProvider =
-    StateNotifierProvider.autoDispose<ReceiptsNotifier, ReceiptsState>(
-      (ref) => ReceiptsNotifier(
+    StateNotifierProvider.autoDispose<ReceiptsNotifier, ReceiptsState>((ref) {
+      ref.watch(tillMemberProvider);
+      return ReceiptsNotifier(
         ref.watch(tillPhoneApiProvider),
         ref.watch(socketServiceProvider),
-      ),
-    );
+      );
+    });

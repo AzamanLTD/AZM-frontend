@@ -35,6 +35,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
 import 'package:azaman/config.dart';
+import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/api_client.dart';
 
 import 'beacon_key.dart';
@@ -142,6 +143,20 @@ class PresenceCandidate {
 
   /// How the server matched this branch: beacon, venue signal or GPS.
   final PresenceMatchMethod matchedBy;
+
+  /// A discovery result may suggest where to check, never authorize a till.
+  Map<String, String>? get nearbyTillHint =>
+      matchedBy == PresenceMatchMethod.beacon &&
+          businessId.isNotEmpty &&
+          locationId.isNotEmpty
+      ? {'nearbyBusiness': businessId, 'nearbyLocation': locationId}
+      : null;
+
+  String? get openStoreRoute {
+    final publicId = bizId?.trim() ?? '';
+    return safeStorefrontRoute(storefrontRoute) ??
+        (publicId.isEmpty ? null : AzRoutes.businessProfile(publicId));
+  }
 
   /// The business category, as the server sends it.
   final String? category;

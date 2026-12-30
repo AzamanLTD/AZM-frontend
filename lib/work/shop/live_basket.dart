@@ -16,10 +16,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_kit/business_api.dart'
     show readInt, readMap, readText, readTime;
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
+    show shopBranchesProvider;
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/worker_provider.dart'
+    show activeWorkplaceProvider;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/work/shop/till_branch.dart';
+
+// Short numbers belong only in the customer's code field. A barcode at
+// the product scanner must never ask somebody's phone.
+bool _nearby(String code) => RegExp(r'^[0-9]{4}$').hasMatch(code);
+
+const _fallback =
+    'Ask for their six-digit shopping code or full Azaman number.';
+ApiException _tillChanged() => ApiException(
+  statusCode: 409,
+  message: 'The till changed. Reopen the basket and check the branch.',
+);
 
 /// Whether a scan is a customer's phone and never a product: the shopping
 /// code's picture, a person's own, or an Azaman number.
@@ -39,6 +56,8 @@ class LiveBasket {
     this.name,
     this.picture,
     this.expiresAt,
+    this.connectedBy,
+    this.locationId,
   });
 
   final String id;
@@ -52,6 +71,8 @@ class LiveBasket {
   final String? name;
   final String? picture;
   final DateTime? expiresAt;
+  final String? connectedBy;
+  final String? locationId;
 
   bool get asking => status == 'ASKING';
 
@@ -61,7 +82,7 @@ class LiveBasket {
     final id = readText(j['id']);
     final status = readText(j['status']);
     if (id == null || !_rank.containsKey(status)) return null;
-    final who = readMap(j['customer']);
+    final who = readMap(status == 'LIVE' ? j['customer'] : null);
     return LiveBasket(
       id: id,
       status: status!,
@@ -70,6 +91,8 @@ class LiveBasket {
       name: readText(who['name']),
       picture: readText(who['pictureUrl']),
       expiresAt: readTime(j['expiresAt']),
+      connectedBy: readText(j['connectedBy']),
+      locationId: j['locationId'] is String ? j['locationId'] as String : null,
     );
   }
 
@@ -94,13 +117,39 @@ class LiveBasketApi {
     return (basket: basket, stale: j['stale'] == true);
   }
 
-  /// [code]: six digits, the scanned picture, or an Azaman number.
-  Future<LiveBasket> connect(String code, {String? branchId}) async => _read(
-    (await _api.post('/business-os/pos/live', {
-      'code': code,
-      'locationId': ?branchId,
-    }, headers: _headers)).body,
-  ).basket;
+  /// Keep leading zeroes. Four digits only ask at one identified branch.
+  Future<LiveBasket> connect(String code, {String? branchId}) async {
+    final nearby = _nearby(code);
+    if (nearby && (branchId == null || branchId.trim().isEmpty)) {
+      throw ApiException(
+        statusCode: 400,
+        code: 'BRANCH_REQUIRED',
+        message: 'Four digits need a confirmed branch. $_fallback',
+      );
+    }
+    try {
+      final result = await _api.post('/business-os/pos/live', {
+        'code': code,
+        'locationId': ?branchId,
+      }, headers: _headers);
+      return _read(result.body).basket;
+    } on ApiException catch (e) {
+      if (!nearby ||
+          !const {
+            'NEARBY_UNAVAILABLE',
+            'BRANCH_REQUIRED',
+            'BRANCH_NOT_FOUND',
+            'CODE_NOT_READ',
+          }.contains(e.code)) {
+        rethrow;
+      }
+      throw ApiException(
+        statusCode: e.statusCode,
+        code: e.code,
+        message: 'Four digits did not work here. $_fallback',
+      );
+    }
+  }
 
   Future<LiveBasket> read(String id) async =>
       _read((await _api.get(_at(id), headers: _headers)).body).basket;
@@ -148,9 +197,14 @@ class _Open {
 }
 
 class CustomerPhone extends StateNotifier<CustomerPhoneState> {
-  CustomerPhone(this._api, this._socket, {required TillCartState cart})
-    : _cart = cart,
-      super(const CustomerPhoneState()) {
+  CustomerPhone(
+    this._api,
+    this._socket, {
+    required TillCartState cart,
+    String? nearbyBranch,
+  }) : _cart = cart,
+       _nearbyBranch = nearbyBranch,
+       super(const CustomerPhoneState()) {
     _socket.onTillCustomerChanged(_said);
     _online = _socket.connections.listen((_) {
       _read();
@@ -166,19 +220,25 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
 
   final LiveBasketApi _api;
   final SocketService _socket;
+  final String? _nearbyBranch;
   late final StreamSubscription<void> _online;
   TillCartState _cart;
   _Open? _open;
   Timer? _expiry;
   bool _connecting = false;
+  int _generation = 0;
 
   /// What the sale is sent with.
   String? get idForSale => _open?.basket.id;
+
+  String? get presenceBranch =>
+      _open?.basket.connectedBy == 'PRESENCE' ? _nearbyBranch : null;
 
   /// Their first name, once they said yes.
   String? get customerName => _open?.basket.name;
 
   void _forget({GoneCustomer? gone}) {
+    _generation++;
     _open?.again?.cancel();
     _expiry?.cancel();
     _open = null;
@@ -216,6 +276,10 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
                 asked: mine.basket.asking,
               ),
       );
+    }
+    if (mine.basket.connectedBy == 'PRESENCE' &&
+        (said.connectedBy != 'PRESENCE' || said.locationId != _nearbyBranch)) {
+      return letGo();
     }
     mine.basket = said;
     _show(behind: state.behind);
@@ -314,12 +378,34 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
   }
 
   /// Throws what the server said when the code does not work.
-  Future<void> connect(String code, {String? branchId}) async {
-    if (_connecting) return;
+  Future<void> connect(
+    String code, {
+    String? branchId,
+    bool Function()? current,
+  }) async {
+    if (_connecting || !mounted || current?.call() == false) {
+      throw _tillChanged();
+    }
+    final generation = _generation;
     _connecting = true;
     try {
-      final said = await _api.connect(code.trim(), branchId: branchId);
-      if (!mounted) return _drop(said.id);
+      final shown = code.trim();
+      final nearby = _nearby(shown);
+      final said = await _api.connect(
+        shown,
+        branchId: nearby ? _nearbyBranch : branchId,
+      );
+      if (!mounted || generation != _generation || current?.call() == false) {
+        _drop(said.id);
+        throw _tillChanged();
+      }
+      if (nearby &&
+          (!said.asking ||
+              said.connectedBy != 'PRESENCE' ||
+              said.locationId != _nearbyBranch)) {
+        _drop(said.id);
+        throw ApiException(statusCode: 409, message: _fallback);
+      }
       final before = _open?.basket.id;
       if (before != null && before != said.id) _drop(before);
       _forget();
@@ -335,9 +421,8 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
 
   void letGo() {
     final id = _open?.basket.id;
-    if (id == null) return;
     _forget();
-    _drop(id);
+    if (id != null) _drop(id);
   }
 
   // The basket goes with the till, so the customer is let go with it.
@@ -356,10 +441,33 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
 
 final customerPhoneProvider = StateNotifierProvider.autoDispose
     .family<CustomerPhone, CustomerPhoneState, String?>((ref, workplaceId) {
+      // A branch change ends the previous phone session, including a
+      // connection that has not answered yet. A single active location
+      // is also where the server places a sale with no saved branch.
+      ref.watch(authProvider.select((auth) => auth.user?.id));
+      ref.watch(activeWorkplaceProvider);
+      final saved = ref.watch(tillBranchProvider(workplaceId));
+      final options = workplaceId == null
+          ? null
+          : ref.watch(shopBranchesProvider(workplaceId));
+      final branches = options?.asData?.value;
+      final selected = saved.asData?.value;
+      String? nearbyBranch;
+      if (saved.asData != null && branches != null) {
+        final id =
+            selected ?? (branches.length == 1 ? branches.single.id : null);
+        if (id != null &&
+            id.trim().isNotEmpty &&
+            id != 'null' &&
+            branches.where((b) => b.id == id).length == 1) {
+          nearbyBranch = id;
+        }
+      }
       final phone = CustomerPhone(
         LiveBasketApi(ref.watch(apiClientProvider), workplaceId),
         ref.watch(socketServiceProvider),
         cart: ref.read(tillCartProvider(workplaceId)),
+        nearbyBranch: nearbyBranch,
       );
       ref.listen(
         tillCartProvider(workplaceId),

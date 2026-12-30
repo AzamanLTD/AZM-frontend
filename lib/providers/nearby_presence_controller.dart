@@ -248,6 +248,11 @@ class NearbyPresenceController extends StateNotifier<NearbyPresenceState> {
     }
     // STALE GUARD: a newer scan started (or we cancelled) while this one ran.
     if (!mounted || generation != _generation) return false;
+    final blockedNow = _prereqBlocker(requirePreference: true);
+    if (blockedNow != null) {
+      _emit(PresenceBlocked(blockedNow), blockedNow);
+      return false;
+    }
 
     return _applyOutcome(outcome, explicit: explicit, generation: generation);
   }
@@ -309,6 +314,11 @@ class NearbyPresenceController extends StateNotifier<NearbyPresenceState> {
         try {
           final challenge = await _gateway.requestChallenge();
           if (!mounted || generation != _generation) return false;
+          final blocked = _prereqBlocker(requirePreference: true);
+          if (blocked != null) {
+            _emit(PresenceBlocked(blocked), blocked);
+            return false;
+          }
           // The nonce proves possession of the issued challenge. Sending
           // only the id would prove nothing; the server hashes the nonce it
           // issued and consumes the challenge atomically on success.
@@ -430,13 +440,14 @@ class NearbyPresenceController extends StateNotifier<NearbyPresenceState> {
   /// scanner reported. Nothing here touches sessions, orders or payments.
   Future<PresenceScanOutcome> runWorkerTest() async {
     const outcomeUnsupported = ScanUnsupported();
-    if (!AppConfig.presenceApiEnabled || !_gateway.isAvailable) {
+    if (_prereqBlocker(requirePreference: false) != null) {
       return outcomeUnsupported;
     }
     try {
       return await _scanner.scan(
         purpose: PresenceScanPurpose.workerTest,
         tuning: _tuning,
+        mayAsk: true,
       );
     } catch (e) {
       return ScanFailed('$e');

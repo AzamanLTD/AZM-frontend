@@ -4,7 +4,7 @@
 // the first moment to the last (owner, 25 Dec 2026):
 //
 //   the code    they show it; showing it is their yes to this one basket
-//   asked       a shop typed their Azaman number: is it them?
+//   asked       a shop used their number or nearby invitation to ask
 //   the basket  what the cashier rings up, as it is rung up
 //   the receipt the same paper, stamped, and kept
 //
@@ -81,7 +81,46 @@ class TillPhonePage extends ConsumerStatefulWidget {
   ConsumerState<TillPhonePage> createState() => _TillPhonePageState();
 }
 
-class _TillPhonePageState extends ConsumerState<TillPhonePage>
+class _TillPhonePageState extends ConsumerState<TillPhonePage> {
+  bool _withdrawn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // This page may stay mounted under another route. Remove the entire
+    // listener and timer owner when the signed-in shopper changes.
+    ref.listenManual(tillMemberProvider, (_, _) {
+      if (mounted && !_withdrawn) setState(() => _withdrawn = true);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_withdrawn) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: const Center(child: Text('Open your bills again.')),
+      );
+    }
+    return _TillSession(
+      key: ValueKey((widget.basketId, widget.orderId, widget.token)),
+      page: widget,
+    );
+  }
+}
+
+class _TillSession extends ConsumerStatefulWidget {
+  const _TillSession({super.key, required this.page});
+  final TillPhonePage page;
+  String? get basketId => page.basketId;
+  String? get orderId => page.orderId;
+  String? get token => page.token;
+
+  @override
+  ConsumerState<_TillSession> createState() => _TillSessionState();
+}
+
+class _TillSessionState extends ConsumerState<_TillSession>
     with WidgetsBindingObserver {
   static const _look = Duration(seconds: 4);
 
@@ -159,7 +198,10 @@ class _TillPhonePageState extends ConsumerState<TillPhonePage>
     if (_onCode) return _newCode();
     await _try(() async {
       if (widget.basketId case final id?) {
-        _take(await _api.basket(id));
+        final basket = await _api.basket(id);
+        if (!mounted) return;
+        if (basket.id != id) throw const FormatException('Unexpected basket.');
+        _take(basket);
       } else if (widget.orderId case final id?) {
         _show(await _api.receipt(id));
       } else {
@@ -601,7 +643,7 @@ class _TillPhonePageState extends ConsumerState<TillPhonePage>
     }
     if (_basket case final basket?) {
       if (basket.stage == BasketStage.asking) {
-        return _Question(shop: basket.shop, tone: paper);
+        return _Question(basket: basket, tone: paper);
       }
       return BasketOnPaper(
         basket: basket,
@@ -781,8 +823,8 @@ class _TillPhonePageState extends ConsumerState<TillPhonePage>
 /// "Are you there now?", before anything of the basket is said: it may be
 /// somebody else's.
 class _Question extends StatelessWidget {
-  const _Question({required this.shop, required this.tone});
-  final TillShop shop;
+  const _Question({required this.basket, required this.tone});
+  final TillBasket basket;
   final AzPaperTone tone;
 
   @override
@@ -790,14 +832,17 @@ class _Question extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       AzPaperTitle(
-        'Are you at the till of ${shop.name ?? 'this shop'} now?',
+        'Are you at the till of ${basket.shop.name ?? 'this shop'} now?',
         key: const ValueKey('till-question'),
         colour: tone.ink,
       ),
       const SizedBox(height: 10),
       Text(
-        'Say yes and you see here what they ring up. They see your first name '
-        'and your picture.',
+        basket.connectedBy == 'PRESENCE'
+            ? 'The till${basket.branch == null ? '' : ' at ${basket.branch}'} found your nearby receipt request. '
+                  'Say yes to see your basket and keep the receipt. The cashier will see your first name and picture.'
+            : 'Say yes and you see here what they ring up. They see your first name '
+                  'and your picture.',
         style: AzText.body.copyWith(color: tone.soft, height: 1.45),
       ),
       const SizedBox(height: 8),

@@ -4,10 +4,13 @@
 
 import 'dart:async';
 
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
+    show shopBranchesProvider;
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/business_page_harness.dart';
@@ -49,6 +52,8 @@ class _Shop extends ShopServer {
 
   String status = 'LIVE';
   String? closedBy;
+  String? connectedBy;
+  String? locationId;
   int revision = 0;
   bool kept = true;
 
@@ -64,6 +69,8 @@ class _Shop extends ShopServer {
     'status': status,
     'closedBy': closedBy,
     'revision': revision,
+    'connectedBy': connectedBy,
+    'locationId': locationId,
     'customer': status == 'LIVE' ? {'name': 'Ama', 'pictureUrl': null} : null,
     ...more,
   };
@@ -153,9 +160,12 @@ Future<_Socket> _show(
   return socket;
 }
 
-Future<void> _connectByCode(WidgetTester tester) async {
+Future<void> _connectByCode(
+  WidgetTester tester, [
+  String code = '482913',
+]) async {
   await tapKey(tester, 'customer-phone');
-  await typeIn(tester, 'customer-code', '482913');
+  await typeIn(tester, 'customer-code', code);
   await tapKey(tester, 'customer-code-connect');
 }
 
@@ -171,6 +181,136 @@ Future<void> _leave(WidgetTester tester) =>
     tester.pumpWidget(const SizedBox.shrink());
 
 void main() {
+  testWidgets('four digits ask only at the chosen branch and keep zeroes', (
+    tester,
+  ) async {
+    final server = _Shop()
+      ..branches = twoBranches
+      ..status = 'ASKING'
+      ..connectedBy = 'PRESENCE'
+      ..locationId = 'tema';
+    final socket = await _show(tester, server);
+    expect(byKey('customer-phone'), findsNothing);
+    await tapKey(tester, 'till-branch-tema');
+    await tapKey(tester, 'till-tile-soap');
+    await _connectByCode(tester, '0007');
+    expect(server.said.first.path, '/pos/live');
+    expect(server.said.first.body, {'code': '0007', 'locationId': 'tema'});
+    expect(find.text('Asking their phone'), findsOneWidget);
+    expect(find.text('Ama'), findsNothing);
+    expect(find.text('Sees this on their phone'), findsNothing);
+    server.status = 'LIVE';
+    socket.tell(server.basket());
+    await settle(tester);
+    expect(find.text('Ama'), findsOneWidget);
+    await tapKey(tester, 'till-plus-soap');
+    expect(server.changes.last.body['items'], [
+      {'productId': 'soap', 'qty': 2},
+    ]);
+    await tapKey(tester, 'till-branch');
+    expect(server.said.last.path, '/pos/live/k1/let-go');
+    await tapKey(tester, 'till-branch-osu');
+    final changes = server.changes.length;
+    socket.tell(server.basket({'status': 'LIVE'}));
+    await tapKey(tester, 'till-tile-soap');
+    expect(server.changes, hasLength(changes));
+    expect(find.text('Show it on their phone'), findsOneWidget);
+    await _leave(tester);
+  });
+
+  testWidgets('the only active branch is pinned on both the ask and sale', (
+    tester,
+  ) async {
+    final server = _Shop()
+      ..branches = [twoBranches.first]
+      ..status = 'ASKING'
+      ..connectedBy = 'PRESENCE'
+      ..locationId = 'osu';
+    final socket = await _show(tester, server);
+    await tapKey(tester, 'till-tile-soap');
+    await _connectByCode(tester, '0007');
+    expect(server.said.first.body, {'code': '0007', 'locationId': 'osu'});
+    server.status = 'LIVE';
+    socket.tell(server.basket());
+    await settle(tester);
+    await _pay(tester);
+    final order = server.said.singleWhere((r) => r.path == '/pos/order');
+    expect(order.body['locationId'], 'osu');
+    expect(order.body['liveBasketId'], 'k1');
+    await _leave(tester);
+  });
+
+  testWidgets('without a branch only the full number or shopping code works', (
+    tester,
+  ) async {
+    final server = _Shop()..status = 'ASKING';
+    await _show(tester, server);
+    await _connectByCode(tester, '0007');
+    expect(server.said, isEmpty);
+    expect(find.textContaining('confirmed branch'), findsOneWidget);
+    await typeIn(tester, 'customer-code', 'AZM-000000007');
+    await tapKey(tester, 'customer-code-connect');
+    expect(server.said.first.body, {'code': 'AZM-000000007'});
+    expect(find.text('Asking their phone'), findsOneWidget);
+    await _leave(tester);
+  });
+
+  testWidgets('a missing or ambiguous match offers the same private fallback', (
+    tester,
+  ) async {
+    final server = _Shop()..branches = [twoBranches.first];
+    await _show(tester, server);
+    server.refuse = (409, 'NEARBY_UNAVAILABLE', 'Two matching customers');
+    await _connectByCode(tester, '0007');
+    expect(find.textContaining('matching customers'), findsNothing);
+    expect(find.textContaining('Ask for their six-digit'), findsOneWidget);
+    expect(server.changes, isEmpty);
+    await typeIn(tester, 'customer-code', '482913');
+    await tapKey(tester, 'customer-code-connect');
+    expect(server.said[1].body, {'code': '482913'});
+    expect(find.text('Ama'), findsOneWidget);
+    await _leave(tester);
+  });
+
+  testWidgets('an open code page cannot follow the till to another outlet', (
+    tester,
+  ) async {
+    final server = _Shop()..branches = [twoBranches.first];
+    await _show(tester, server);
+    await tapKey(tester, 'customer-phone');
+    await typeIn(tester, 'customer-code', '0007');
+    final scope = ProviderScope.containerOf(
+      tester.element(byKey('customer-code')),
+      listen: false,
+    );
+    server.branches = [twoBranches.last];
+    scope.invalidate(shopBranchesProvider('b1'));
+    await settle(tester);
+    await tapKey(tester, 'customer-code-connect');
+    expect(server.said, isEmpty);
+    expect(find.textContaining('The till changed'), findsOneWidget);
+    await _leave(tester);
+  });
+
+  for (final mismatch in ['branch', 'method', 'consent']) {
+    testWidgets('the wrong $mismatch cannot attach a four-digit basket', (
+      tester,
+    ) async {
+      final server = _Shop()
+        ..branches = [twoBranches.first]
+        ..status = mismatch == 'consent' ? 'LIVE' : 'ASKING'
+        ..connectedBy = mismatch == 'method' ? 'CODE' : 'PRESENCE'
+        ..locationId = mismatch == 'branch' ? 'tema' : 'osu';
+      await _show(tester, server);
+      await _connectByCode(tester, '0007');
+      expect(server.said.last.path, '/pos/live/k1/let-go');
+      expect(server.changes, isEmpty);
+      expect(byKey('customer-code-error'), findsOneWidget);
+      expect(find.text('Ama'), findsNothing);
+      await _leave(tester);
+    });
+  }
+
   testWidgets('the typed code connects them and the sale leaves the receipt', (
     tester,
   ) async {

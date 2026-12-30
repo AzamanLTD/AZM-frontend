@@ -187,6 +187,12 @@ class CustomerPhoneRow extends ConsumerWidget {
               workplaceId: workplaceId,
               branchId: branchId,
               scanner: scanner,
+              current: () =>
+                  context.mounted &&
+                  identical(
+                    ref.read(customerPhoneProvider(workplaceId).notifier),
+                    phone,
+                  ),
             ),
           ),
         ),
@@ -202,11 +208,13 @@ class CustomerCodePage extends ConsumerStatefulWidget {
     required this.workplaceId,
     this.branchId,
     this.scanner,
+    this.current,
   });
 
   final String workplaceId;
   final String? branchId;
   final TillScanner? scanner;
+  final bool Function()? current;
 
   @override
   ConsumerState<CustomerCodePage> createState() => _CustomerCodePageState();
@@ -232,7 +240,11 @@ class _CustomerCodePageState extends ConsumerState<CustomerCodePage> {
     try {
       await ref
           .read(customerPhoneProvider(widget.workplaceId).notifier)
-          .connect(code, branchId: widget.branchId);
+          .connect(
+            code,
+            branchId: widget.branchId,
+            current: () => mounted && (widget.current?.call() ?? true),
+          );
       if (!mounted) return;
       AzamanHaptics.confirm();
       Navigator.of(context).pop();
@@ -267,8 +279,8 @@ class _CustomerCodePageState extends ConsumerState<CustomerCodePage> {
             'What is their code?',
             look: look,
             under:
-                'They open their shopping code in Azaman. The basket and the '
-                'receipt then appear on their phone.',
+                'With four digits or their full Azaman number, they approve '
+                'on their phone. A six-digit shopping code connects straight away.',
             error: _error,
             errorKey: const ValueKey('customer-code-error'),
           ),
@@ -286,7 +298,7 @@ class _CustomerCodePageState extends ConsumerState<CustomerCodePage> {
             tone: tone,
             look: look,
             controller: _code,
-            label: 'Or type the six digits',
+            label: '4 or 6 digits, or full Azaman number',
             keyboard: TextInputType.visiblePassword,
             capitals: TextCapitalization.characters,
             onChanged: () => setState(() => _error = null),
