@@ -12,11 +12,13 @@ enum ChatCue { sent, reaction, incoming }
 
 enum CueOutcome {
   waiting('Waiting for confirmation.'),
+  unconfirmed('The server did not confirm this action.'),
   quietChat('The conversation was muted or no longer open.'),
   disabled('Sounds were off.'),
   background('The app was in the background.'),
   busy('Other audio was active.'),
   delayed('Confirmation arrived late.'),
+  grouped('Combined with the previous sound.'),
   requested('Playback was requested.'),
   unavailable('The audio player failed.');
 
@@ -61,6 +63,18 @@ abstract final class ChatSounds {
   static void note(ChatCue cue, CueOutcome outcome) {
     if (cue == ChatCue.incoming) return;
     _outcomes[cue] = (DateTime.now(), outcome);
+  }
+
+  static DateTime waiting(ChatCue cue) {
+    final marker = DateTime.now();
+    _outcomes[cue] = (marker, CueOutcome.waiting);
+    return marker;
+  }
+
+  static void unconfirmed(ChatCue cue, DateTime? marker) {
+    if (marker != null && identical(_outcomes[cue]?.$1, marker)) {
+      note(cue, CueOutcome.unconfirmed);
+    }
   }
 
   static CueOutcome? lastOutcome(ChatCue cue) {
@@ -136,12 +150,17 @@ abstract final class ChatSounds {
     final prior = _last[cue];
     if (prior != null &&
         now.difference(prior).abs() < const Duration(milliseconds: 150)) {
+      note(cue, CueOutcome.grouped);
       return;
     }
     _last[cue] = now;
+    final pending = _outcomes[cue]?.$1;
     unawaited(
       _play(cue, now).then((result) {
-        if (!identical(_last[cue], now)) return;
+        if (!identical(_last[cue], now) ||
+            !identical(_outcomes[cue]?.$1, pending)) {
+          return;
+        }
         note(cue, switch (result) {
           SoundCheck.requested => CueOutcome.requested,
           SoundCheck.busy => CueOutcome.busy,
@@ -200,7 +219,9 @@ abstract final class ChatSounds {
       final path = 'audio/${cue.name}.wav';
       final started = Stopwatch()..start();
       try {
-        await _playSource(cue, AssetSource(path));
+        if (!await _playSource(cue, AssetSource(path), current)) {
+          return SoundCheck.busy;
+        }
       } catch (_) {
         // Android's asset player uses a temporary file. If its cached path
         // failed, try the bundled bytes once with a fresh player and the
@@ -216,7 +237,13 @@ abstract final class ChatSounds {
         if (!current() || started.elapsedMilliseconds > 800) {
           return SoundCheck.unavailable;
         }
-        await _playSource(cue, BytesSource(Uint8List.sublistView(bytes)));
+        if (!await _playSource(
+          cue,
+          BytesSource(Uint8List.sublistView(bytes)),
+          current,
+        )) {
+          return SoundCheck.busy;
+        }
       }
       return SoundCheck.requested;
     } catch (_) {
@@ -225,11 +252,26 @@ abstract final class ChatSounds {
     }
   }
 
-  static Future<void> _playSource(ChatCue cue, Source source) async {
+  static Future<bool> _playSource(
+    ChatCue cue,
+    Source source,
+    bool Function() current,
+  ) async {
     final player = _players.putIfAbsent(cue, _newPlayer);
     try {
+      // Android ignores play for an identical clip that is already playing.
+      // A second confirmed send can arrive after the throttle but before
+      // the previous clip finishes. Restart only this cue, never other audio.
+      if (!kIsWeb &&
+          defaultTargetPlatform == TargetPlatform.android &&
+          cue != ChatCue.incoming &&
+          player.state == PlayerState.playing) {
+        await player.stop();
+        if (!current() || !identical(_players[cue], player)) return false;
+      }
       await player.play(source, ctx: _context);
       if (!_audible) await player.stop();
+      return true;
     } catch (_) {
       // A failed native player must not silence every subsequent message.
       if (identical(_players[cue], player)) {

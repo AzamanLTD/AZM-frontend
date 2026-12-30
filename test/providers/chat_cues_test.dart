@@ -182,12 +182,30 @@ void main() {
       },
     );
 
+    groupTests('a failed send leaves no sound waiting for a late echo', (
+      tester,
+    ) async {
+      await chat.sendTextMessage('mine');
+      await settle(tester);
+      final local = container
+          .read(premiumChatProvider(params))
+          .messages
+          .firstWhere((m) => m.isMe)
+          .localId;
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.waiting);
+      socket.receive('message_error', {'localId': local});
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.unconfirmed);
+      socket.receive('message_ack', {'localId': local, 'id': 'later'});
+      expect(heard, isEmpty);
+    });
+
     groupTests('reaction taps need approval and removing a reaction is quiet', (
       tester,
     ) async {
       void tap() => chat.reactToMessage('m5', '❤️');
       tap();
       socket.acks['react_to_message']!({'ok': false});
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), CueOutcome.unconfirmed);
       expect(heard, isEmpty);
       tap();
       expect(heard, isEmpty);

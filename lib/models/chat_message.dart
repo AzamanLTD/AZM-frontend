@@ -77,7 +77,9 @@ class ChatMessage {
   String? get decryptedText =>
       isEncrypted && !isDeleted && !isExpired ? _decryptedText : null;
 
-  bool get isTransactionRecord => switch (kind) {
+  bool get isTransactionRecord => _recordKind(kind);
+
+  static bool _recordKind(MessageKind kind) => switch (kind) {
     MessageKind.transaction ||
     MessageKind.peerTransfer ||
     MessageKind.transferRequest ||
@@ -378,6 +380,11 @@ class ChatMessage {
     }
 
     final serverId = json['id']?.toString() ?? '';
+    // Older records can still carry the conversation timer. It cannot
+    // remove an official receipt or change a ticket's own business deadline.
+    // Never use the body, metadata or sender name to classify a record.
+    final kind = _parseKind(rawType);
+    final retained = serverId.trim().isNotEmpty && _recordKind(kind);
     // Client keys are scoped to a sender. Only our own echo can reconcile
     // a pending send. A peer's persisted message uses its server identity
     // both on the socket and after history is reloaded.
@@ -405,7 +412,7 @@ class ChatMessage {
       ),
       isMe: rawSenderId == myUserId,
       text: json['content']?.toString() ?? json['text']?.toString() ?? '',
-      kind: _parseKind(rawType),
+      kind: kind,
       timestamp: _parseDate(json['createdAt']),
       // A direct message keeps its read mark in `isRead`; its `status` often
       // stays "sent" after the friend has read it, so `isRead` wins.
@@ -440,10 +447,10 @@ class ChatMessage {
       amount: chatAmount(json['amount'] ?? meta?['amount']),
       currency: json['currency']?.toString() ?? meta?['currency']?.toString(),
       metadata: meta,
-      disappearAfterSeconds: json['disappearAfterSeconds'] is int
+      disappearAfterSeconds: !retained && json['disappearAfterSeconds'] is int
           ? json['disappearAfterSeconds'] as int
           : null,
-      expiresAt: json['expiresAt'] != null
+      expiresAt: !retained && json['expiresAt'] != null
           ? DateTime.tryParse(json['expiresAt'].toString())?.toLocal()
           : null,
     );

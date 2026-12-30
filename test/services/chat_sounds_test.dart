@@ -12,6 +12,18 @@ class _CuePlayer extends Fake implements AudioPlayer {
   final plays = <(Source, AudioContext?)>[];
   bool fail = false;
   bool disposed = false;
+  int stops = 0;
+  Completer<void>? stopping;
+
+  @override
+  PlayerState state = PlayerState.stopped;
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    state = PlayerState.stopped;
+    await stopping?.future;
+  }
 
   @override
   Future<void> dispose() async {
@@ -29,6 +41,7 @@ class _CuePlayer extends Fake implements AudioPlayer {
   }) async {
     plays.add((source, ctx));
     if (fail) throw StateError('Player stopped');
+    state = PlayerState.playing;
   }
 }
 
@@ -78,6 +91,54 @@ void main() {
       },
     );
   }
+
+  for (final cue in [ChatCue.sent, ChatCue.reaction]) {
+    test(
+      'Android restarts a still-playing ${cue.name} after the throttle',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        ChatSounds.debugPlayer = null;
+        final player = _CuePlayer()..state = PlayerState.playing;
+        ChatSounds.setPlayerForTesting(cue, player);
+        void confirm(String id) {
+          if (cue == ChatCue.sent) {
+            ChatSounds.sent(threadKey: 'friend:a', messageId: id);
+          } else {
+            ChatSounds.reaction();
+          }
+        }
+
+        confirm('a');
+        expect(player.stops, 1);
+        await Future<void>.delayed(Duration.zero);
+        expect(player.plays, hasLength(1));
+        expect(ChatSounds.lastOutcome(cue), CueOutcome.requested);
+        ChatSounds.note(cue, CueOutcome.waiting);
+        confirm('b');
+        expect(ChatSounds.lastOutcome(cue), CueOutcome.grouped);
+        expect(player.stops, 1);
+        expect(player.plays, hasLength(1));
+      },
+    );
+  }
+
+  test('a reaction cannot resume after signing out during a restart', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    ChatSounds.debugPlayer = null;
+    final player = _CuePlayer()
+      ..state = PlayerState.playing
+      ..stopping = Completer<void>();
+    ChatSounds.setPlayerForTesting(ChatCue.reaction, player);
+    ChatSounds.reaction();
+    expect(player.stops, 1);
+    ChatSounds.sessionChanged();
+    player.stopping!.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.plays, isEmpty);
+    expect(ChatSounds.lastOutcome(ChatCue.reaction), isNull);
+  });
 
   test('Android plays bundled chat feedback at notification volume', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;

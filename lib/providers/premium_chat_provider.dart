@@ -1737,8 +1737,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // Do not play a burst for a restored outbox or a late reconnect.
   void _rememberSend(String localId, {bool preview = false}) {
     if (_cueAllowed(preview: preview)) {
-      _audibleSends[localId] = (at: DateTime.now(), preview: preview);
-      ChatSounds.note(ChatCue.sent, CueOutcome.waiting);
+      _audibleSends[localId] = (
+        at: ChatSounds.waiting(ChatCue.sent),
+        preview: preview,
+      );
     } else if (_sameSession) {
       ChatSounds.note(ChatCue.sent, CueOutcome.quietChat);
     }
@@ -2987,6 +2989,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           Completer<bool>? editResult,
           String? editText,
           bool addingReaction,
+          DateTime? soundMarker,
         })
       >{};
 
@@ -3037,6 +3040,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         editResult: editResult,
         editText: null,
         addingReaction: false,
+        soundMarker: null,
       );
       return;
     }
@@ -3046,9 +3050,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       editResult?.complete(false);
       return;
     }
-    if (addingReaction && _sameSession) {
-      ChatSounds.note(ChatCue.reaction, CueOutcome.waiting);
-    }
+    final soundMarker = addingReaction && _sameSession
+        ? ChatSounds.waiting(ChatCue.reaction)
+        : null;
     final attempt = Timer(_actTimeout, () {
       if (!_settleAct(key, reason: 'no_answer')) return;
       // It may have happened all the same: the chat is read again.
@@ -3059,6 +3063,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       editResult: editResult,
       editText: extra['newContent'] as String?,
       addingReaction: addingReaction,
+      soundMarker: soundMarker,
     );
     socket.emitWithAck(
       event,
@@ -3094,6 +3099,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final attempt = _acts.remove(key);
     if (attempt == null) return false;
     attempt.timer.cancel();
+    if (reason != null && _sameSession) {
+      ChatSounds.unconfirmed(ChatCue.reaction, attempt.soundMarker);
+    }
     if (key.$1 == 'edit_message' && reason == 'E2EE_REQUIRED') {
       _observeMode(true);
     }
@@ -3209,6 +3217,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// Keeps the message for the member to decide: "Try again" or "Delete".
   void _markFailed(String localId, {String? reason}) {
     if (!_isUnsent(localId)) return;
+    ChatSounds.unconfirmed(ChatCue.sent, _audibleSends.remove(localId)?.at);
     _setStatus(localId, MessageStatus.failed);
     final unsent = _unsent[localId];
     if (unsent == null) return;
