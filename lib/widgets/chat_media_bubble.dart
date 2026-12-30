@@ -753,6 +753,40 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   bool _loading = false;
   double _speed = 1.0;
   static _AudioBubbleState? _active;
+
+  // A third tap may supersede the second while the first player still owns
+  // the speaker. Serialize native playback changes across all mounted chats.
+  static Future<void>? _pending;
+  static final _unreleased = <AudioPlayer>{};
+
+  static Future<void> _serialize(Future<void> Function() operation) async {
+    final prior = _pending;
+    final done = Completer<void>();
+    _pending = done.future;
+    try {
+      if (prior != null) await prior;
+      await operation();
+    } finally {
+      if (identical(_pending, done.future)) _pending = null;
+      done.complete();
+    }
+  }
+
+  static Future<void> _retire(AudioPlayer player) async {
+    try {
+      await player.dispose();
+      _unreleased.remove(player);
+    } catch (_) {
+      // Never assume silence after an unsuccessful platform call.
+      try {
+        await player.stop();
+        _unreleased.remove(player);
+      } catch (_) {
+        _unreleased.add(player);
+      }
+    }
+  }
+
   bool _prepared = false;
   Duration? _scrub;
   bool _seeking = false;
@@ -854,21 +888,37 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   Future<void> _pause() async {
     _next = null;
     if (identical(_active, this)) _active = null;
-    try {
-      await _player?.pause();
-    } catch (_) {
-      // A player may already be released during a lifecycle transition.
-    }
+    final player = _player;
+    if (player == null) return;
+    await _serialize(() async {
+      if (!identical(_player, player)) return;
+      try {
+        await player.pause();
+      } catch (_) {
+        if (!identical(_player, player)) return;
+        _detach();
+        if (mounted) setState(() {});
+        await _retire(player);
+      }
+    });
+  }
+
+  void _detach() {
+    _positionSub?.cancel();
+    _stateSub?.cancel();
+    _player = null;
+    _prepared = false;
+    _playing = false;
+    ChatSounds.setBusy(this, false);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _positionSub?.cancel();
-    _stateSub?.cancel();
     if (identical(_active, this)) _active = null;
-    ChatSounds.setBusy(this, false);
-    _player?.dispose();
+    final player = _player;
+    _detach();
+    if (player != null) unawaited(_serialize(() => _retire(player)));
     super.dispose();
   }
 
@@ -876,12 +926,12 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
     final p = ref.read(voiceNotePlayerFactory)();
     _player = p;
     _positionSub = p.onPositionChanged.listen((pos) {
-      if (!mounted || !_prepared || _seeking) return;
+      if (!mounted || !identical(_player, p) || !_prepared || _seeking) return;
       setState(() => _position = pos);
       widget.positions.save(widget.payload, pos);
     });
     _stateSub = p.onPlayerStateChanged.listen((state) {
-      if (!mounted) return;
+      if (!mounted || !identical(_player, p)) return;
       final finished =
           state == PlayerState.completed &&
           identical(_active, this) &&
@@ -925,6 +975,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
     try {
       _next = _visibleNext();
       if (previous != null && previous != this) await previous._pause();
+      await _pending;
       if (!_canStart) return;
       final p = _player ?? _createPlayer();
       if (!_prepared) {
@@ -965,12 +1016,21 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
         if (!_canStart) return;
         _prepared = true;
       }
-      await p.resume();
-      if (!_canStart) {
-        await _pause();
+      await _serialize(() async {
+        for (final old in _unreleased.toList()) {
+          await _retire(old);
+        }
+        if (_unreleased.isNotEmpty) throw StateError('Audio still in use.');
+        if (!_canStart || !identical(_player, p)) return;
+        await p.resume();
+        started = _canStart;
+      });
+      if (!started || !_canStart) {
+        // A continuation can lose its neighbour during native resume even
+        // when the route and the active player have not changed.
+        if (identical(_active, this)) await _pause();
         return;
       }
-      started = true;
       await _setSpeed(from?._speed ?? _speed);
     } catch (_) {
       _prepared = false;
@@ -1006,8 +1066,11 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
           ? duration
           : target;
     });
-    // Before playback a seek is only a local cue. No download until Play.
-    if (!_prepared) return;
+    // Keep an explicit cue through list recycling without loading the file.
+    if (!_prepared) {
+      widget.positions.save(widget.payload, _position);
+      return;
+    }
     _seeking = true;
     try {
       await _player!.seek(_position);

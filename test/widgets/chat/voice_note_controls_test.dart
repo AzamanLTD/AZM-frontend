@@ -40,9 +40,16 @@ class _Player extends Fake implements AudioPlayer {
   final speeds = <double>[];
   bool failSource = false;
   bool failSeek = false;
+  bool failPause = false;
+  bool failRelease = false;
+  int stops = 0;
   int resumes = 0;
   int pauses = 0;
+  int disposals = 0;
   Completer<void>? loading;
+  Completer<void>? resuming;
+  Completer<void>? pausing;
+  Completer<void>? disposing;
   @override
   Stream<Duration> get onPositionChanged => positions.stream;
   @override
@@ -56,12 +63,15 @@ class _Player extends Fake implements AudioPlayer {
   @override
   Future<void> pause() async {
     pauses++;
+    if (pausing != null) await pausing!.future;
+    if (failPause) throw StateError('Cannot pause');
     states.add(PlayerState.paused);
   }
 
   @override
   Future<void> resume() async {
     resumes++;
+    if (resuming != null) await resuming!.future;
     states.add(PlayerState.playing);
   }
 
@@ -77,7 +87,17 @@ class _Player extends Fake implements AudioPlayer {
   Future<void> setPlaybackRate(double playbackRate) async =>
       speeds.add(playbackRate);
   @override
+  Future<void> stop() async {
+    stops++;
+    if (failRelease) throw StateError('Cannot stop');
+    states.add(PlayerState.stopped);
+  }
+
+  @override
   Future<void> dispose() async {
+    disposals++;
+    if (failRelease) throw StateError('Cannot dispose');
+    if (disposing != null) await disposing!.future;
     await Future.wait([states.close(), positions.close()]);
   }
 }
@@ -236,6 +256,96 @@ void main() {
   Finder inNote(int n, Finder child) =>
       find.descendant(of: find.byKey(ValueKey('m$n')), matching: child);
 
+  testWidgets(
+    'a failed pause under a covered chat retires the player and preserves the cue',
+    (tester) async {
+      await show(tester);
+      final navigator = Navigator.of(tester.element(wave));
+      final old = player..failPause = true;
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      old.positions.add(const Duration(seconds: 17));
+      await tester.pumpAndSettle();
+      expect(find.text('0:17'), findsOneWidget);
+      unawaited(
+        navigator.push<void>(
+          MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(old.pauses, 1);
+      expect(old.disposals, 1);
+      expect(old.states.isClosed, isTrue);
+      player = _Player();
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(play, findsOneWidget);
+      expect(created, 1);
+      expect(old.resumes, 1);
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(created, 2);
+      expect(player.seeks, [const Duration(seconds: 17)]);
+      expect(player.resumes, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('switching notes waits for disposal when pause fails', (
+    tester,
+  ) async {
+    rows = [note(2), note(1)];
+    await thread(tester);
+    await tester.tap(inNote(1, play));
+    await tester.pumpAndSettle();
+    final release = Completer<void>();
+    final old = players.single
+      ..failPause = true
+      ..disposing = release;
+    await tester.tap(inNote(2, play));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(old.pauses, 1);
+    expect(old.disposals, 1);
+    expect(old.states.isClosed, isFalse);
+    expect(players.skip(1).map((p) => p.resumes), everyElement(0));
+    release.complete();
+    await tester.pumpAndSettle();
+    expect(old.states.isClosed, isTrue);
+    expect(old.resumes, 1);
+    expect(players, hasLength(2));
+    expect(players.last.resumes, 1);
+    expect(inNote(1, play), findsOneWidget);
+    expect(inNote(2, find.byTooltip('Pause voice note')), findsOneWidget);
+  });
+
+  testWidgets(
+    'rapid note switches wait for the old pause and only start the last selection',
+    (tester) async {
+      rows = [note(3), note(2), note(1)];
+      await thread(tester);
+      await tester.tap(inNote(1, play));
+      await tester.pumpAndSettle();
+      final paused = Completer<void>();
+      final old = players.single..pausing = paused;
+      await tester.tap(inNote(2, play));
+      await tester.pump();
+      expect(old.pauses, 1);
+      await tester.tap(inNote(3, play));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(players.skip(1).map((p) => p.resumes), everyElement(0));
+      paused.complete();
+      await tester.pumpAndSettle();
+      expect(old.pauses, 1);
+      expect(old.resumes, 1);
+      expect(players.where((p) => p.resumes > 0), hasLength(2));
+      expect(inNote(1, play), findsOneWidget);
+      expect(inNote(2, play), findsOneWidget);
+      expect(inNote(3, find.byTooltip('Pause voice note')), findsOneWidget);
+    },
+  );
+
   testWidgets('visible incoming notes continue in order at the chosen speed', (
     tester,
   ) async {
@@ -282,6 +392,31 @@ void main() {
     expect(inNote(1, replay), findsOneWidget);
     expect(players, hasLength(1));
   });
+
+  testWidgets(
+    'losing the previous row during native resume pauses the continuation',
+    (tester) async {
+      final loading = Completer<void>();
+      final resuming = Completer<void>();
+      rows = [note(2), note(1)];
+      await thread(tester, loadingNext: loading);
+      await tester.tap(inNote(1, play));
+      await tester.pumpAndSettle();
+      players.single.states.add(PlayerState.completed);
+      await tester.pump();
+      await tester.pump();
+      final second = players.last..resuming = resuming;
+      loading.complete();
+      await tester.pump();
+      expect(second.resumes, 1);
+      rebuild(() => rows = [note(2)]);
+      await tester.pump();
+      resuming.complete();
+      await tester.pumpAndSettle();
+      expect(second.pauses, 1);
+      expect(inNote(2, play), findsOneWidget);
+    },
+  );
 
   testWidgets('a pending continuation stops when the chat is covered', (
     tester,
@@ -354,6 +489,60 @@ void main() {
         expect(replay, findsNothing);
       }
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    });
+  }
+
+  testWidgets(
+    'a failed shutdown blocks another note until the player can be retired',
+    (tester) async {
+      rows = [note(2), note(1)];
+      await thread(tester);
+      await tester.tap(inNote(1, play));
+      await tester.pumpAndSettle();
+      final old = players.single
+        ..failPause = true
+        ..failRelease = true;
+      await tester.tap(inNote(2, play));
+      await tester.pumpAndSettle();
+      expect(old.stops, greaterThan(0));
+      expect(players.skip(1).map((p) => p.resumes), everyElement(0));
+      expect(find.textContaining('Could not play'), findsOneWidget);
+      old.failRelease = false;
+      await tester.tap(inNote(2, play));
+      await tester.pumpAndSettle();
+      expect(old.states.isClosed, isTrue);
+      expect(players.last.resumes, 1);
+    },
+  );
+
+  for (final clear in [false, true]) {
+    testWidgets('pre-play cue survives row recycling (cleared: $clear)', (
+      tester,
+    ) async {
+      await show(tester);
+      Future<void> recycle() async {
+        rebuild(() => inList = false);
+        await tester.pump();
+        rebuild(() => inList = true);
+        await tester.pump();
+      }
+
+      final bounds = tester.getRect(wave);
+      await tester.tapAt(bounds.centerLeft + Offset(bounds.width * .25, 0));
+      await tester.pump();
+      await recycle();
+      expect(find.text('0:25'), findsOneWidget);
+      if (clear) {
+        await tester.tapAt(tester.getRect(wave).centerLeft);
+        await tester.pump();
+        await recycle();
+        expect(find.text('1:40'), findsOneWidget);
+      }
+      expect(created, 0);
+      await tester.tap(play);
+      await tester.pumpAndSettle();
+      expect(player.seeks, clear ? isEmpty : [const Duration(seconds: 25)]);
+      expect(player.resumes, 1);
     });
   }
 
