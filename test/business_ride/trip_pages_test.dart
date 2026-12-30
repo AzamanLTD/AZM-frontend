@@ -400,6 +400,52 @@ void main() {
       expect(server.said, isEmpty);
     });
 
+    testWidgets(
+      'a new booking with identical totals needs fresh proof and the new review',
+      (tester) async {
+        final server = RideServer();
+        server.money['cancellationReview'] = 'a' * 64;
+        final phone = await showRide(tester, server, _tripPage);
+        await _reviewCancellation(tester);
+        server.money['cancellationReview'] = 'b' * 64;
+        await tapKey(tester, 'cancel-do');
+        expect(server.said, isEmpty);
+        expect(find.textContaining('The figures changed'), findsOneWidget);
+        await tapKey(tester, 'cancel-do');
+        expect(phone.asked, 2);
+        expect(server.last.body, {
+          'reason': 'The vehicle broke down',
+          'cancellationReview': 'b' * 64,
+        });
+      },
+    );
+
+    testWidgets('a review cannot disappear during cancellation or on retry', (
+      tester,
+    ) async {
+      final server = RideServer();
+      server.money['cancellationReview'] = 'a' * 64;
+      await showRide(tester, server, _tripPage);
+      await _reviewCancellation(tester);
+      server.money.remove('cancellationReview');
+      for (var i = 0; i < 2; i++) {
+        await tapKey(tester, 'cancel-do');
+        expect(server.said, isEmpty);
+        expect(find.textContaining('review is unavailable'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a malformed review cannot authorize cancellation', (
+      tester,
+    ) async {
+      final server = RideServer();
+      server.money['cancellationReview'] = 'malformed';
+      await showRide(tester, server, _tripPage);
+      await _reviewCancellation(tester);
+      expect(find.textContaining('report is incomplete'), findsOneWidget);
+      expect(byKey('cancel-do'), findsNothing);
+    });
+
     testWidgets('a revised refund needs another review and fresh proof', (
       tester,
     ) async {

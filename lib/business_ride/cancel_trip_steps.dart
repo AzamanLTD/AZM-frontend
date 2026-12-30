@@ -95,6 +95,7 @@ class _CancelTripStepsState extends ConsumerState<CancelTripSteps> {
   final _own = TextEditingController();
   String? _picked;
   bool _sure = false;
+  bool _requiresReview = false;
   bool _busy = false;
   String? _error;
   Cancelled? _done;
@@ -135,6 +136,15 @@ class _CancelTripStepsState extends ConsumerState<CancelTripSteps> {
       }
       final fresh = await ref.refresh(_review((business, trip)).future);
       if (!allowed()) return;
+      _requiresReview =
+          _requiresReview ||
+          money.cancellationReview != null ||
+          fresh.cancellationReview != null;
+      if (_requiresReview && fresh.cancellationReview == null) {
+        throw const FormatException(
+          'The trip review is unavailable. Reopen this trip before cancelling.',
+        );
+      }
       if (!money.sameFigures(fresh)) {
         throw const FormatException(
           'The figures changed. Review them again before cancelling.',
@@ -142,7 +152,11 @@ class _CancelTripStepsState extends ConsumerState<CancelTripSteps> {
       }
       final done = await ref
           .read(tripApiProvider(business))
-          .cancel(trip.id, reason: _reason!);
+          .cancel(
+            trip.id,
+            reason: _reason!,
+            cancellationReview: fresh.cancellationReview,
+          );
       if (!mounted) return;
       AzamanHaptics.confirm();
       setState(() => _done = done);
