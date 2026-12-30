@@ -193,8 +193,8 @@ class _TripScreenState extends ConsumerState<TripScreen> {
     var day = _day;
     if (day == null) {
       final key = (_biz, _id);
-      final read = ref.watch(tripMoneyProvider(key));
-      final leaves = read.valueOrNull?.leaves;
+      final read = ref.watch(tripDepartureProvider(key));
+      final leaves = read.unwrapPrevious().valueOrNull;
       if (leaves == null) {
         return _wait(
           read.hasError
@@ -202,7 +202,7 @@ class _TripScreenState extends ConsumerState<TripScreen> {
               : read.hasValue
               ? 'This trip has no departure.'
               : null,
-          () => ref.invalidate(tripMoneyProvider(key)),
+          () => ref.invalidate(tripDepartureProvider(key)),
         );
       }
       day = dayOf(leaves);

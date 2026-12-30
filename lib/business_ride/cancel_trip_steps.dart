@@ -27,6 +27,49 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
+// The report used to open a trip from a notice can be old. Check the day's
+// reservations as well, since the report only counts sold seats.
+final _review = FutureProvider.autoDispose.family<TripMoney, (String, Trip)>((
+  ref,
+  key,
+) async {
+  final (business, trip) = key;
+  final api = ref.watch(tripApiProvider(business));
+  const changed = FormatException(
+    'The trip changed. Go back and review the trip before cancelling.',
+  );
+  final leaves = trip.leaves;
+  if (leaves == null ||
+      !const {
+        'SCHEDULED',
+        'ACTIVE',
+        'BOARDING',
+        'DELAYED',
+      }.contains(trip.status)) {
+    throw changed;
+  }
+  final day = await api.day(leaves);
+  final current = day.where((t) => t.id == trip.id).singleOrNull;
+  if (current == null ||
+      current.leaves != leaves ||
+      current.status != trip.status ||
+      current.route != trip.route ||
+      current.reserved == null ||
+      current.reserved != trip.reserved ||
+      current.toTell == null ||
+      current.toTell != trip.toTell ||
+      current.sold != trip.sold) {
+    throw changed;
+  }
+  final money = await api.money(trip.id);
+  if (money.leaves != leaves ||
+      money.status != trip.status ||
+      money.sold != trip.sold) {
+    throw changed;
+  }
+  return money;
+});
+
 class CancelTripSteps extends ConsumerStatefulWidget {
   const CancelTripSteps({
     super.key,
@@ -68,41 +111,47 @@ class _CancelTripStepsState extends ConsumerState<CancelTripSteps> {
   }
 
   Future<void> _cancel(TripMoney money) async {
-    if (_busy) return;
+    final business = widget.businessId;
+    final trip = widget.trip;
+    bool allowed() =>
+        mounted &&
+        widget.businessId == business &&
+        widget.trip == trip &&
+        _sure &&
+        stillMayRide(ref, business, planTrips);
+    if (_busy || !allowed()) return;
     setState(() {
       _busy = true;
       _error = null;
     });
-    // Tickets that were paid mean money to give back: only the person does it.
-    if ((money.sold ?? 0) > 0 || money.owes) {
-      final proved = await askIfItIsYou(
-        context,
-        title: 'Confirm it is you',
-        reason: 'This cancels a trip people have tickets for.',
-      );
-      if (!mounted) return;
-      if (!proved) {
-        setState(() => _busy = false);
-        return;
-      }
-    }
     try {
+      if (money.sold > 0 || money.owes) {
+        final proved = await askIfItIsYou(
+          context,
+          title: 'Confirm it is you',
+          reason: 'This cancels a trip people have tickets for.',
+        );
+        if (!proved || !allowed()) return;
+      }
+      final fresh = await ref.refresh(_review((business, trip)).future);
+      if (!allowed()) return;
+      if (!money.sameFigures(fresh)) {
+        throw const FormatException(
+          'The figures changed. Review them again before cancelling.',
+        );
+      }
       final done = await ref
-          .read(tripApiProvider(widget.businessId))
-          .cancel(widget.trip.id, reason: _reason!);
+          .read(tripApiProvider(business))
+          .cancel(trip.id, reason: _reason!);
       if (!mounted) return;
       AzamanHaptics.confirm();
-      setState(() {
-        _busy = false;
-        _done = done;
-      });
+      setState(() => _done = done);
     } catch (e) {
       if (!mounted) return;
       AzamanHaptics.warn();
-      setState(() {
-        _busy = false;
-        _error = plainError(e);
-      });
+      setState(() => _error = plainError(e));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -161,24 +210,35 @@ class _CancelTripStepsState extends ConsumerState<CancelTripSteps> {
   ];
 
   List<Widget> _confirm(AzTwoTone tone, SettingsLook look) {
-    final key = (widget.businessId, widget.trip.id);
-    final people = widget.trip.toTell ?? 0;
+    if (!mayRide(ref, widget.businessId, planTrips)) {
+      return [
+        StepQuestion('You need permission to cancel this trip.', look: look),
+      ];
+    }
+    final provider = _review((widget.businessId, widget.trip));
+    final report = ref.watch(provider).unwrapPrevious();
+    final people = widget.trip.toTell;
     return [
       StepQuestion(
         'Cancel this trip?',
         look: look,
-        under: people == 0
+        under: people == null || !report.hasValue
+            ? null
+            : people == 0
             ? '${dayAndClock(widget.trip.leaves)}. Nobody has a ticket.'
             : '${dayAndClock(widget.trip.leaves)}. '
                   '${many(people, 'person with a ticket is', 'people with a ticket are')}'
                   ' told at once. This cannot be undone.',
-        error: _error,
+        error: report.hasError ? null : _error,
         errorKey: const ValueKey('cancel-error'),
       ),
       ...readRows(
-        ref.watch(tripMoneyProvider(key)),
+        report,
         tone: tone,
-        again: () => ref.invalidate(tripMoneyProvider(key)),
+        again: () {
+          setState(() => _error = null);
+          ref.invalidate(provider);
+        },
         rows: (money) => [
           SettingsCard(
             tone: tone,
