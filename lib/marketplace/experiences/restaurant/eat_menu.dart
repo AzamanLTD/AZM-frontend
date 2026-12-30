@@ -17,6 +17,7 @@
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -151,6 +152,8 @@ class EatPageConfig {
     required this.ordering,
     required this.mode,
     required this.onMode,
+    this.pickup = true,
+    this.delivery = true,
     this.tab,
     this.canScanTable = false,
     this.onScanTable,
@@ -165,6 +168,8 @@ class EatPageConfig {
   final EatServingState serving;
   final EatOrdering ordering;
   final RestaurantOrderMode mode;
+  final bool pickup;
+  final bool delivery;
   final ValueChanged<RestaurantOrderMode> onMode;
   final DineInTab? tab;
 
@@ -452,6 +457,8 @@ class _TopBlock extends ConsumerWidget {
           mode: config.mode,
           colors: colors,
           onChanged: config.onMode,
+          pickup: config.pickup,
+          delivery: config.delivery,
         ),
         if (showEntry && !config.data.isEmpty) ...[
           const SizedBox(height: AzSpace.md),
@@ -503,8 +510,12 @@ class EatModeSwitch extends StatelessWidget {
     required this.mode,
     required this.colors,
     required this.onChanged,
+    this.pickup = true,
+    this.delivery = true,
   });
 
+  final bool pickup;
+  final bool delivery;
   final RestaurantOrderMode mode;
   final AzamanColors colors;
   final ValueChanged<RestaurantOrderMode> onChanged;
@@ -517,69 +528,82 @@ class EatModeSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      key: const Key('eat-mode-switch'),
-      height: 48,
-      decoration: BoxDecoration(
-        color: colors.textPrimary.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(AzRadius.pill),
-      ),
-      child: Row(
-        children: [
-          for (final (m, label, icon) in _order)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: m == mode,
-                label: label,
-                child: GestureDetector(
-                  key: Key('eat-mode-${m.name}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {
-                    if (m == mode) return;
-                    AzamanHaptics.selection();
-                    onChanged(m);
-                  },
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOutCubic,
-                    decoration: BoxDecoration(
-                      color: m == mode
-                          ? colors.textPrimary.withValues(alpha: 0.12)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(AzRadius.pill),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          icon,
-                          size: 14,
-                          color: m == mode
-                              ? colors.textPrimary
-                              : colors.textSecondary,
-                        ),
-                        const SizedBox(width: 5),
-                        Flexible(
-                          child: AzFitText(
-                            label,
-                            largeLines: 1,
-                            style: AzText.caption.copyWith(
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w700,
-                              color: m == mode
-                                  ? colors.textPrimary
-                                  : colors.textSecondary,
+    final options = _order.where(
+      (item) => switch (item.$1) {
+        RestaurantOrderMode.delivery => delivery,
+        RestaurantOrderMode.takeaway => pickup,
+        RestaurantOrderMode.dineIn => true,
+      },
+    );
+    return AzTierBuilder(
+      builder: (context, tier) => Container(
+        key: const Key('eat-mode-switch'),
+        height: 48,
+        decoration: BoxDecoration(
+          color: colors.textPrimary.withValues(alpha: 0.06),
+          borderRadius: BorderRadius.circular(AzRadius.pill),
+        ),
+        child: Row(
+          children: [
+            for (final (m, label, icon) in options)
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  selected: m == mode,
+                  label: label,
+                  child: GestureDetector(
+                    key: Key('eat-mode-${m.name}'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      if (m == mode) return;
+                      AzamanHaptics.selection();
+                      onChanged(m);
+                    },
+                    child: AnimatedContainer(
+                      duration: switch (tier) {
+                        AzTier.full => const Duration(milliseconds: 180),
+                        AzTier.lite => const Duration(milliseconds: 100),
+                        AzTier.still => Duration.zero,
+                      },
+                      curve: Curves.easeOutCubic,
+                      decoration: BoxDecoration(
+                        color: m == mode
+                            ? colors.textPrimary.withValues(alpha: 0.12)
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(AzRadius.pill),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            icon,
+                            size: 14,
+                            color: m == mode
+                                ? colors.textPrimary
+                                : colors.textSecondary,
+                          ),
+                          const SizedBox(width: 5),
+                          Flexible(
+                            child: AzFitText(
+                              label,
+                              largeLines: 1,
+                              style: AzText.caption.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: m == mode
+                                    ? colors.textPrimary
+                                    : colors.textSecondary,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
