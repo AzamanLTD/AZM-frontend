@@ -542,11 +542,14 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
               _row(
                 c,
                 '${l.name} ×${l.quantity}',
-                sub: [
-                  floorStateLabel(l.kitchenState),
-                  if (l.estimatedReadyAt case final time?)
-                    'Estimated ready · ${TimeOfDay.fromDateTime(time.toLocal()).format(context)}',
-                ].join(' · '),
+                sub: switch (l.estimatedReadyAt) {
+                  final time? => FloorEstimateText(
+                    readyBy: time,
+                    clock: widget.clock,
+                    prefix: floorStateLabel(l.kitchenState),
+                  ),
+                  null => Text(floorStateLabel(l.kitchenState)),
+                },
                 dot: floorToneColor(c, l.kitchenState?.tone),
                 amount: l.lineTotalGhs == null ? null : 'GH₵ ${l.lineTotalGhs}',
               ),
@@ -559,7 +562,7 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
   Widget _row(
     AzamanColors c,
     String text, {
-    String? sub,
+    Widget? sub,
     required Color dot,
     Widget? trailing,
     String? amount,
@@ -586,13 +589,13 @@ class _WaiterTableScreenState extends ConsumerState<WaiterTableScreen> {
                 ),
               ),
               if (sub != null)
-                Text(
-                  sub,
+                DefaultTextStyle.merge(
                   style: TextStyle(
                     color: c.textSecondary,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
+                  child: sub,
                 ),
             ],
           ),

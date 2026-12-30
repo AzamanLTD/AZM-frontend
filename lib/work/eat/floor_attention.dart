@@ -23,6 +23,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/worker/floor/floor_widgets.dart';
 import 'package:azaman/screens/worker/floor/waiter_table_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
@@ -149,6 +150,7 @@ class FloorAttentionBar extends ConsumerStatefulWidget {
     required this.active,
     required this.tone,
     this.gutter = 16,
+    this.clock,
   });
 
   final String workplaceId;
@@ -157,6 +159,7 @@ class FloorAttentionBar extends ConsumerStatefulWidget {
   final bool active;
   final WorkTone tone;
   final double gutter;
+  final DateTime Function()? clock;
 
   @override
   ConsumerState<FloorAttentionBar> createState() => _FloorAttentionBarState();
@@ -338,7 +341,7 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
   void _open(FloorAlert a) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => WaiterTableScreen(tabId: a.tabId),
+        builder: (_) => WaiterTableScreen(tabId: a.tabId, clock: widget.clock),
       ),
     );
   }
@@ -351,7 +354,14 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
     if (shown.isEmpty) return const SizedBox.shrink();
     final colors = ref.watch(themeProvider).colors;
     final sound = ref.watch(floorAlertSoundProvider);
-    final a = shown.first;
+    // Service calls still come first. Among estimates show the oldest missed
+    // time or the next deadline, keeping server order for equal times.
+    final a = shown.first.kind == FloorAlertKind.estimate
+        ? shown.reduce((a, b) => b.readyBy!.isBefore(a.readyBy!) ? b : a)
+        : shown.first;
+    final now = (widget.clock ?? DateTime.now)();
+    final passed =
+        a.kind == FloorAlertKind.estimate && !a.readyBy!.isAfter(now);
     final name = a.tableName?.trim() ?? '';
     final (what, icon) = switch (a.kind) {
       FloorAlertKind.arrival => (
@@ -361,7 +371,7 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
       FloorAlertKind.bill => ('Bill requested', HugeIconsStroke.invoice01),
       FloorAlertKind.ready => ('Ready to serve', HugeIconsStroke.dish01),
       FloorAlertKind.estimate => (
-        'Estimated ready · ${TimeOfDay.fromDateTime(a.readyBy!.toLocal()).format(context)}',
+        floorEstimateLabel(context, a.readyBy!, now),
         HugeIconsStroke.clock01,
       ),
       FloorAlertKind.order => (
@@ -402,7 +412,11 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
                       padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
                       child: Row(
                         children: [
-                          Icon(icon, size: 22, color: colors.textPrimary),
+                          Icon(
+                            icon,
+                            size: 22,
+                            color: passed ? colors.warning : colors.textPrimary,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(

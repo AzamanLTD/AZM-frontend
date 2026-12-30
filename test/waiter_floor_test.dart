@@ -18,6 +18,7 @@ import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
+import 'package:azaman/screens/worker/floor/floor_widgets.dart';
 import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/floor_service.dart';
@@ -422,6 +423,94 @@ void main() {
     final total = find.byKey(const ValueKey('table-total'));
     expect(total, findsOneWidget);
     expect(tester.getRect(total).right, lessThanOrEqualTo(344));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'an open table updates only the revised estimate at its deadline',
+    (tester) async {
+      var now = _now;
+      var parentBuilds = 0;
+      var reads = 0;
+      DateTime clock() {
+        reads++;
+        return now;
+      }
+
+      Widget tableView(int seconds) => MaterialApp(
+        home: Builder(
+          builder: (_) {
+            parentBuilds++;
+            return FloorEstimateText(
+              prefix: 'Cooking',
+              readyBy: _now.add(Duration(seconds: seconds)),
+              clock: clock,
+            );
+          },
+        ),
+      );
+
+      await tester.pumpWidget(tableView(1));
+      await tester.pumpWidget(tableView(2));
+      final before = parentBuilds;
+      final beforeReads = reads;
+      now = _now.add(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(reads, beforeReads, reason: 'The old timer must be cancelled');
+      expect(find.textContaining('Cooking · Estimated ready'), findsOneWidget);
+      now = _now.add(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('Cooking · Estimate passed'), findsOneWidget);
+      expect(parentBuilds, before);
+      final afterReads = reads;
+      await tester.pump(const Duration(minutes: 1));
+      expect(
+        reads,
+        afterReads,
+        reason: 'A passed estimate must not keep ticking',
+      );
+      await tester.pumpWidget(tableView(180));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 4));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('a missed estimate keeps the actual kitchen state on the table', (
+    tester,
+  ) async {
+    final server = _Server({
+      ...floorFixture(),
+      'tables': [
+        table(
+          tabId: 'cooking',
+          label: 'T4',
+          waiterId: 31,
+          mine: true,
+          lines: [
+            {
+              ...line('a', 'Suya', 1, 'PREPARING'),
+              'estimatedReadyAt': _now.toIso8601String(),
+            },
+            {
+              ...line('b', 'Banku', 2, 'SENT'),
+              'estimatedReadyAt': _now
+                  .add(const Duration(minutes: 5))
+                  .toIso8601String(),
+            },
+          ],
+        ),
+      ],
+    });
+    await _pump(tester, server);
+    await tester.tap(find.byKey(const ValueKey('floor-table-cooking')));
+    await _settle(tester);
+    expect(find.textContaining('Cooking · Estimate passed'), findsOneWidget);
+    expect(
+      find.textContaining('In the kitchen · Estimated ready'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Ready on the pass'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
