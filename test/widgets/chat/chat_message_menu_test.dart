@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
@@ -381,6 +382,35 @@ void main() {
       expect(find.byKey(const ValueKey('chat_menu_reply')), findsOneWidget);
       expect(find.byKey(const ValueKey('chat_menu_delete')), findsOneWidget);
     });
+
+    testWidgets(
+      'the Full pop keeps only the reacting chat eligible for fast confirmation',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        final calls = _Calls();
+        await tester.pumpWidget(_host(_msg(), calls, tier: AzTier.full));
+        final route = ModalRoute.of(
+          tester.element(find.byType(PremiumMessageBubble)),
+        )!;
+        const key = 'friend:origin';
+        OpenConversations.entered(key, route);
+        addTearDown(() => OpenConversations.left(key, route));
+        await _longPress(tester);
+        expect(OpenConversations.isInFront(key), isFalse);
+        expect(OpenConversations.hasReactionMenu(key), isFalse);
+        await tester.tap(find.byKey(const ValueKey('chat_menu_react_❤️')));
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(calls.reacts, ['m1❤️']);
+        expect(OpenConversations.isInFront(key), isFalse);
+        expect(OpenConversations.hasReactionMenu(key), isTrue);
+        expect(OpenConversations.hasReactionMenu('friend:other'), isFalse);
+        await tester.pump(const Duration(milliseconds: 220));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(OpenConversations.isInFront(key), isTrue);
+        expect(OpenConversations.hasReactionMenu(key), isFalse);
+      },
+    );
 
     testWidgets('tapping an emoji asks for that reaction and closes', (
       tester,

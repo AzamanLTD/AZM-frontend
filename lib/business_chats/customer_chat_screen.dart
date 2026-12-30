@@ -76,7 +76,6 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   bool _more = false;
   bool _loadingOlder = false;
   bool _asking = false;
-  bool _askAgain = false;
   Object? _problem;
 
   CustomerChatsApi get _api =>
@@ -137,7 +136,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   Future<void> _load({bool live = false}) async {
     if (!mounted) return;
     if (_asking) {
-      _askAgain = true;
+      queueCueRefresh(live: live && _lines != null && _problem == null);
       return;
     }
     _asking = true;
@@ -182,10 +181,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
       }
     } finally {
       _asking = false;
-      if (_askAgain) {
-        _askAgain = false;
-        unawaited(_load());
-      }
+      final queued = takeCueRefresh();
+      if (queued != null) unawaited(_load(live: queued));
     }
   }
 
@@ -195,7 +192,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
     setState(() => _loadingOlder = true);
     try {
       final part = await _api.lines(widget.customerId, before: lines.first.at);
-      if (!mounted) return;
+      if (!mounted || _lines == null) return;
       setState(() {
         _lines = _joined(part.lines);
         _more = part.more;
@@ -221,6 +218,10 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   Future<void> _send(_Draft draft) async {
     final window = cueWindow;
     final firstTry = draft.problem == null;
+    // A poll can see our saved reply before its receipt reaches this phone.
+    // History is replaced on refresh and never plays a sent sound.
+    final beforeSend = _lines;
+    if (beforeSend == null) return;
     setState(() => draft.problem = null);
     try {
       final line = await _api.send(
@@ -230,15 +231,17 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
       );
       if (!mounted) return;
       if (firstTry &&
+          _lines != null &&
           line.ours &&
           line.by == null &&
           line.text == draft.text &&
-          _lines?.any((l) => l.id == line.id) == false) {
-        cueConfirmed(window, line.id, line.at);
+          !beforeSend.any((l) => l.id == line.id)) {
+        cueConfirmed(window, line.id);
       }
       setState(() {
         _going.remove(draft);
-        _lines = _joined([line]);
+        // A delayed receipt must not reopen a chat after access was denied.
+        if (_lines != null) _lines = _joined([line]);
       });
     } catch (e) {
       if (mounted) setState(() => draft.problem = plainError(e));

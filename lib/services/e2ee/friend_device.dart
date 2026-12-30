@@ -592,17 +592,31 @@ class FriendDevice {
     required String friendship,
     required int peer,
     String? id,
-  }) => _run(() async {
-    _validate(friendship, peer);
-    final state = await _read();
-    (state['inbox'] as List?)?.removeWhere(
-      (e) =>
-          e['friendship'] == friendship &&
-          e['peer'] == peer &&
-          (id == null || e['id'] == id),
-    );
-    await _save(state);
-  });
+  }) => _forget(friendship, peer, id == null ? null : {id});
+
+  /// A server page can reveal several withdrawals missed while offline.
+  /// Erase them together. An empty set must never mean the whole conversation.
+  Future<void> forgetWithdrawn({
+    required String friendship,
+    required int peer,
+    required Set<String> ids,
+  }) => _forget(friendship, peer, Set<String>.of(ids));
+
+  Future<void> _forget(String friendship, int peer, Set<String>? ids) =>
+      _run(() async {
+        _validate(friendship, peer);
+        final state = await _read();
+        final inbox = state['inbox'] as List?;
+        if (inbox == null) return;
+        final count = inbox.length;
+        inbox.removeWhere(
+          (e) =>
+              e['friendship'] == friendship &&
+              e['peer'] == peer &&
+              (ids == null || ids.contains(e['id'])),
+        );
+        if (inbox.length != count) await _save(state);
+      });
 
   Future<String> receive({
     required String friendship,

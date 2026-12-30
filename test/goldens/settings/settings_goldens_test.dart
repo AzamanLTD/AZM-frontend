@@ -18,7 +18,6 @@ import 'package:azaman/screens/settings_screen.dart';
 import 'package:azaman/screens/support_screen.dart';
 import 'package:azaman/services/phone_notices.dart';
 import 'package:azaman/widgets/security/money_unlock_page.dart';
-import 'package:azaman/widgets/security/pin_change_steps.dart';
 import 'package:azaman/widgets/security/step_words.dart';
 
 import '../../support/pin_steps.dart';
@@ -45,7 +44,7 @@ void main() {
     'notifications': (const NotificationsScreen(), 1080, 'Muted chats'),
     'chats': (const ChatsScreen(), 860, 'Space used by chats'),
     'muted_chats': (const KeptChatsScreen.muted(), 480, 'Osu football'),
-    'appearance': (const AppearanceScreen(), 1240, 'Vibration'),
+    'appearance': (const AppearanceScreen(), 1420, 'Vibration'),
     'storage': (const StorageScreen(), 660, 'Pictures in chats'),
     'help': (const SupportScreen(), 1040, '1.0.0'),
   };
@@ -55,6 +54,20 @@ void main() {
       final mode = dark ? 'dark' : 'light';
       testWidgets('$name $mode', (tester) async {
         await pumpSettingsGolden(tester, page, dark: dark, height: height);
+        if (name == 'appearance') {
+          expect(
+            find.text('Open actions with one tap').hitTestable(),
+            findsOneWidget,
+          );
+          expect(
+            find.text('Play sent message sound').hitTestable(),
+            findsOneWidget,
+          );
+          expect(
+            find.text('Play reaction sound').hitTestable(),
+            findsOneWidget,
+          );
+        }
         // Drawn whole and read before the picture is taken.
         expect(find.text(proof).hitTestable(), findsOneWidget);
         await expectLater(

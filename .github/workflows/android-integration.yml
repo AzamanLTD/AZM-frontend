@@ -491,7 +491,9 @@ jobs:
           fi
 
       - name: Verify bundled chat sounds before publishing downloads
-        run: python3 tool/ci/check_chat_sounds.py build/app/outputs/flutter-apk/app-release.apk build/app/outputs/bundle/release/app-release.aab
+        run: |
+          python3 -m unittest tool/ci/test_chat_sounds.py tool/ci/test_chat_backup.py
+          python3 tool/ci/check_chat_sounds.py build/app/outputs/flutter-apk/app-release.apk build/app/outputs/bundle/release/app-release.aab
 
       # Keep phone testing independent of the Play bundle download.
       - name: Upload the signed APK for phone testing

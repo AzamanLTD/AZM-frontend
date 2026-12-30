@@ -150,12 +150,38 @@ class _Server extends BusinessServer {
   }
 }
 
+class _DelayedApi extends CustomerChatsApi {
+  _DelayedApi(_Server server) : super(server.client, 'b1');
+
+  Completer<void>? holdRead;
+  Completer<void>? holdSend;
+
+  @override
+  Future<ChatLine> send(String customer, String text, String localId) async {
+    final gate = holdSend;
+    holdSend = null;
+    final line = await super.send(customer, text, localId);
+    if (gate != null) await gate.future;
+    return line;
+  }
+
+  @override
+  Future<ChatPart> lines(String customer, {DateTime? before}) async {
+    final gate = holdRead;
+    holdRead = null;
+    final part = await super.lines(customer, before: before);
+    if (gate != null) await gate.future;
+    return part;
+  }
+}
+
 late StreamController<void> _signals;
 
 Future<void> _open(
   WidgetTester tester,
   _Server server,
   Widget page, {
+  _DelayedApi? delayed,
   double text = 1,
   Size size = const Size(390, 844),
 }) async {
@@ -169,6 +195,8 @@ Future<void> _open(
     size: size,
     more: [
       authProvider.overrideWith((_) => _Staff()),
+      if (delayed != null)
+        customerChatsApiProvider('b1').overrideWith((ref) => delayed),
       azClockProvider.overrideWithValue(() => _now),
       customerChatSignalsProvider.overrideWithValue(_signals.stream),
     ],
@@ -187,6 +215,42 @@ void main() {
     };
   });
   tearDown(ChatSounds.resetForTesting);
+
+  for (final phase in ['visible', 'interrupted', 'opening']) {
+    testWidgets('a customer reply during a delayed read is $phase', (
+      tester,
+    ) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final server = _Server();
+      final api = _DelayedApi(server);
+      final gate = Completer<void>();
+      if (phase == 'opening') api.holdRead = gate;
+      await _open(tester, server, _chat, delayed: api);
+      if (phase != 'opening') {
+        api.holdRead = gate;
+        _signals.add(null);
+        await settle(tester);
+      }
+      expect(api.holdRead, isNull);
+      server.lines.add(_line('new', 'Can I collect now?', _now));
+      _signals.add(null);
+      _signals.add(null);
+      await tester.pump();
+      expect(cues, isEmpty);
+      if (phase == 'interrupted') {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      gate.complete();
+      await settle(tester);
+      expect(find.text('Can I collect now?'), findsOneWidget);
+      expect(cues, phase == 'visible' ? [ChatCue.incoming] : isEmpty);
+    });
+  }
 
   testWidgets(
     'staff hear the customer once, never a colleague or a covered conversation',
@@ -376,6 +440,53 @@ void main() {
     expect(find.text('Come in'), findsOneWidget);
     expect(cues, [ChatCue.sent]);
   });
+
+  for (final phase in ['visible', 'interrupted', 'revoked']) {
+    testWidgets('history beats the merchant send receipt while $phase', (
+      tester,
+    ) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final server = _Server();
+      final gate = Completer<void>();
+      final api = _DelayedApi(server)..holdSend = gate;
+      await _open(tester, server, _chat, delayed: api);
+      await typeIn(tester, 'chat-text', 'Ready for pickup');
+      await tapKey(tester, 'chat-send');
+      expect(api.holdSend, isNull);
+      expect(server.lines.last['text'], 'Ready for pickup');
+      _signals.add(null);
+      await settle(tester);
+      expect(server.asked, hasLength(2));
+      expect(cues, isEmpty);
+      if (phase == 'interrupted') {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.inactive,
+        );
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      if (phase == 'revoked') {
+        server.status = 403;
+        _signals.add(null);
+        await settle(tester);
+        expect(byKey('chat-text'), findsNothing);
+      }
+      gate.complete();
+      await settle(tester);
+      expect(server.said, hasLength(1));
+      expect(cues, phase == 'visible' ? [ChatCue.sent] : isEmpty);
+      if (phase == 'revoked') {
+        expect(byKey('chat-text'), findsNothing);
+        expect(find.text('Ready for pickup'), findsNothing);
+      } else {
+        expect(find.text('Ready for pickup'), findsOneWidget);
+        _signals.add(null);
+        await settle(tester);
+        expect(cues, phase == 'visible' ? [ChatCue.sent] : isEmpty);
+      }
+    });
+  }
 
   testWidgets('nothing empty is sent', (tester) async {
     final server = _Server();

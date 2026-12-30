@@ -2,6 +2,7 @@
 // now, and is still there after a restart.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -85,6 +86,7 @@ void main() {
     await tester.pump();
     await tester.tap(f);
     await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
   }
 
   bool chosen(WidgetTester tester, String label) => tester
@@ -277,6 +279,13 @@ void main() {
     ChatSounds.debugPlayer = (cue) async => heard.add(cue);
     addTearDown(ChatSounds.resetForTesting);
     final container = await open(tester);
+    const phone = MethodChannel('azaman/phone');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(phone, (call) async {
+      expect(call.method, 'sentSoundHint');
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(phone, null));
     final button = find.byKey(const ValueKey('appearance-sent-sound'));
     expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
     await tap(tester, button);
@@ -292,6 +301,30 @@ void main() {
     await tap(tester, button);
     expect(find.textContaining('Could not play the sound'), findsOneWidget);
   });
+
+  testWidgets(
+    'testing a reaction preserves the last real chat result until sign out',
+    (tester) async {
+      final heard = <ChatCue>[];
+      ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+      addTearDown(ChatSounds.resetForTesting);
+      await open(tester);
+      const phone = MethodChannel('azaman/phone');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(phone, (_) async => null);
+      addTearDown(() => messenger.setMockMethodCallHandler(phone, null));
+      ChatSounds.note(ChatCue.reaction, CueOutcome.quietChat);
+      await tap(
+        tester,
+        find.byKey(const ValueKey('appearance-reaction-sound')),
+      );
+      expect(heard, [ChatCue.reaction]);
+      expect(find.textContaining('Last reaction'), findsOneWidget);
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), CueOutcome.quietChat);
+      ChatSounds.sessionChanged();
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), isNull);
+    },
+  );
 
   testWidgets('sounds, vibration and doodles', (tester) async {
     final container = await open(tester);

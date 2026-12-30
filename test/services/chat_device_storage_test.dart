@@ -1,6 +1,7 @@
 import 'package:azaman/services/chat_device_storage.dart';
 import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/chat_outbox.dart';
+import 'package:azaman/services/direct_history.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -82,6 +83,30 @@ void main() {
           KeychainAccessibility.unlocked_this_device,
         );
         expect(options.accountName, 'flutter_secure_storage_service');
+        expect(options.synchronizable, isFalse);
+      }
+    },
+  );
+
+  test(
+    'offline history reads and deletes use the same device-only key',
+    () async {
+      expect(DirectHistory.key, 'azm.chat.direct.v1');
+      plugin.value = 'existing history';
+      expect(await storage.read(key: DirectHistory.key), 'existing history');
+      await storage.write(key: DirectHistory.key, value: 'more history');
+      await storage.delete(key: DirectHistory.key);
+      expect(keys, List.filled(3, DirectHistory.key));
+      expect(plugin.operations.map((call) => call.memberName), [
+        #read,
+        #delete,
+      ]);
+      for (final call in plugin.operations) {
+        final options = call.namedArguments[#iOptions] as IOSOptions;
+        expect(
+          options.accessibility,
+          KeychainAccessibility.unlocked_this_device,
+        );
         expect(options.synchronizable, isFalse);
       }
     },

@@ -18,31 +18,9 @@ import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
-/// How long an answer stands before the server is asked again. Somebody who
-/// belongs to no team is asked about far less often: most people never will.
-const Duration _workUnreadFresh = Duration(seconds: 45);
-const Duration _workUnreadNoTeam = Duration(minutes: 15);
+import 'package:azaman/work/team_unread.dart';
 
-final workUnreadProvider = FutureProvider.autoDispose<int?>((ref) async {
-  if (AppConfig.demoMode ||
-      ref.watch(authProvider.select((a) => a.user?.id)) == null) {
-    return null;
-  }
-  final response = await ref
-      .watch(apiClientProvider)
-      .get('/business-os/employees/team/unread');
-  final data = jsonDecode(response.body);
-  final inTeam = data['success'] == true && data['canChat'] == true;
-  // Every page change drops the label and builds it again. Without this the
-  // same question went to the server on each of them.
-  final link = ref.keepAlive();
-  final expiry = Timer(
-    data['success'] == true && !inTeam ? _workUnreadNoTeam : _workUnreadFresh,
-    link.close,
-  );
-  ref.onDispose(expiry.cancel);
-  return inTeam ? data['unreadCount'] as int? : null;
-});
+export 'package:azaman/work/team_unread.dart' show workUnreadProvider;
 
 class WorkUnreadLabel extends ConsumerStatefulWidget {
   const WorkUnreadLabel(this.label, {super.key});
@@ -53,37 +31,24 @@ class WorkUnreadLabel extends ConsumerStatefulWidget {
 
 class _WorkUnreadLabelState extends ConsumerState<WorkUnreadLabel>
     with WidgetsBindingObserver {
-  Timer? timer;
   bool foreground = true;
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    timer = Timer.periodic(const Duration(minutes: 1), (_) {
-      if (foreground && ModalRoute.of(context)?.isCurrent == true) {
-        _askAgain();
-      }
-    });
-  }
-
-  /// Somebody the server says is in no team is left alone until that answer
-  /// runs out; everybody else gets a fresh count.
-  void _askAgain() {
-    final known = ref.read(workUnreadProvider);
-    if (known.hasValue && !known.hasError && known.value == null) return;
-    ref.invalidate(workUnreadProvider);
+    foreground =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    setState(() => foreground = state == AppLifecycleState.resumed);
-    if (foreground) _askAgain();
+    final resumed = state == AppLifecycleState.resumed;
+    if (foreground != resumed) setState(() => foreground = resumed);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    timer?.cancel();
     super.dispose();
   }
 
@@ -496,7 +461,7 @@ class _ConversationState extends ConsumerState<_Conversation>
       if (firstTry &&
           revision == current &&
           !messages!.any((m) => m.id == sent.id)) {
-        cueConfirmed(window, sent.id, sent.at);
+        cueConfirmed(window, sent.id);
       }
       setState(() {
         if (!messages!.any((m) => m.id == sent.id)) {

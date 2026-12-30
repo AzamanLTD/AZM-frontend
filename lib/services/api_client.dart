@@ -20,7 +20,48 @@ class ApiClient {
   /// [client] is injectable so tests can pass a MockClient and assert the
   /// exact wire headers financial mutations produce. Every other client sends
   /// over [wire].
-  ApiClient({http.Client? client}) : _client = client ?? wire;
+  ApiClient({http.Client? client, DateTime Function()? now})
+    : _client = client ?? wire,
+      _now = now ?? DateTime.now;
+  final DateTime Function() _now;
+
+  // These list and badge reads are shared by several tabs. Remember only
+  // the retry deadline, never a user's token, query or response. Writes,
+  // verification, money, individual threads and public reads are independent.
+  static const _inboxReads = {
+    '/friends',
+    '/friends/requests',
+    '/friends/chat/unread-count',
+    '/group-chats',
+    '/business-os/employees/team/unread',
+  };
+  static Expando<DateTime> _resumeInbox = Expando();
+
+  void _checkInboxDeadline() {
+    final deadline = _resumeInbox[_client];
+    if (deadline == null) return;
+    if (_now().isBefore(deadline)) {
+      throw ApiException(
+        statusCode: 429,
+        message: 'Too many requests. Please wait a moment and try again.',
+      );
+    }
+    _resumeInbox[_client] = null;
+  }
+
+  void _pauseInbox(http.Response response) {
+    // The API uses delta seconds. Bound invalid values so a clock issue
+    // or malformed response cannot keep a tab quiet indefinitely.
+    final seconds =
+        int.tryParse(response.headers['retry-after'] ?? '') ??
+        int.tryParse(response.headers['ratelimit-reset'] ?? '') ??
+        15;
+    final until = _now().add(Duration(seconds: seconds.clamp(1, 120)));
+    final previous = _resumeInbox[_client];
+    if (previous == null || until.isAfter(previous)) {
+      _resumeInbox[_client] = until;
+    }
+  }
 
   /// The one connection to the server. A second one would have to shake hands
   /// with it again, which on a poor line is felt as a page that hangs.
@@ -31,6 +72,7 @@ class ApiClient {
   static int _session = 0;
   static void sessionChanged() {
     _session++;
+    _resumeInbox = Expando();
   }
 
   /// One refresh at a time for everybody on the same connection: the first
@@ -75,12 +117,16 @@ class ApiClient {
       final m = await DemoServer.get(endpoint);
       if (m != null) return m;
     }
+    final inbox =
+        requireAuth && _inboxReads.contains(endpoint.split('?').first);
+    final session = _session;
     final requestHeaders = <String, String>{
       'Content-Type': 'application/json',
       'ngrok-skip-browser-warning': 'true',
       ...?headers,
     };
     return _executeWithRefresh(() async {
+      if (inbox) _checkInboxDeadline();
       if (requireAuth) {
         final token = await _storage.read(key: 'auth_token');
         if (token != null) requestHeaders['Authorization'] = 'Bearer $token';
@@ -88,6 +134,9 @@ class ApiClient {
       final response = await _client
           .get(Uri.parse('$baseUrl$endpoint'), headers: Map.of(requestHeaders))
           .timeout(AppConfig.requestTimeout);
+      if (inbox && session == _session && response.statusCode == 429) {
+        _pauseInbox(response);
+      }
       return _handleResponse(response);
     });
   }

@@ -33,6 +33,7 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "sentSoundHint" -> result.success(incoming.sentSoundHint())
                     "useNewAlertsChannel" -> result.success(incoming.useNewChannel())
                     "clearDeliveredChatAlerts" -> {
                         try {

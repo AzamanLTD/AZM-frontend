@@ -58,6 +58,26 @@ mixin ConversationCues<T extends ConsumerStatefulWidget>
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
       ModalRoute.of(context)?.isCurrent == true;
 
+  // A signal received during a request still needs a refresh. Remember
+  // its visibility window separately so that a resume or a first load
+  // cannot turn historical messages into live alerts.
+  bool _refreshQueued = false;
+  int? _queuedLiveWindow;
+
+  void queueCueRefresh({required bool live}) {
+    _refreshQueued = true;
+    _queuedLiveWindow = live && _baseline && _current(_window) ? _window : null;
+  }
+
+  /// Null means no refresh. A silent refresh still updates the history.
+  bool? takeCueRefresh() {
+    if (!_refreshQueued) return null;
+    _refreshQueued = false;
+    final live = _queuedLiveWindow == _window;
+    _queuedLiveWindow = null;
+    return live;
+  }
+
   void cueHistory(
     int window,
     Iterable<({String id, bool mine, DateTime at})> rows, {
@@ -83,9 +103,10 @@ mixin ConversationCues<T extends ConsumerStatefulWidget>
     _baseline = true;
   }
 
-  void cueConfirmed(int window, String id, DateTime at) {
+  // A send receipt confirms one message, not all earlier arrivals. Only
+  // a history response can advance the time of the last complete read.
+  void cueConfirmed(int window, String id) {
     if (!_current(window) || id.trim().isEmpty) return;
-    if (_latest == null || at.isAfter(_latest!)) _latest = at;
     ChatSounds.sent(threadKey: cueThread, messageId: id);
   }
 }

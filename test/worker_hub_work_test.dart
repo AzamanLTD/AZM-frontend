@@ -25,7 +25,11 @@ StaffAccess _access(Set<String> perms, {String category = 'HOSPITALITY'}) =>
       permissions: perms,
     );
 
-Future<void> _pump(WidgetTester tester, StaffAccess? access) async {
+Future<void> _pump(
+  WidgetTester tester,
+  StaffAccess? access, {
+  Map<String, dynamic>? nextShift,
+}) async {
   tester.view.physicalSize = const Size(390, 1600);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
@@ -47,6 +51,7 @@ Future<void> _pump(WidgetTester tester, StaffAccess? access) async {
       overrides: [
         workerDashboardProvider.overrideWith(
           (ref) async => WorkerDashboard.fromJson({
+            'nextShift': nextShift,
             'employee': {
               'id': 'e-1',
               'businessProfileId': 'bp-1',
@@ -67,6 +72,26 @@ Future<void> _pump(WidgetTester tester, StaffAccess? access) async {
 }
 
 void main() {
+  testWidgets('a moved shift uses the date of the displayed start time', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      null,
+      nextShift: {
+        'id': 'moved',
+        'businessProfileId': 'bp-1',
+        'employeeId': 'e-1',
+        'status': 'SCHEDULED',
+        'shiftDate': '2027-01-03T00:00:00Z',
+        'startTime': '2027-01-05T11:00:00Z',
+        'endTime': '2027-01-05T17:00:00Z',
+      },
+    );
+    expect(find.text('Jan 5'), findsOneWidget);
+    expect(find.text('Jan 3'), findsNothing);
+  });
+
   testWidgets('front desk with check-in rights gets the scanner tile', (
     tester,
   ) async {

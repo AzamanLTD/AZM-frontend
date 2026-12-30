@@ -28,6 +28,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/services/launcher_drafts.dart';
 import 'package:azaman/services/deposit_continuations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -123,6 +124,7 @@ class AuthProvider with ChangeNotifier {
   /// the hologram card re-anchors automatically because it only keeps a
   /// baseline while readiness is `loaded`.
   void _resetBalanceStateForIdentityBoundary() {
+    ChatSounds.sessionChanged();
     ref?.read(balanceEpochProvider.notifier).state =
         (ref?.read(balanceEpochProvider) ?? 0) + 1;
     ref?.read(balanceReadinessProvider.notifier).state =

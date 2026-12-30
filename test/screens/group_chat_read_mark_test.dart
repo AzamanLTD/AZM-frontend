@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
 
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -340,10 +341,15 @@ void main() {
     final chat = ProviderScope.containerOf(
       tester.element(find.byType(GroupChatScreen)),
     ).read(premiumChatProvider(_params).notifier);
-    chat.sendTextMessage('On my way');
+    final heard = <ChatCue>[];
+    ChatSounds.resetForTesting();
+    addTearDown(ChatSounds.resetForTesting);
+    ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+    await chat.sendTextMessage('On my way');
     await settle(tester);
     expect(socket.marks, ['m40']);
 
+    expect(heard, isEmpty);
     final sent = socket.sent.lastWhere((e) => e.$1 == 'send_group_message').$2;
     socket.receive('message_ack', {
       'localId': sent['localId'],
@@ -352,6 +358,11 @@ void main() {
     });
     await settle(tester);
     expect(socket.marks, ['m40', 'mine']);
+    expect(heard, [ChatCue.sent]);
+    socket.receive('message_ack', {'localId': sent['localId'], 'id': 'mine'});
+    await settle(tester);
+    expect(heard, [ChatCue.sent]);
+    expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.requested);
   });
 
   chatTest('offline nothing is sent, and a reconnect checks again', (

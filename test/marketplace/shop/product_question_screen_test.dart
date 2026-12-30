@@ -47,6 +47,7 @@ class _Api extends ApiClient {
   final sent = Completer<http.Response>();
   final posts = <Map<String, dynamic>>[];
   int? refusal;
+  Completer<void>? holdRead;
   final messages = <Map<String, dynamic>>[];
   @override
   Future<http.Response> get(
@@ -58,7 +59,11 @@ class _Api extends ApiClient {
     if (refusal != null) {
       throw ApiException(message: 'Rejected', statusCode: refusal!);
     }
-    return _ok({'success': true, 'messages': messages});
+    final snapshot = _ok({'success': true, 'messages': messages});
+    final gate = holdRead;
+    holdRead = null;
+    if (gate != null) await gate.future;
+    return snapshot;
   }
 
   @override
@@ -114,8 +119,14 @@ Future<void> _open(WidgetTester t, _Api api, {_Auth? auth}) async {
   final button = find.byKey(const Key('shop-product-question'));
   await Scrollable.ensureVisible(t.element(button), alignment: .45);
   await t.pumpAndSettle();
+  final loading = api.holdRead != null;
   await t.tap(button);
-  await t.pumpAndSettle();
+  if (loading) {
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+  } else {
+    await t.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -128,6 +139,64 @@ void main() {
     };
   });
   tearDown(ChatSounds.resetForTesting);
+
+  for (final phase in ['visible', 'interrupted', 'opening']) {
+    testWidgets('a shop reply during a delayed read is $phase', (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final api = _Api();
+      final gate = Completer<void>();
+      if (phase == 'opening') api.holdRead = gate;
+      await _open(t, api, auth: _Auth()..switchTo('first'));
+      if (phase != 'opening') {
+        api.holdRead = gate;
+        api.events.add(null);
+        await t.pump();
+      }
+      expect(api.holdRead, isNull);
+      api.messages.add(_message('Ready tomorrow', 'business'));
+      api.events.add(null);
+      api.events.add(null);
+      await t.pump();
+      expect(cues, isEmpty);
+      if (phase == 'interrupted') {
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      }
+      gate.complete();
+      await t.pumpAndSettle();
+      expect(find.text('Ready tomorrow'), findsOneWidget);
+      expect(cues, phase == 'visible' ? [ChatCue.incoming] : isEmpty);
+    });
+  }
+
+  testWidgets(
+    'a store reply just before our send receipt is still a new arrival',
+    (t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final api = _Api();
+      await _open(t, api, auth: _Auth()..switchTo('first'));
+      await t.enterText(find.byType(TextField), 'Size?');
+      await t.pump();
+      await t.tap(find.byTooltip('Send question'));
+      await t.pump();
+      expect(api.posts, hasLength(1));
+      api.messages.add(_message('We have medium', 'business'));
+      api.events.add(null);
+      await t.pump();
+      final mine = {
+        ..._message('About Tee: Size?', 'user'),
+        'createdAt': '2026-12-20T10:00:01Z',
+      };
+      api.messages.add(mine);
+      api.sent.complete(_ok({'success': true, 'message': mine}));
+      await t.pumpAndSettle();
+      expect(find.text('We have medium'), findsOneWidget);
+      expect(cues, [ChatCue.sent, ChatCue.incoming]);
+      api.events.add(null);
+      await t.pumpAndSettle();
+      expect(cues, [ChatCue.sent, ChatCue.incoming]);
+    },
+  );
 
   testWidgets('only a new business reply while visible is audible', (t) async {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

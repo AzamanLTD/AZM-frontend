@@ -9,7 +9,9 @@ import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 
@@ -63,6 +65,50 @@ void main() {
   Future<void> close(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 2));
+  }
+
+  for (final connected in [true, false]) {
+    testWidgets(
+      'Send from a visible conversation plays the preview clip once on confirmation (socket: $connected)',
+      (tester) async {
+        final heard = <ChatCue>[];
+        ChatSounds.resetForTesting();
+        addTearDown(ChatSounds.resetForTesting);
+        ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+        socket.connected = connected;
+        await openChat(tester);
+        final preview = ChatSounds.checkSentSound();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 550));
+        expect(await preview, SoundCheck.requested);
+        expect(heard, [ChatCue.sent]);
+        heard.clear();
+        await tester.enterText(
+          find.byType(TextField),
+          'Hello from the composer',
+        );
+        await settle(tester);
+        await tester.tap(find.byType(AzamanSendButton));
+        await settle(tester);
+        if (connected) {
+          expect(heard, isEmpty);
+          final send = socket.sent
+              .firstWhere((e) => e.$1 == 'send_friend_message_v2')
+              .$2;
+          final ack = {
+            'localId': send['localId'],
+            'id': 'server-1',
+            'status': 'sent',
+          };
+          socket.receive('message_ack', ack);
+          await settle(tester);
+          socket.receive('message_ack', ack);
+        }
+        await settle(tester);
+        expect(heard, [ChatCue.sent]);
+        await close(tester);
+      },
+    );
   }
 
   final editor = find.byKey(const ValueKey('chat_inline_edit'));

@@ -29,6 +29,7 @@ import 'package:flutter/services.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -389,6 +390,7 @@ Future<bool> showChatMessageMenu(
   );
   if (shot == null || !context.mounted) return false;
   final messenger = ScaffoldMessenger.maybeOf(context);
+  final page = ModalRoute.of(context);
   HapticFeedback.mediumImpact();
   final duration = switch (tier) {
     AzTier.full => const Duration(milliseconds: 320),
@@ -401,7 +403,7 @@ Future<bool> showChatMessageMenu(
     barrierLabel: 'Close',
     barrierColor: Colors.transparent,
     transitionDuration: duration,
-    pageBuilder: (_, __, ___) => _ChatMessageMenu(
+    pageBuilder: (menuContext, _, __) => _ChatMessageMenu(
       snapshot: shot,
       message: message,
       isMe: isMe,
@@ -409,7 +411,15 @@ Future<bool> showChatMessageMenu(
       colors: colors,
       tier: tier,
       myUserId: myUserId,
-      onReact: onReact,
+      onReact: onReact == null
+          ? null
+          : (id, emoji) {
+              final menu = ModalRoute.of(menuContext);
+              if (page != null && menu != null) {
+                OpenConversations.reacting(page, menu);
+              }
+              onReact(id, emoji);
+            },
       onReply: onReply,
       onForward: onForward,
       onStar: onStar,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
@@ -11,6 +12,18 @@ class _CuePlayer extends Fake implements AudioPlayer {
   final plays = <(Source, AudioContext?)>[];
   bool fail = false;
   bool disposed = false;
+  int stops = 0;
+  Completer<void>? stopping;
+
+  @override
+  PlayerState state = PlayerState.stopped;
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    state = PlayerState.stopped;
+    await stopping?.future;
+  }
 
   @override
   Future<void> dispose() async {
@@ -28,6 +41,7 @@ class _CuePlayer extends Fake implements AudioPlayer {
   }) async {
     plays.add((source, ctx));
     if (fail) throw StateError('Player stopped');
+    state = PlayerState.playing;
   }
 }
 
@@ -43,6 +57,87 @@ void main() {
   tearDown(() {
     ChatSounds.resetForTesting();
     AzSensory.soundEnabled = original;
+  });
+
+  for (final mode in {
+    'silent': SoundCheck.silent,
+    'vibrate': SoundCheck.vibrate,
+    'muted': SoundCheck.muted,
+    'interruptions': SoundCheck.interruptions,
+    'unknown': SoundCheck.requested,
+  }.entries) {
+    test(
+      'only an explicit sound check reads the Android hint for ${mode.key}',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        const phone = MethodChannel('azaman/phone');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final calls = <String>[];
+        messenger.setMockMethodCallHandler(phone, (call) async {
+          calls.add(call.method);
+          return mode.key;
+        });
+        addTearDown(() {
+          messenger.setMockMethodCallHandler(phone, null);
+          debugDefaultTargetPlatformOverride = null;
+        });
+        ChatSounds.sent(threadKey: 'team', messageId: 'one');
+        await Future<void>.delayed(Duration.zero);
+        expect(calls, isEmpty);
+        expect(await ChatSounds.checkSentSound(), mode.value);
+        expect(calls, ['sentSoundHint']);
+        expect(heard, [ChatCue.sent, ChatCue.sent]);
+      },
+    );
+  }
+
+  for (final cue in [ChatCue.sent, ChatCue.reaction]) {
+    test(
+      'Android restarts a still-playing ${cue.name} after the throttle',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        ChatSounds.debugPlayer = null;
+        final player = _CuePlayer()..state = PlayerState.playing;
+        ChatSounds.setPlayerForTesting(cue, player);
+        void confirm(String id) {
+          if (cue == ChatCue.sent) {
+            ChatSounds.sent(threadKey: 'friend:a', messageId: id);
+          } else {
+            ChatSounds.reaction();
+          }
+        }
+
+        confirm('a');
+        expect(player.stops, 1);
+        await Future<void>.delayed(Duration.zero);
+        expect(player.plays, hasLength(1));
+        expect(ChatSounds.lastOutcome(cue), CueOutcome.requested);
+        ChatSounds.note(cue, CueOutcome.waiting);
+        confirm('b');
+        expect(ChatSounds.lastOutcome(cue), CueOutcome.grouped);
+        expect(player.stops, 1);
+        expect(player.plays, hasLength(1));
+      },
+    );
+  }
+
+  test('a reaction cannot resume after signing out during a restart', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    ChatSounds.debugPlayer = null;
+    final player = _CuePlayer()
+      ..state = PlayerState.playing
+      ..stopping = Completer<void>();
+    ChatSounds.setPlayerForTesting(ChatCue.reaction, player);
+    ChatSounds.reaction();
+    expect(player.stops, 1);
+    ChatSounds.sessionChanged();
+    player.stopping!.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.plays, isEmpty);
+    expect(ChatSounds.lastOutcome(ChatCue.reaction), isNull);
   });
 
   test('Android plays bundled chat feedback at notification volume', () async {
@@ -183,9 +278,41 @@ void main() {
     expect(heard, [ChatCue.incoming, ChatCue.incoming]);
   });
 
+  test(
+    'the last live result distinguishes a busy chat from a playback request',
+    () async {
+      final microphone = Object();
+      ChatSounds.setBusy(microphone, true);
+      ChatSounds.sent(threadKey: 'friend:a', messageId: '1');
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.busy);
+      ChatSounds.setBusy(microphone, false);
+      ChatSounds.reaction();
+      await Future<void>.delayed(Duration.zero);
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), CueOutcome.requested);
+      expect(ChatSounds.lastOutcome(ChatCue.sent), CueOutcome.busy);
+      ChatSounds.sessionChanged();
+      expect(ChatSounds.lastOutcome(ChatCue.sent), isNull);
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), isNull);
+    },
+  );
+
+  test(
+    'a delayed player cannot leave diagnostics in another account',
+    () async {
+      final held = Completer<void>();
+      ChatSounds.debugPlayer = (_) => held.future;
+      ChatSounds.reaction();
+      ChatSounds.sessionChanged();
+      held.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(ChatSounds.lastOutcome(ChatCue.reaction), isNull);
+    },
+  );
+
   test('a device playback failure never fails a chat action', () async {
     ChatSounds.debugPlayer = (_) async => throw StateError('unavailable');
     ChatSounds.reaction();
     await Future<void>.delayed(Duration.zero);
+    expect(ChatSounds.lastOutcome(ChatCue.reaction), CueOutcome.unavailable);
   });
 }

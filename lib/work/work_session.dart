@@ -28,6 +28,7 @@
 // =============================================================================
 
 import 'package:azaman/config.dart';
+import 'package:azaman/work/team_unread.dart';
 import 'package:azaman/work/work_ui.dart' show workHoursMinutes;
 import 'package:azaman/services/workplace_headers.dart';
 import 'dart:async';
@@ -629,6 +630,7 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
   }
 
   void _refreshServerViews() {
+    _ref.invalidate(workUnreadProvider);
     _ref.invalidate(workerDashboardProvider);
     _ref.invalidate(myShiftsProvider);
     _ref.invalidate(workScheduleProvider);

@@ -42,6 +42,70 @@ void main() {
     }
   });
 
+  for (final group in [false, true]) {
+    test(
+      'a conversation timer cannot hide durable records (group: $group)',
+      () {
+        const old = '2020-03-01T00:00:00Z';
+        final records = [
+          'TRANSFER_SENT',
+          'TRANSFER_COMPLETED',
+          'TRANSFER_DECLINED',
+          'TRANSFER_REQUEST',
+          'BILL_PAY_REQUEST',
+          'TICKET_LINK',
+          if (group) ...[
+            'SUSU_EVENT',
+            'FINANCE_MOMENT',
+            'PAYMENT_TRANSFER',
+            'MONEY_REQUEST',
+            'ESCROW_TICKET',
+          ],
+        ];
+        Map<String, dynamic> timed(String id, String type) => {
+          ...row(id, type),
+          'expiresAt': old,
+          'disappearAfterSeconds': 60,
+          'metadata': {'expiresAt': old, 'type': 'TRANSFER_COMPLETED'},
+        };
+        final page = ChatRecordPage.parse(
+          result([
+            for (final type in records) timed(type, type),
+            {...timed('removed', 'TRANSFER_SENT'), 'deletedAt': old},
+            {...timed('ordinary', 'TEXT'), 'content': 'TRANSFER_SENT'},
+            timed('', 'TRANSFER_SENT'),
+          ]),
+          '8',
+          group,
+          null,
+        );
+        expect(
+          page.messages.map((m) => m.id),
+          group ? records : records.reversed,
+        );
+        for (final m in page.messages) {
+          expect(m.isExpired, isFalse);
+          expect(m.disappearAfterSeconds, isNull);
+          expect(m.expiresAt, isNull);
+          expect(m.metadata?['expiresAt'], old);
+        }
+        final ordinary = ChatMessage.fromJson(
+          timed('ordinary', 'TEXT'),
+          myUserId: '8',
+        );
+        expect(ordinary.isExpired, isTrue);
+        expect(ordinary.isTransactionRecord, isFalse);
+        expect(
+          ChatMessage.fromJson(
+            timed('', 'TRANSFER_SENT'),
+            myUserId: '8',
+          ).expiresAt,
+          isNotNull,
+        );
+      },
+    );
+  }
+
   test('direct pages show latest first and exclude non-records', () {
     final page = ChatRecordPage.parse(
       result([
