@@ -348,6 +348,92 @@ void main() {
     await close(tester);
   });
 
+  testWidgets('an edit waits for the current connection to confirm the mode', (
+    tester,
+  ) async {
+    start();
+    await open(tester);
+    historyGate = Completer<void>();
+    socket.connected = false;
+    socket.receive('disconnect');
+    socket.connected = true;
+    socket.receive('connect');
+    await settle(tester);
+    expect(await chat.editMessage('m1', 'While checking'), isFalse);
+    nothingSent();
+    historyGate!.complete();
+    await settle(tester);
+    final editing = chat.editMessage('m1', 'After checking');
+    expect(writes().single.$1, 'edit_message');
+    socket.acks['edit_message']!({'ok': true});
+    expect(await editing, isTrue);
+    expect(container.read(provider).messages.single.text, 'After checking');
+    await close(tester);
+  });
+
+  for (final eventOnly in [true, false]) {
+    testWidgets(
+      'a private edit refusal pauses ordinary delivery, event only $eventOnly',
+      (tester) async {
+        start();
+        await open(tester);
+        final editing = chat.editMessage('m1', 'Before the switch');
+        expect(writes().single.$1, 'edit_message');
+        socket.receive('edit_error', {
+          'messageId': 'unrelated',
+          'reason': 'E2EE_REQUIRED',
+        });
+        expect(chat.encryptionRequired, isFalse);
+        if (eventOnly) {
+          socket.receive('edit_error', {
+            'messageId': 'm1',
+            'reason': 'E2EE_REQUIRED',
+          });
+        } else {
+          socket.acks['edit_message']!({
+            'ok': false,
+            'reason': 'E2EE_REQUIRED',
+          });
+        }
+        expect(await editing, isFalse);
+        expect(chat.encryptionRequired, isTrue);
+        await chat.loadMessages();
+        expect(await chat.editMessage('m1', 'Second edit'), isFalse);
+        await chat.sendTextMessage('No plain retry');
+        chat.sendTyping(true);
+        expect(writes(), hasLength(1));
+        expect(outbox.items, isEmpty);
+        await close(tester);
+      },
+    );
+  }
+
+  testWidgets('an edit error without a reason never counts as success', (
+    tester,
+  ) async {
+    start();
+    await open(tester);
+    final editing = chat.editMessage('m1', 'Not accepted');
+    socket.receive('edit_error', {'messageId': 'm1'});
+    expect(await editing, isFalse);
+    expect(chat.encryptionRequired, isFalse);
+    await close(tester);
+  });
+
+  testWidgets('the prior account cannot edit, type or request a preview', (
+    tester,
+  ) async {
+    start();
+    await open(tester);
+    await outbox.open('99');
+    expect(await chat.editMessage('m1', 'Stale edit'), isFalse);
+    chat.sendTyping(true);
+    await chat.sendTextMessage('See https://example.com/stale');
+    await settle(tester);
+    nothingSent();
+    await close(tester);
+  });
+
   testWidgets('restored text and files wait for the first mode check', (
     tester,
   ) async {

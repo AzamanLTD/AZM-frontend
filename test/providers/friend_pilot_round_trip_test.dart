@@ -5,6 +5,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/e2ee/e2ee_service.dart' show E2eeException;
 import 'package:azaman/services/e2ee/friend_device.dart';
 import 'package:azaman/services/e2ee/friend_transport.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -135,7 +136,11 @@ void main() {
             peer.devices[me] = body;
             response['data'] = {'deviceId': body['deviceId']};
           } else if (path.endsWith('/e2ee/friendships/f1')) {
-            if (request.method == 'POST') peer.approvals.add(me);
+            if (request.method == 'POST' && peer.approvals.add(me)) {
+              // The first approval reached the server but this phone did not
+              // receive a valid receipt. Repeating it returns the normal one.
+              response['success'] = false;
+            }
             response['data'] = peer.status(me);
           } else if (path.endsWith('/e2ee/keys/$friend')) {
             final bundle = peer.devices[friend]!;
@@ -220,6 +225,15 @@ void main() {
       );
       await second.enroll();
       final review = await chat.inspectEncryption();
+      expect(chat.encryptionRequired, isFalse);
+      final approving = chat.approveEncryption(review);
+      expect(chat.encryptionRequired, isTrue);
+      await chat.sendTextMessage('private text during approval');
+      await expectLater(approving, throwsA(isA<E2eeException>()));
+      expect(peer.approvals, contains(me));
+      expect(chat.encryptionRequired, isTrue);
+      await chat.sendTextMessage('private text after a missing receipt');
+      expect(container.read(provider).messages, isEmpty);
       expect((await chat.approveEncryption(review)).ready, isFalse);
       expect(chat.encryptionRequired, isTrue);
       expect(await chat.sendPrivateText('first private text'), isFalse);

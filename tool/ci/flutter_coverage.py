@@ -14,6 +14,7 @@ def attempt(files, report):
            "--coverage-path=" + str(report), "--reporter=github", *files]
     saw_segfault = False
     other_failure = False
+    crashed_file = None
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           text=True, encoding="utf-8", errors="replace", start_new_session=True) as proc:
         for line in proc.stdout:
@@ -23,6 +24,12 @@ def attempt(files, report):
             if "❌" in line:
                 teardown = "loading " in line and "(failed after test completion)" in line
                 if teardown and saw_segfault and not other_failure:
+                    # Restrict the failing file to a member of this batch.
+                    # Never treat log output as a new path or command.
+                    normal = line.replace("\\", "/")
+                    crashed_file = next((path for path in files
+                                         if f"/{path} (failed after test completion)" in normal
+                                         or f"loading {path} (failed after test completion)" in normal), None)
                     # Flutter can wait forever for coverage from the dead tester.
                     # The child has a dedicated process group, separate from CI.
                     try:
@@ -32,7 +39,7 @@ def attempt(files, report):
                             os.killpg(proc.pid, signal.SIGKILL)
                     except ProcessLookupError:
                         pass
-                    return "teardown"
+                    return ("teardown", crashed_file) if crashed_file else "teardown"
                 other_failure = True
         if proc.wait() or saw_segfault or other_failure:
             return "failed"
@@ -51,6 +58,7 @@ def run(files, output):
         isolated = {
             "test/labs/settings_labs_entry_test.dart",
             "test/launch/launch_router_test.dart",
+            "test/layout/nav_band_clearance_audit_test.dart",
         }
         batches = [[path] for path in files if path in isolated]
         remaining = [path for path in files if path not in isolated]
@@ -58,6 +66,20 @@ def run(files, output):
         for start, batch in enumerate(batches):
             report = Path(folder) / f"{start}.info"
             outcome = attempt(batch, report)
+            if isinstance(outcome, tuple) and outcome[0] == "teardown":
+                # Rerun every test exactly once. A fresh process for the
+                # affected file avoids recreating the same teardown order.
+                print("::warning::Native tester failed after completion. Repeating all affected tests in fresh processes.")
+                failed = outcome[1]
+                report.unlink(missing_ok=True)
+                for index, group in enumerate(([failed], [f for f in batch if f != failed])):
+                    if not group:
+                        continue
+                    retry = Path(folder) / f"{start}-retry-{index}.info"
+                    if attempt(group, retry) != "passed":
+                        raise SystemExit("Flutter tests or coverage collection failed on retry")
+                    reports.append(retry)
+                continue
             if outcome == "teardown":
                 print("::warning::Native tester failed after completion. Repeating this complete coverage batch once.")
                 report.unlink(missing_ok=True)

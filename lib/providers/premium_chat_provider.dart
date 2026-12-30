@@ -315,7 +315,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   static const _pilot = bool.fromEnvironment('AZAMAN_FRIEND_TEXT_PILOT');
   bool _modeKnown = false;
   bool get _canSendOrdinary =>
-      !_direct || (_modeKnown && !_privateOnly && !_denied);
+      !_direct || (_sameSession && _modeKnown && !_privateOnly && !_denied);
 
   void _stopPlainOutbox() {
     for (final id in _unsent.keys.toList()) {
@@ -379,14 +379,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   Future<FriendReview> approveEncryption(FriendReview review) async {
     if (review.friendship != _params.contextId ||
+        review.account.toString() != _myUserId ||
         review.peer.toString() != _verifiedPeer ||
         _unsent.isNotEmpty ||
         _deliveringPrivate) {
       throw StateError('Finish pending delivery first');
     }
-    final result = await _privateDevice().approve(review);
-    _observeMode(result.required || result.consented);
-    return result;
+    final device = _privateDevice();
+    // The member has chosen private delivery. A delayed or lost receipt
+    // cannot tell us whether the other phone has already confirmed.
+    // Pause plain writes now, without claiming the exchange is ready.
+    _observeMode(true);
+    return device.approve(review);
   }
 
   void _observeMode(bool required) {
@@ -2421,7 +2425,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (data is! Map) return;
       final id = data['messageId']?.toString() ?? '';
       if (!state.messages.any((m) => m.id.isNotEmpty && m.id == id)) return;
-      final reason = data['reason']?.toString();
+      final reason = data['reason']?.toString() ?? 'failed';
       if (!_settleAct(('edit_message', id), reason: reason)) {
         _notices.add(_actRefused('edit_message', reason));
       }
@@ -2810,7 +2814,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
   /// Keep an inline correction available until the server accepts it.
   Future<bool> editMessage(String messageId, String newContent) {
-    if (encryptionRequired ||
+    if (!mounted ||
+        !_canSendOrdinary ||
         state.messages.any((m) => m.id == messageId && m.isEncrypted)) {
       return Future.value(false);
     }
@@ -2959,6 +2964,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final attempt = _acts.remove(key);
     if (attempt == null) return false;
     attempt.timer.cancel();
+    if (key.$1 == 'edit_message' && reason == 'E2EE_REQUIRED') {
+      _observeMode(true);
+    }
     attempt.editResult?.complete(reason == null);
     if (reason != null) _notices.add(_actRefused(key.$1, reason));
     return true;
@@ -2971,6 +2979,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _ => 'Reaction not added.',
     };
     return switch (reason) {
+      'E2EE_REQUIRED' => 'Private chat. This message cannot be edited.',
       'too_old' => 'You can only edit a message for 15 minutes.',
       'not_member' => kNoLongerInGroup,
       kCannotContactCode => kCannotContactMessage,
