@@ -58,8 +58,14 @@ class ChatDownloadState {
 }
 
 final chatDocumentDownloadsProvider = Provider<ChatDocumentDownloads>((ref) {
-  final id = ref.watch(authProvider.select((auth) => auth.user?.id));
-  final downloads = ChatDocumentDownloads(userId: id);
+  final session = authProvider.select(
+    (auth) =>
+        auth.isAuthenticated && !auth.sessionUnconfirmed ? auth.user?.id : null,
+  );
+  final downloads = ChatDocumentDownloads(userId: ref.watch(session));
+  // Revoke pending opens immediately, even if the same member signs back in
+  // before the next frame and the previous bubble is still mounted.
+  ref.listen(session, (_, __) => unawaited(downloads.close()));
   ref.onDispose(() => unawaited(downloads.close()));
   return downloads;
 });
@@ -73,7 +79,7 @@ class ChatDocumentDownloads {
     http.Client Function()? client,
     this.maxBytes = 25 * 1024 * 1024,
   }) : _userId = userId,
-       _signedIn = userId != null && userId.isNotEmpty,
+       _signedIn = userId != null && userId.trim().isNotEmpty,
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
        _client = client ?? http.Client.new;
 
@@ -85,6 +91,8 @@ class ChatDocumentDownloads {
   final _items = <(String?, String, String?, int?), ChatDocumentTransfer>{};
   Future<Directory>? _folder;
   bool _closed = false;
+
+  bool get active => _signedIn && !_closed;
 
   ChatDocumentTransfer forDocument({
     required String url,

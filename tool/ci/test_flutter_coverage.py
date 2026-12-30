@@ -24,7 +24,22 @@ class CoverageTest(unittest.TestCase):
         with patch.object(runner, "attempt", side_effect=collect):
             runner.run(files, self.output)
         self.assertEqual(seen, files)
-        self.assertEqual(self.output.read_text().count("end_of_record"), 3)
+        self.assertEqual(self.output.read_text().count("end_of_record"), 6)
+
+    def test_full_shard_is_bounded_and_each_file_is_included_once(self):
+        files = [f"test/{i}_test.dart" for i in range(343)]
+        seen = []
+
+        def collect(batch, report):
+            self.assertLessEqual(len(batch), 32)
+            seen.extend(batch)
+            report.write_text("SF:file\nend_of_record\n")
+            return "passed"
+
+        with patch.object(runner, "attempt", side_effect=collect):
+            runner.run(files, self.output)
+        self.assertEqual(seen, files)
+        self.assertEqual(self.output.read_text().count("end_of_record"), 11)
 
     def test_isolated_file_retains_tests_and_coverage(self):
         files = ["first", "test/labs/settings_labs_entry_test.dart", "last"]

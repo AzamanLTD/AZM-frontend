@@ -1,5 +1,6 @@
 import 'package:azaman/services/chat_files.dart';
 import 'dart:async';
+import 'dart:io';
 import 'package:azaman/services/chat_document_download.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +28,8 @@ class _Transfer extends ValueNotifier<ChatDownloadState>
 }
 
 class _Session extends Fake implements ChatDocumentDownloads {
+  @override
+  bool active = true;
   final transfer = _Transfer();
   @override
   ChatDocumentTransfer forDocument({
@@ -149,6 +152,48 @@ void main() {
     ),
   );
   final button = find.byKey(const ValueKey('document_action'));
+  testWidgets('a local document stops opening when its session closes', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [chatDocumentDownloadsProvider.overrideWithValue(session)],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: ChatMediaBubble(
+              isMe: true,
+              payload: ChatMediaPayload(
+                messageId: 'm1',
+                type: 'DOCUMENT',
+                file: 'local.pdf',
+                caption: 'Menu.pdf',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final checked = Completer<FileSystemEntityType>();
+    int reads = 0;
+    void open() => IOOverrides.runZoned(
+      tester.widget<IconButton>(button).onPressed!,
+      fseGetType: (path, followLinks) {
+        reads++;
+        expect(path, 'local.pdf');
+        return checked.future;
+      },
+    );
+    open();
+    expect(reads, 1);
+    session.active = false;
+    checked.complete(FileSystemEntityType.notFound);
+    await tester.pump();
+    expect(find.byType(SnackBar), findsNothing);
+    open();
+    expect(reads, 1);
+    expect(session.transfer.starts, 0);
+  });
+
   testWidgets('known and unknown totals, with cancellation and retry', (
     tester,
   ) async {

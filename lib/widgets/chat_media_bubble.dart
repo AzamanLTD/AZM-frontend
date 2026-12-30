@@ -199,7 +199,12 @@ class ChatMediaBubble extends ConsumerWidget {
                   : colors.accent),
         );
       case 'DOCUMENT':
+        final downloads = sending == null
+            ? ref.watch(chatDocumentDownloadsProvider)
+            : null;
         return _DocumentBubble(
+          key: ObjectKey(downloads),
+          downloads: downloads,
           payload: payload,
           ink: ink ?? colors.textPrimary,
           sending: sending,
@@ -1149,10 +1154,13 @@ String? documentName(String? caption) {
 
 class _DocumentBubble extends ConsumerStatefulWidget {
   const _DocumentBubble({
+    super.key,
+    required this.downloads,
     required this.payload,
     required this.ink,
     this.sending,
   });
+  final ChatDocumentDownloads? downloads;
   final ChatMediaPayload payload;
   final Color ink;
   final ChatRingBuilder? sending;
@@ -1166,11 +1174,13 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
   ChatDocumentTransfer? attached;
 
   Future<void> _open(ChatDocumentTransfer? transfer) async {
-    if (opening != null) return;
+    final session = widget.downloads;
+    if (opening != null || session == null || !session.active) return;
     final token = opening = Object();
     final item = widget.payload;
     bool current() =>
         mounted &&
+        session.active &&
         identical(opening, token) &&
         identical(transfer, attached) &&
         widget.payload.messageId == item.messageId &&
@@ -1238,18 +1248,17 @@ class _DocumentBubbleState extends ConsumerState<_DocumentBubble> {
         builder: (_, part, _) => _tile(name, uploadProgress: part),
       );
     }
-    if (raw.isEmpty) {
+    final downloads = widget.downloads;
+    if (raw.isEmpty || downloads == null) {
       _attach(null);
       return _tile(name);
     }
-    final transfer = ref
-        .watch(chatDocumentDownloadsProvider)
-        .forDocument(
-          url: _resolveMediaUrl(raw),
-          filename: name,
-          messageId: item.messageId,
-          expectedBytes: item.size,
-        );
+    final transfer = downloads.forDocument(
+      url: _resolveMediaUrl(raw),
+      filename: name,
+      messageId: item.messageId,
+      expectedBytes: item.size,
+    );
     _attach(transfer);
     return ValueListenableBuilder<ChatDownloadState>(
       valueListenable: transfer,

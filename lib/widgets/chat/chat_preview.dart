@@ -69,6 +69,11 @@ abstract final class ChatPreviews {
       return;
     }
     final group = data['type'] == 'GROUP_CHAT';
+    final privateDelivery = !group && data['privateDelivery'] == '1';
+    if (privateDelivery) {
+      title = 'Azaman';
+      body = 'New message';
+    }
     final field = group ? 'groupId' : 'friendshipId';
     final id = data[field]?.toString().trim() ?? '';
     final mid = data['messageId']?.toString().trim() ?? '';
@@ -113,7 +118,9 @@ abstract final class ChatPreviews {
             : null);
     if (overlay == null) return;
     _dismiss();
-    final identity = previewIdentity(container, data, title);
+    final identity = privateDelivery
+        ? null
+        : previewIdentity(container, data, title);
     late final OverlayEntry entry;
     bool active() =>
         identical(_entry, entry) &&
@@ -139,8 +146,9 @@ abstract final class ChatPreviews {
             palette: ref.watch(themeProvider).colors,
             title: title,
             body: body,
-            avatarName: identity.name,
-            avatarUrl: identity.photo,
+            privateDelivery: privateDelivery,
+            avatarName: identity?.name ?? title,
+            avatarUrl: identity?.photo,
             onDismiss: close,
             onOpen: () {
               if (!active()) return;
@@ -177,6 +185,7 @@ class ChatPreviewBanner extends StatefulWidget {
     super.key,
     required this.tier,
     this.palette,
+    this.privateDelivery = false,
     this.avatarName,
     this.avatarUrl,
     required this.title,
@@ -188,6 +197,7 @@ class ChatPreviewBanner extends StatefulWidget {
   });
   final AzTier tier;
   final AzamanColors? palette;
+  final bool privateDelivery;
   final String title, body;
   final String? avatarName, avatarUrl;
   final VoidCallback onDismiss, onOpen, onEdit;
@@ -271,6 +281,11 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
     _drag = 0;
     if (_closing) return;
     _timer?.cancel();
+    // Private replies must go through the verified conversation.
+    if (widget.privateDelivery) {
+      widget.onOpen();
+      return;
+    }
     widget.onEdit();
     setState(() => _editing = true);
   }
@@ -320,9 +335,11 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
             Semantics(
               hint: _editing
                   ? null
+                  : widget.privateDelivery
+                  ? 'Tap or pull down to open the chat, or swipe up to dismiss'
                   : 'Tap to open, pull down to reply or swipe up to dismiss',
               onDismiss: _close,
-              customSemanticsActions: _editing
+              customSemanticsActions: _editing || widget.privateDelivery
                   ? null
                   : {const CustomSemanticsAction(label: 'Reply'): _edit},
               child: GestureDetector(

@@ -9,6 +9,11 @@ import sys
 import tempfile
 
 
+# Several Linux tester processes crashed during coverage collection after
+# 58-74 suites in one invocation. Keep the lifetime well below that range.
+BATCH_SIZE = 32
+
+
 def attempt(files, report):
     cmd = [shutil.which("flutter") or "flutter", "test", "--no-pub", "--coverage", "--concurrency=1",
            "--coverage-path=" + str(report), "--reporter=github", *files]
@@ -62,7 +67,7 @@ def run(files, output):
         }
         batches = [[path] for path in files if path in isolated]
         remaining = [path for path in files if path not in isolated]
-        batches.extend(remaining[i:i + 80] for i in range(0, len(remaining), 80))
+        batches.extend(remaining[i:i + BATCH_SIZE] for i in range(0, len(remaining), BATCH_SIZE))
         for start, batch in enumerate(batches):
             report = Path(folder) / f"{start}.info"
             outcome = attempt(batch, report)
