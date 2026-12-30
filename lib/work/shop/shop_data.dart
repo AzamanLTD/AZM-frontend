@@ -488,6 +488,32 @@ List<String> _batchNotes(Object? raw, Object? units) {
   if (raw is! Map || units is! int || units <= 0) return const [];
   final outlet = raw['locationName'];
   final rows = raw['batches'];
+  final serials = raw['serialNumbers'];
+  final labels = <String>[];
+  if (serials != null) {
+    if (serials is! List || serials.length != units || units > 100) {
+      return const [];
+    }
+    final seen = <String>{};
+    for (final value in serials) {
+      if (value is! String ||
+          value.isEmpty ||
+          value.length > 64 ||
+          value != value.trim() ||
+          RegExp(r'[^\x20-\x7e]').hasMatch(value) ||
+          !seen.add(value.toUpperCase())) {
+        return const [];
+      }
+    }
+    labels.add(
+      units == 1 ? 'Serial ${serials.single}' : '$units serials recorded',
+    );
+    if (!raw.containsKey('batches') &&
+        outlet is String &&
+        outlet.trim().isNotEmpty) {
+      return [outlet, ...labels];
+    }
+  }
   if (outlet is! String ||
       outlet.trim().isEmpty ||
       rows is! List ||
@@ -495,7 +521,7 @@ List<String> _batchNotes(Object? raw, Object? units) {
       rows.length > 100) {
     return const [];
   }
-  final notes = [outlet];
+  final notes = [outlet, ...labels];
   var remaining = units;
   for (final row in rows) {
     if (row is! Map) return const [];

@@ -238,17 +238,20 @@ class _EditorState extends ConsumerState<_Editor> {
   int qty = 0;
   TransferOrder? review;
   final _units = TextEditingController();
+  final _serials = TextEditingController();
   bool _scanning = false;
   String? _scanError;
 
   @override
   void dispose() {
     _units.dispose();
+    _serials.dispose();
     super.dispose();
   }
 
   void _resetUnits() {
     _units.clear();
+    _serials.clear();
     qty = 0;
     _scanError = null;
   }
@@ -453,6 +456,8 @@ class _EditorState extends ConsumerState<_Editor> {
           style: heading,
         ),
         Text(order.route),
+        if (order.serialNumbers.isNotEmpty)
+          Text('Serial numbers checked · ${order.serialNumbers.length}'),
         Text(switch (order.action) {
           TransferAction.dispatch =>
             'These units leave the shelf until received or returned.',
@@ -514,7 +519,17 @@ class _EditorState extends ConsumerState<_Editor> {
     final limit = line?.remaining ?? from?.available(size) ?? 0;
     final item = _countedItem();
     final chosenSize = line?.size ?? size;
+    final showSerials =
+        line?.serialsRequired ??
+        (from?.serialsAllowed == true && to?.serialsAllowed == true);
+    final numbers = showSerials
+        ? transferSerialLines(_serials.text)
+        : const <String>[];
+    final serialError = line?.serialsRequired == true || numbers.isNotEmpty
+        ? transferSerialError(numbers, qty)
+        : null;
     final canReview =
+        serialError == null &&
         !_scanning &&
         (line != null || (from != null && to != null)) &&
         qty > 0 &&
@@ -586,6 +601,30 @@ class _EditorState extends ConsumerState<_Editor> {
         ),
         if (qty > limit || qty > 1000000)
           const Text('Enter an available quantity up to 1,000,000.'),
+        if (showSerials) ...[
+          TextField(
+            key: const ValueKey('transfer-serials'),
+            controller: _serials,
+            readOnly: _scanning,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            smartDashesType: SmartDashesType.disabled,
+            smartQuotesType: SmartQuotesType.disabled,
+            minLines: 2,
+            maxLines: 4,
+            keyboardType: TextInputType.multiline,
+            decoration: InputDecoration(
+              labelText: line == null ? 'Serials (optional)' : 'Serials',
+            ),
+            onChanged: (_) => setState(() {}),
+          ),
+          const Text(
+            'Check each physical item. Enter one serial per line, up to 100 units.',
+          ),
+          if (serialError != null && numbers.isNotEmpty)
+            Semantics(liveRegion: true, child: Text(serialError)),
+        ],
         if (item != null) ...[
           Text(
             chosenSize == null
@@ -616,8 +655,14 @@ class _EditorState extends ConsumerState<_Editor> {
                           to!,
                           quantity: qty,
                           size: size,
+                          serialNumbers: numbers,
                         )
-                      : TransferOrder.action(line, action!, qty);
+                      : TransferOrder.action(
+                          line,
+                          action!,
+                          qty,
+                          serialNumbers: numbers,
+                        );
                 }),
         ),
       ],

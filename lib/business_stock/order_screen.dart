@@ -378,6 +378,30 @@ typedef _Ask = ({String kind, OrderLine? line});
 class _BatchFields {
   final batch = TextEditingController();
   final date = TextEditingController();
+  final serials = TextEditingController();
+  List<String> get numbers => serials.text
+      .split(RegExp(r'\r\n?|\n'))
+      .map((s) => s.replaceAll(RegExp(r'^ +| +$'), ''))
+      .where((s) => s.isNotEmpty)
+      .toList();
+
+  String? checkNumbers(int units, Set<String> seen) {
+    final labels = numbers;
+    if (labels.isEmpty) return null;
+    if (units > 100 || labels.length != units) {
+      return 'Enter one serial for each of the $units units received, up to 100 per line, or clear the serials.';
+    }
+    for (final label in labels) {
+      if (label.length > 64 || RegExp(r'[^\x20-\x7e]').hasMatch(label)) {
+        return 'Use 1 to 64 printable ASCII characters per serial.';
+      }
+      if (!seen.add(label.toUpperCase())) {
+        return 'A serial appears more than once in this delivery.';
+      }
+    }
+    return null;
+  }
+
   bool expanded = true;
 
   String get reference => batch.text.trim();
@@ -417,6 +441,7 @@ class _BatchFields {
   void dispose() {
     batch.dispose();
     date.dispose();
+    serials.dispose();
   }
 }
 
@@ -536,9 +561,12 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   }
 
   void _next() {
+    final seen = <String>{};
     for (final line in _o.lines) {
       final fields = _batches[line.id];
-      final error = fields?.error;
+      if (_of(line) == 0) continue;
+      final error =
+          fields?.error ?? fields?.checkNumbers(line.units(_of(line)), seen);
       if (fields != null && error != null && _of(line) > 0) {
         _go(0);
         setState(() {
@@ -626,8 +654,13 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
           for (final size in bySize.entries)
             ?_detailsFor(line, size.key)?.entry(size.value, size: size.key),
       ];
-      if (batches.isNotEmpty) {
-        trace[line.id] = {'locationId': outlet.id, 'batches': batches};
+      final serials = _batches[line.id]?.numbers ?? const <String>[];
+      if (batches.isNotEmpty || serials.isNotEmpty) {
+        trace[line.id] = {
+          'locationId': outlet.id,
+          if (batches.isNotEmpty) 'batches': batches,
+          if (serials.isNotEmpty) 'serialNumbers': serials,
+        };
       }
     }
     final paid = _isPaid == true && _asksPaid;
@@ -816,9 +849,16 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
   String? _traceLabel(OrderLine line) {
     final outlet = line.traceOutlet;
     if (outlet == null) return null;
-    final details =
-        _detailsFor(line)?.summary ??
-        'Add batch or best-before date (optional)';
+    final count = _batches[line.id]?.numbers.length ?? 0;
+    final details = [
+      if (_detailsFor(line) case final fields?)
+        fields.summary
+      else if (count == 0)
+        line.serialsAllowed
+            ? 'Add a batch, date or serials (optional)'
+            : 'Add batch or best-before date (optional)',
+      if (count > 0) count == 1 ? '1 serial' : '$count serials',
+    ].join(' · ');
     return '${outlet.name}\n$details';
   }
 
@@ -867,6 +907,25 @@ class _ReceiveStepsState extends ConsumerState<ReceiveSteps> {
               label: 'Best before (YYYY-MM-DD)',
               onChanged: changed,
             ),
+            if (size == null && line.serialsAllowed) ...[
+              const SizedBox(height: 10),
+              StepField(
+                key: ValueKey('receive-serials-${line.id}'),
+                tone: tone,
+                look: look,
+                controller: fields.serials,
+                capitals: TextCapitalization.none,
+                lines: 4,
+                keyboard: TextInputType.multiline,
+                label: 'Serials (optional)',
+                onChanged: changed,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Enter or paste one serial per unit, including each item in a pack. Up to 100 per line.',
+                style: TextStyle(color: look.quietInk),
+              ),
+            ],
           ],
         ),
       ),

@@ -77,6 +77,7 @@ Future<_Taps> _show(
   ValueNotifier<bool>? hideMark,
   String? at,
   DateTime? now,
+  DateTime Function()? clock,
   double text = 1,
   Size size = const Size(390, 1500),
 }) async {
@@ -99,7 +100,7 @@ Future<_Taps> _show(
       hideMark: hideMark,
       failed: failed,
       stationId: at,
-      clock: () => now ?? _tuesday,
+      clock: clock ?? () => now ?? _tuesday,
       onOpen: taps.opened.add,
       onReviews: () => taps.reviews++,
       onPump: (s) => taps.pumps.add(s.place.id),
@@ -203,6 +204,43 @@ void main() {
     expect(find.text('Tue 22 Dec'), findsOneWidget);
     expect(find.text('Sunday'), findsOneWidget);
   });
+
+  testWidgets(
+    'the selected outlet keeps its special shift into a closed day and closes on time',
+    (tester) async {
+      var now = DateTime.utc(2026, 12, 31, 23, 59, 30);
+      final taps = await _show(
+        tester,
+        [
+          _station('a', more: const {'isPrimary': true}),
+          _station(
+            'b',
+            special: [
+              StationSpecialDay(
+                '2026-12-31',
+                StationHours.parse('22:00-00:01'),
+              ),
+              const StationSpecialDay('2027-01-01', StationHours.shut),
+            ],
+          ),
+        ],
+        at: 'b',
+        clock: () => now,
+      );
+      expect(_status(tester), 'Open now, closes 00:01');
+      now = DateTime.utc(2027, 1, 1);
+      await tester.pump(const Duration(seconds: 30));
+      expect(_status(tester), 'Open now, closes 00:01');
+      expect(byKey('station-other-a'), findsOneWidget);
+      await tapKey(tester, 'station-pump');
+      expect(taps.pumps, ['b']);
+      now = DateTime.utc(2027, 1, 1, 0, 1);
+      await tester.pump(const Duration(minutes: 1));
+      expect(_status(tester), 'Closed today');
+      expect(byKey('station-other-a'), findsOneWidget);
+      expect(taps.retries, 0);
+    },
+  );
 
   testWidgets('hours nobody gave are not guessed', (tester) async {
     await _show(tester, [

@@ -83,6 +83,7 @@ http.Response _ok(_Map data) => http.Response.bytes(
 
 class _Api extends ApiClient {
   int loads = 0;
+  bool serialsAllowed = false;
   final lookups = <Uri>[];
   int? lookupError;
   _Map product = _a;
@@ -116,6 +117,7 @@ class _Api extends ApiClient {
     expect(headers?['x-azaman-business'], 'shop');
     return _ok({
       'businessProfileId': store,
+      if (serialsAllowed) 'serialsAllowed': true,
       'products': products,
       'transfers': [?transfer],
     });
@@ -441,6 +443,185 @@ void main() {
 
   String units(WidgetTester tester) =>
       tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+  _Map plainStock(_Map row) => {...row, 'sizeGroup': null, 'sizes': null};
+  final tracked = <String, dynamic>{
+    ..._transfer,
+    'size': null,
+    'sizeGroup': null,
+    'serialsRequired': true,
+  };
+
+  test(
+    'serials need enabled unsized stock and exact handover evidence',
+    () async {
+      final api = _Api()..products = [plainStock(_a), plainStock(_b)];
+      final service = StockTransferApi(api, 'shop');
+      var board = await service.load();
+      TransferOrder send(List<String> labels) => TransferOrder.dispatch(
+        board.products.first,
+        board.products.last,
+        quantity: 3,
+        serialNumbers: labels,
+      );
+      final labels = ['0001', 'Ab-2', 'X Y'];
+      expect(() => send(labels), throwsFormatException);
+      api.serialsAllowed = true;
+      board = await service.load();
+      expect(send([]).body.containsKey('serialNumbers'), isFalse);
+      for (final bad in [
+        ['A', 'a', 'b'],
+        ['a', 'b'],
+        ['a', 'b', '\tc'],
+        ['a', 'b', '🤔'],
+        ['a', 'b', 'c' * 65],
+      ]) {
+        expect(() => send(bad), throwsFormatException);
+      }
+      expect(
+        transferSerialError(List.generate(101, (i) => '$i'), 101),
+        isNotNull,
+      );
+      final order = send(labels);
+      labels.clear();
+      expect(order.body['serialNumbers'], ['0001', 'Ab-2', 'X Y']);
+      final stale = {...tracked}..remove('serialsRequired');
+      api.transfer = stale;
+      await expectLater(service.submit(order), throwsFormatException);
+      api.transfer = tracked;
+      expect((await service.submit(order)).serialsRequired, isTrue);
+      final record = order.recoveryRecord;
+      expect(TransferOrder.restore(record, board, 'town')?.body, order.body);
+      expect(TransferOrder.restore(record, board, 'hill'), isNull);
+      expect(
+        TransferOrder.restore(
+          {
+            ...record,
+            'serials': jsonEncode(['0001', 'Ab-2', 'X Z']),
+          },
+          board,
+          'town',
+        ),
+        isNull,
+      );
+      api.serialsAllowed = false;
+      board = await service.load();
+      expect(order.visibleOn(board), isFalse);
+      expect(TransferOrder.restore(record, board, 'town'), isNull);
+      for (final kind in [TransferAction.receive, TransferAction.sendBack]) {
+        expect(
+          () => TransferOrder.action(BranchTransfer.read(tracked), kind, 1),
+          throwsFormatException,
+        );
+        expect(
+          () => TransferOrder.action(
+            BranchTransfer.read(stale),
+            kind,
+            1,
+            serialNumbers: ['0001'],
+          ),
+          throwsFormatException,
+        );
+      }
+      expect(
+        () => BranchTransfer.read({..._transfer, 'serialsRequired': true}),
+        throwsFormatException,
+      );
+    },
+  );
+
+  final serialField = find.byKey(const ValueKey('transfer-serials'));
+  bool canReview(WidgetTester tester) =>
+      tester
+          .widget<WorkButton>(find.widgetWithText(WorkButton, 'Review'))
+          .onTap !=
+      null;
+
+  testWidgets('a branch dispatch checks unique labels before review', (
+    tester,
+  ) async {
+    final api = _Api()
+      ..serialsAllowed = true
+      ..products = [plainStock(_a), plainStock(_b)];
+    await _pump(tester, api);
+    await _tap(tester, 'Transfers');
+    await _tap(tester, 'New transfer');
+    for (final choice in [
+      ('From branch and item', 'Town · Shirt (A1)'),
+      ('To branch', 'Hill · Shirt (B1)'),
+    ]) {
+      await tester.tap(find.byKey(ValueKey(choice.$1)));
+      await _frames(tester);
+      await tester.tap(find.text(choice.$2).last);
+      await _frames(tester);
+    }
+    await tester.enterText(find.byType(TextField).first, '3');
+    await _frames(tester);
+    expect(canReview(tester), isTrue);
+    await tester.enterText(serialField, 'X\nx\nY');
+    await _frames(tester);
+    expect(canReview(tester), isFalse);
+    await tester.enterText(serialField, ' X-1 \n0002\nA B');
+    await _frames(tester);
+    await _tap(tester, 'Review');
+    expect(find.text('Serial numbers checked · 3'), findsOneWidget);
+    expect(api.calls, isEmpty);
+    api.transfer = tracked;
+    await _tap(tester, 'Confirm dispatch');
+    expect(api.calls.single.body['serialNumbers'], ['X-1', '0002', 'A B']);
+  });
+
+  for (final receiving in [true, false]) {
+    final label = receiving ? 'Receive' : 'Return';
+    testWidgets(
+      '$label checks only physical serials and retains them across restart',
+      (tester) async {
+        final storage = _Storage();
+        final api = _Api()
+          ..serialsAllowed = true
+          ..transfer = {
+            ...tracked,
+            'serialNumbers': ['never show'],
+          }
+          ..fail = 503;
+        Future<void> open() async {
+          await reopen(tester, api, storage);
+          if (receiving) {
+            _root(tester).read(_branch.notifier).state = 'hill';
+            await _frames(tester);
+          }
+        }
+
+        await open();
+        await _tap(tester, label);
+        expect(tester.widget<TextField>(serialField).controller!.text, isEmpty);
+        await tester.enterText(find.byType(TextField).first, '1');
+        await _frames(tester);
+        expect(canReview(tester), isFalse);
+        await tester.enterText(serialField, '001-A');
+        await _frames(tester);
+        await _tap(tester, 'Review');
+        await _tap(tester, 'Confirm ${label.toLowerCase()}');
+        final first = api.calls.single;
+        expect(first.body['serialNumbers'], ['001-A']);
+        expect(first.body['kind'], receiving ? 'RECEIVE' : 'RETURN');
+        api.transfer = {
+          ...tracked,
+          'receivedQty': receiving ? 1 : 0,
+          'returnedQty': receiving ? 0 : 1,
+          'remainingQty': 2,
+        };
+        api.fail = null;
+        await open();
+        await _tap(tester, 'Retry transfer');
+        expect(api.calls, hasLength(2));
+        expect(api.calls.last.key, first.key);
+        expect(api.calls.last.body, first.body);
+        expect(find.text('Retry transfer'), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('dispatch counts matching units of the chosen size only', (
     tester,

@@ -1095,6 +1095,80 @@ void main() {
     Json traced([Json more = const {}]) =>
         _line('l1', 'g', 'Rice', 5, more: {'receiptTrace': outlet, ...more});
 
+    for (final swapped in [true, false]) {
+      testWidgets('confirm serial order before expense, swapped=$swapped', (
+        t,
+      ) async {
+        final shop = await open(t, [
+          _line(
+            'l1',
+            'g1',
+            'Audio set',
+            1,
+            more: {
+              'unitsPerPack': 2,
+              'receiptTrace': {...outlet, 'serialsAllowed': true},
+            },
+          ),
+        ]);
+        await tapKey(t, 'receive-line-l1');
+        await typeIn(t, 'receive-serials-l1', ' 002\n\n A-3 ');
+        await tapKey(t, 'receive-everything');
+        await tapKey(t, 'paid-yes');
+        if (swapped) {
+          shop.receiptTraceReply = {
+            'receiptTrace': {
+              'l1': {
+                'locationId': 'loc-1',
+                'serialNumbers': ['A-3', '002'],
+              },
+            },
+          };
+        }
+        await tapKey(t, 'receive-next');
+        expect(shop.said.first.body['receiptTrace'], {
+          'l1': {
+            'locationId': 'loc-1',
+            'serialNumbers': ['002', 'A-3'],
+          },
+        });
+        expect(shop.said.map((s) => s.path), [
+          '/retail/purchase-orders/1',
+          if (!swapped) '/finance/spending',
+        ]);
+        expect(byKey('receive-error'), swapped ? findsOneWidget : findsNothing);
+      });
+    }
+
+    testWidgets('repeated or missing serials cannot credit stock', (t) async {
+      final shop = await open(t, [
+        for (final id in ['l1', 'l2'])
+          _line(
+            id,
+            'g$id',
+            'Phone $id',
+            1,
+            more: {
+              'receiptTrace': {...outlet, 'serialsAllowed': true},
+            },
+          ),
+      ]);
+      for (final id in ['l1', 'l2']) {
+        await tapKey(t, 'receive-line-$id');
+        await typeIn(
+          t,
+          'receive-serials-$id',
+          id == 'l1' ? 'Leading-0' : 'leading-0',
+        );
+      }
+      await tapKey(t, 'receive-everything');
+      expect(find.textContaining('more than once'), findsOneWidget);
+      await typeIn(t, 'receive-serials-l2', '01\n02');
+      await tapKey(t, 'receive-everything');
+      expect(find.textContaining('Enter one serial'), findsOneWidget);
+      expect(shop.said, isEmpty);
+    });
+
     testWidgets('only location-bound goods offer optional batch entry', (
       t,
     ) async {
@@ -1114,6 +1188,7 @@ void main() {
       expect(find.textContaining('Add batch or best-before'), findsOneWidget);
       expect(byKey('receive-batch-l1'), findsNothing);
       await tapKey(t, 'receive-line-l1');
+      expect(byKey('receive-serials-l1'), findsNothing);
       await typeIn(t, 'receive-batch-l1', '  ');
       await tapKey(t, 'receive-everything');
       await tapKey(t, 'paid-no');

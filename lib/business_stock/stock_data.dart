@@ -264,6 +264,7 @@ class OrderLine {
     this.picture,
     this.sizes,
     this.traceOutlet,
+    this.serialsAllowed = false,
   });
 
   final String id;
@@ -288,6 +289,7 @@ class OrderLine {
 
   /// Only an open line bound to a single stock location can carry a batch.
   final ({String id, String name})? traceOutlet;
+  final bool serialsAllowed;
 
   int units(int of) => of * (inPack ?? 1);
 
@@ -306,6 +308,7 @@ class OrderLine {
     final locationId = trace['locationId'],
         locationName = trace['locationName'];
     return OrderLine(
+      serialsAllowed: trace['serialsAllowed'] == true,
       traceOutlet:
           locationId is String &&
               locationId.trim().isNotEmpty &&
@@ -853,6 +856,13 @@ class StockApi extends BusinessApi {
           saved.length > 100) {
         return false;
       }
+      // Printed serials are confirmed in scan order, including case.
+      if (expected.isNotEmpty && expected.first is String) {
+        for (var i = 0; i < expected.length; i++) {
+          if (expected[i] != saved[i]) return false;
+        }
+        return true;
+      }
       // The server can return batch rows in a different order. Consume each
       // match once, so a repeated size cannot stand in for a missing size.
       final remaining = List<Object?>.of(saved);
@@ -872,6 +882,13 @@ class StockApi extends BusinessApi {
     final reply = await patch('$_orders/${inPath(id)}', body);
     if (body.containsKey('receiptTrace') &&
         !_confirmedTrace(body['receiptTrace'], reply['receiptTrace'])) {
+      if (readMap(
+        body['receiptTrace'],
+      ).values.any((row) => readMap(row).containsKey('serialNumbers'))) {
+        throw const FormatException(
+          'Serials were not confirmed. Check stock history before recording payment.',
+        );
+      }
       throw const FormatException(
         'Batch details were not confirmed. Check the order before recording payment.',
       );

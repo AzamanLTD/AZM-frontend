@@ -225,6 +225,89 @@ class _Results extends ConsumerStatefulWidget {
 }
 
 class _ResultsState extends ConsumerState<_Results> {
+  bool _serialMode = false;
+  int _version = 0;
+  bool _checking = false;
+  String? _receipt;
+
+  void _resetSerial() {
+    _version++;
+    _checking = false;
+    _receipt = null;
+  }
+
+  Future<void> _checkSerial() async {
+    if (_checking) return;
+    FocusScope.of(context).unfocus();
+    final number = _controller.text.replaceAll(RegExp(r'^ +| +$'), '');
+    final version = ++_version;
+    if (number.isEmpty ||
+        number.length > 64 ||
+        RegExp(r'[^\x20-\x7e]').hasMatch(number)) {
+      setState(
+        () => _receipt =
+            'Enter one serial of 1 to 64 printable ASCII characters.',
+      );
+      return;
+    }
+    setState(() {
+      _checking = true;
+      _receipt = null;
+    });
+    const unavailable =
+        'Could not verify this receipt. Check access and try again.';
+    String result;
+    try {
+      final response = await ref.read(apiClientProvider).post(
+        '/business-os/retail/serials/lookup',
+        {'serialNumber': number},
+        headers: workplaceHeaders(widget.store),
+      );
+      final body = jsonDecode(utf8.decode(response.bodyBytes));
+      final row = body is Map ? body['receipt'] : null;
+      if (response.statusCode != 200 ||
+          body is! Map ||
+          body['success'] != true ||
+          body['businessProfileId'] != widget.store ||
+          row is! Map ||
+          [
+            'serialNumber',
+            'productId',
+            'productName',
+            'locationId',
+            'locationName',
+            'poNumber',
+            'receivedAt',
+          ].any(
+            (key) => row[key] is! String || (row[key] as String).trim().isEmpty,
+          ) ||
+          RegExp(r'[^\x20-\x7e]').hasMatch(row['serialNumber'] as String) ||
+          (row['serialNumber'] as String).toUpperCase() !=
+              number.toUpperCase()) {
+        throw const FormatException('Mismatched receipt.');
+      }
+      final at = DateTime.parse(row['receivedAt'] as String);
+      if (!at.isUtc) throw const FormatException('Unknown receipt timezone.');
+      final date = at.toUtc().toIso8601String().split('T').first;
+      result =
+          '${row['productName']} · ${row['serialNumber']}\n'
+          'Received at ${row['locationName']} on $date GMT\n'
+          'Purchase order ${row['poNumber']}\n'
+          'Original receipt only. The unit may have moved or sold.';
+    } on ApiException catch (error) {
+      result = error.statusCode == 404 && error.code == 'SERIAL_NOT_FOUND'
+          ? 'No matching receipt at this shop.'
+          : unavailable;
+    } catch (_) {
+      result = unavailable;
+    }
+    if (!mounted || _version != version) return;
+    setState(() {
+      _receipt = result;
+      _checking = false;
+    });
+  }
+
   late final _controller = TextEditingController(
     text: ref.read(_search(widget.store)).q,
   );
@@ -256,26 +339,55 @@ class _ResultsState extends ConsumerState<_Results> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Across this store · Search by name, SKU or barcode'),
+        Text(
+          _serialMode
+              ? 'Find the original delivery. This does not confirm current stock.'
+              : 'Across this store · Search by name, SKU or barcode',
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: () => setState(() {
+              _resetSerial();
+              _serialMode = !_serialMode;
+              _controller.text = _serialMode ? '' : page.q;
+            }),
+            child: Text(_serialMode ? 'Back to stock' : 'Find a serial number'),
+          ),
+        ),
         const SizedBox(height: 8),
         TextField(
-          key: const ValueKey('stock-overview-search'),
+          key: ValueKey(
+            _serialMode ? 'stock-serial-search' : 'stock-overview-search',
+          ),
+          autocorrect: false,
+          enableSuggestions: !_serialMode,
           controller: _controller,
           inputFormatters: [LengthLimitingTextInputFormatter(100)],
           textInputAction: TextInputAction.search,
-          onChanged: (_) => setState(() {}),
-          onSubmitted: (_) => submit(),
+          onChanged: (_) => setState(_resetSerial),
+          onSubmitted: (_) => _serialMode ? _checkSerial() : submit(),
           decoration: InputDecoration(
-            labelText: 'Find stock',
+            labelText: _serialMode ? 'Serial number' : 'Find stock',
             suffixIcon: IconButton(
-              tooltip: 'Search stock',
-              onPressed: submit,
+              tooltip: _serialMode ? 'Find receipt' : 'Search stock',
+              onPressed: _checking
+                  ? null
+                  : _serialMode
+                  ? _checkSerial
+                  : submit,
               icon: const Icon(HugeIconsStroke.search01),
             ),
           ),
         ),
         const SizedBox(height: 12),
-        if (changed)
+        if (_serialMode) ...[
+          if (_checking)
+            const AzLoadingRows(rows: 1)
+          else if (_receipt != null)
+            Semantics(liveRegion: true, child: Text(_receipt!)),
+        ] else if (changed)
           TextButton(
             onPressed: submit,
             child: Text(
