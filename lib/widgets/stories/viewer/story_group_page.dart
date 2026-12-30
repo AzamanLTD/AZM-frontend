@@ -104,7 +104,7 @@ class StoryGroupPage extends ConsumerStatefulWidget {
   /// Handle registration so the shell can forward arbiter outcomes without
   /// GlobalKey reach-in.
   final void Function(int index, StoryPageHandle handle) onHandleReady;
-  final void Function(int index) onHandleRemoved;
+  final void Function(int index, StoryPageHandle handle) onHandleRemoved;
 
   /// Legacy Hero tag (marketplace passes its ring tag); otherwise the
   /// canonical story identity tag is used.
@@ -195,7 +195,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
 
   @override
   void dispose() {
-    widget.onHandleRemoved(widget.myIndex);
+    widget.onHandleRemoved(widget.myIndex, this);
     widget.activeIndex.removeListener(_onActiveChanged);
     _playback.dispose();
     for (final m in _media.values) {

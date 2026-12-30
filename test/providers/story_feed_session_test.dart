@@ -104,6 +104,117 @@ void main() {
     addTearDown(held.close);
   });
 
+  testWidgets('deadlines survive slow refreshes and offline failures', (
+    tester,
+  ) async {
+    final client = _FeedApi();
+    final clock = tester.binding.clock;
+    final now = clock.now().toUtc();
+    final notifier = StoryFeedNotifier(client: client, now: clock.now);
+    addTearDown(notifier.dispose);
+    String end(int seconds) =>
+        now.add(Duration(seconds: seconds)).toIso8601String();
+    final snapshot = http.Response(
+      jsonEncode({
+        'groups': [
+          {
+            'authorId': 34,
+            'isBoosted': true,
+            'muted': true,
+            'hasUnseen': true,
+            'stories': [
+              {'id': 'expired', 'expiresAt': end(0)},
+              {'id': 'normal', 'expiresAt': end(1), 'seen': true},
+              {'id': 'promoted', 'expiresAt': end(2), 'boosted': true},
+              {
+                'id': 'concert',
+                'eventEndsAt': end(3),
+                'createdAt': end(-90000),
+                'seen': true,
+              },
+            ],
+          },
+        ],
+      }),
+      200,
+    );
+    List<String> ids() => [
+      for (final group in notifier.state.valueOrNull!)
+        for (final story in group.stories) story.id,
+    ];
+    final initial = notifier.load();
+    client.reads.last.complete(snapshot);
+    await initial;
+    expect(ids(), ['normal', 'promoted', 'concert']);
+    final slow = notifier.load();
+    await tester.pump(const Duration(seconds: 1));
+    expect(notifier.state.isLoading, isTrue);
+    expect(ids(), ['promoted', 'concert']);
+    client.reads.last.complete(snapshot);
+    await slow;
+    expect(ids(), ['promoted', 'concert']);
+
+    final offline = notifier.load();
+    client.reads.last.completeError(
+      ApiException(message: 'offline', statusCode: 503),
+    );
+    await offline;
+    await tester.pump(const Duration(seconds: 1));
+    expect(ids(), ['concert']);
+    final group = notifier.state.valueOrNull!.single;
+    expect(group.isBoosted, isFalse);
+    expect(group.hasUnseen, isFalse);
+    expect(group.muted, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(ids(), isEmpty);
+    expect(notifier.state.hasError, isTrue);
+    expect(client.reads, hasLength(3));
+  });
+
+  testWidgets('marking seen keeps the deadline and legacy posts survive', (
+    tester,
+  ) async {
+    final client = _FeedApi();
+    final clock = tester.binding.clock;
+    final notifier = StoryFeedNotifier(client: client, now: clock.now);
+    final end = clock.now().toUtc().add(const Duration(seconds: 1));
+    final initial = notifier.load();
+    client.reads.last.complete(
+      http.Response(
+        jsonEncode({
+          'groups': [
+            {
+              'authorId': 35,
+              'stories': [
+                {'id': 'viewed', 'expiresAt': end.toIso8601String()},
+                {'id': 'old', 'createdAt': '2000-01-01T00:00:00Z'},
+                {'id': 'unknown', 'expiresAt': 'invalid'},
+                {'id': 'ambiguous', 'expiresAt': '2001-01-01'},
+                {'id': 'promo', 'boosted': true},
+              ],
+            },
+          ],
+        }),
+        200,
+      ),
+    );
+    await initial;
+    final viewed = notifier.markViewed('viewed');
+    client.writes.values.single.complete(
+      http.Response('{"success":true}', 200),
+    );
+    await viewed;
+    expect(notifier.state.requireValue.single.stories.first.seen, isTrue);
+    await tester.pump(const Duration(seconds: 1));
+    expect(notifier.state.requireValue.single.stories.map((s) => s.id), [
+      'old',
+      'unknown',
+      'ambiguous',
+      'promo',
+    ]);
+    notifier.dispose();
+  });
+
   test('a stale refresh cannot publish a previous account’s stories', () async {
     await api.answer('old');
     final previous = feed();

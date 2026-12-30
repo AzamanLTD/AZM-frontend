@@ -54,6 +54,11 @@ final storyDeletionsProvider = Provider<Stream<String>>(
   (ref) => ref.watch(socketServiceProvider).storyDeletions,
 );
 
+/// Share the same time source between the live rail and a viewer snapshot.
+final storyExpiryClockProvider = Provider<DateTime Function()>(
+  (ref) => DateTime.now,
+);
+
 final storyFeedProvider =
     StateNotifierProvider.autoDispose<
       StoryFeedNotifier,
@@ -66,6 +71,7 @@ final storyFeedProvider =
       final demo = AppConfig.demoMode;
       final feed = StoryFeedNotifier(
         client: ref.watch(apiClientProvider),
+        now: ref.watch(storyExpiryClockProvider),
         currentSession: () =>
             session.user?.id == account && AppConfig.demoMode == demo,
         enabled: demo || (account != null && account.isNotEmpty),
@@ -87,10 +93,12 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   StoryFeedNotifier({
     ApiClient? client,
     bool Function()? currentSession,
+    DateTime Function()? now,
     bool enabled = true,
   }) : _client = client ?? apiClient,
        _currentSession = currentSession,
        _enabled = enabled,
+       _now = now ?? DateTime.now,
        super(
          enabled
              ? const AsyncValue.loading()
@@ -100,6 +108,8 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   final ApiClient _client;
   final bool Function()? _currentSession;
   final bool _enabled;
+  final DateTime Function() _now;
+  Timer? _expiry;
   bool get _current => mounted && (_currentSession?.call() ?? true);
 
   int _loads = 0;
@@ -122,7 +132,7 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
       final groups = (body['groups'] as List? ?? [])
           .map((g) => StoryGroup.fromJson(g as Map<String, dynamic>))
           .toList();
-      if (current()) state = AsyncValue.data(_without(groups));
+      if (current()) state = AsyncValue.data(_visible(groups));
     } catch (e, st) {
       if (!current()) return;
       final failure = AsyncError<List<StoryGroup>>(e, st);
@@ -130,6 +140,7 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
           e is ApiException &&
           e is! SessionUnconfirmedException &&
           const {401, 403, 404, 410}.contains(e.statusCode);
+      if (refused) _expiry?.cancel();
       state = refused ? failure : failure.copyWithPrevious(state);
     }
   }
@@ -138,20 +149,45 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   /// with nothing left leaves the row.
   void forget(String storyId) {
     if (!_current || !_gone.add(storyId)) return;
-    final groups = state.valueOrNull;
-    if (groups != null) state = AsyncValue.data(_without(groups));
+    _prune();
   }
 
-  List<StoryGroup> _without(List<StoryGroup> groups) => [
-    for (final group in groups)
-      if (!group.stories.any((s) => _gone.contains(s.id)))
-        group
-      else if (group.stories.any((s) => !_gone.contains(s.id)))
-        _regrouped(group, [
-          for (final s in group.stories)
-            if (!_gone.contains(s.id)) s,
-        ]),
-  ];
+  List<StoryGroup> _visible(List<StoryGroup> groups) {
+    _expiry?.cancel();
+    final now = _now();
+    final remaining = [
+      for (final group in groups) ?group.visibleAt(now, deleted: _gone),
+    ];
+    final delay = untilStoryExpiry(remaining, now);
+    if (delay != null) _expiry = Timer(delay, _prune);
+    return remaining;
+  }
+
+  void _prune() {
+    if (!_current) return;
+    final previous = state;
+    final groups = previous.valueOrNull;
+    if (groups == null) return;
+    AsyncValue<List<StoryGroup>> visible = AsyncData(_visible(groups));
+    if (previous.hasError) {
+      visible = AsyncError<List<StoryGroup>>(
+        previous.error!,
+        previous.stackTrace!,
+      ).copyWithPrevious(visible);
+    }
+    if (previous.isLoading) {
+      visible = const AsyncLoading<List<StoryGroup>>().copyWithPrevious(
+        visible,
+      );
+    }
+    state = visible;
+  }
+
+  @override
+  void dispose() {
+    _expiry?.cancel();
+    super.dispose();
+  }
 
   static StoryGroup _regrouped(StoryGroup g, List<StoryItem> stories) =>
       g.copyWith(hasUnseen: stories.any((s) => !s.seen), stories: stories);

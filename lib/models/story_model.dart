@@ -17,6 +17,10 @@ class StoryItem {
   final bool seen;
   final DateTime createdAt;
 
+  /// Only the server knows how long a post, promotion or event should stay.
+  /// Older feeds and drafts can omit this.
+  final DateTime? expiresAt;
+
   /// Whether the FEED actually supplied [durationSeconds].
   ///
   /// GET /api/stories/feed returns only
@@ -83,6 +87,7 @@ class StoryItem {
     required this.boosted,
     required this.seen,
     required this.createdAt,
+    this.expiresAt,
     this.durationSecondsProvided,
     this.canReply = false,
     this.offers = const [],
@@ -104,6 +109,7 @@ class StoryItem {
     boosted: boosted,
     seen: true,
     createdAt: createdAt,
+    expiresAt: expiresAt,
     durationSecondsProvided: durationSecondsProvided,
     canReply: canReply,
     offers: offers,
@@ -139,12 +145,20 @@ class StoryItem {
     seen: j['seen'] == true,
     createdAt:
         DateTime.tryParse(j['createdAt']?.toString() ?? '') ?? DateTime.now(),
+    expiresAt: _deadline(j['expiresAt']) ?? _deadline(j['eventEndsAt']),
     durationSecondsProvided: (j['durationSeconds'] as num?)?.toInt(),
     canReply: j['canReply'] == true,
     offers: storyOffersFrom(j['offers']),
     shop: StoryShopBrand.fromJson(j['shop']),
     forCloseFriends: j['audience'] == 'CLOSE_FRIENDS',
   );
+}
+
+DateTime? _deadline(Object? value) {
+  if (value is! String) return null;
+  final parsed = DateTime.tryParse(value);
+  // A date without a timezone has no reliable instant on a traveller's phone.
+  return parsed != null && parsed.isUtc ? parsed : null;
 }
 
 /// Reads a shared-product link out of a story caption.
@@ -201,6 +215,24 @@ List<StoryShopItem> storyOffersFrom(Object? raw) => [
     ?StoryShopItem.fromJson(item, StoryShopState.unknown),
 ];
 
+/// Wake once at the next boundary, even if the feed is offline. The cap
+/// keeps long-running events inside the browser timer range.
+Duration? untilStoryExpiry(Iterable<StoryGroup> groups, DateTime now) {
+  DateTime? next;
+  for (final group in groups) {
+    for (final story in group.stories) {
+      final end = story.expiresAt;
+      if (end != null && (next == null || end.isBefore(next))) next = end;
+    }
+  }
+  if (next == null) return null;
+  const cap = Duration(days: 20);
+  final delay = next.difference(now);
+  return delay > cap
+      ? cap
+      : Duration(milliseconds: (delay.inMicroseconds / 1000).ceil());
+}
+
 class StoryGroup {
   final int authorId;
   final String authorUsername;
@@ -228,6 +260,7 @@ class StoryGroup {
 
   StoryGroup copyWith({
     bool? hasUnseen,
+    bool? isBoosted,
     List<StoryItem>? stories,
     bool? muted,
   }) => StoryGroup(
@@ -235,10 +268,27 @@ class StoryGroup {
     authorUsername: authorUsername,
     authorAvatarUrl: authorAvatarUrl,
     hasUnseen: hasUnseen ?? this.hasUnseen,
-    isBoosted: isBoosted,
+    isBoosted: isBoosted ?? this.isBoosted,
     stories: stories ?? this.stories,
     muted: muted ?? this.muted,
   );
+
+  /// Keep the same group object when playback can continue unchanged.
+  StoryGroup? visibleAt(DateTime now, {Set<String> deleted = const {}}) {
+    final remaining = [
+      for (final story in stories)
+        if (!deleted.contains(story.id) &&
+            (story.expiresAt?.isAfter(now) ?? true))
+          story,
+    ];
+    if (remaining.isEmpty) return null;
+    if (remaining.length == stories.length) return this;
+    return copyWith(
+      stories: remaining,
+      hasUnseen: remaining.any((story) => !story.seen),
+      isBoosted: remaining.any((story) => story.boosted),
+    );
+  }
 
   factory StoryGroup.fromJson(Map<String, dynamic> j) {
     final author = j['author'] as Map<String, dynamic>? ?? {};
@@ -346,6 +396,10 @@ StoryGroup storyGroupFromBusinessStories(
             offers: s.offers,
             shop: s.shop,
             createdAt: s.createdAt,
+            // The business rail uses the Unix epoch for missing dates.
+            expiresAt: s.expiresAt.millisecondsSinceEpoch > 0
+                ? s.expiresAt
+                : null,
             durationSecondsProvided: null,
             postedBy: int.tryParse(s.userId),
           ),

@@ -36,6 +36,8 @@ import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/widgets/marketplace/marketplace_status_rail.dart';
+import 'package:azaman/providers/story_provider.dart'
+    show storyExpiryClockProvider;
 import 'package:azaman/widgets/stories/story_rail_collapse.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 import 'package:azaman/widgets/story_ring.dart';
@@ -195,6 +197,11 @@ Future<(ScrollController, _MutableFollowing)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        // The fixture was posted on October 24. Exercise the real viewer
+        // before its deadline, independent of the day the suite runs.
+        storyExpiryClockProvider.overrideWithValue(
+          () => DateTime(2026, 10, 24, 12),
+        ),
         businessSearchProvider.overrideWith((ref) => _SeededSearch()),
         followingListProvider.overrideWith((ref) => following..load()),
         adFeedProvider.overrideWith((ref) => _NoopAds()..load()),

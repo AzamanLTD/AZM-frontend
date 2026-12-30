@@ -12,6 +12,8 @@ import 'package:azaman/experience/gateways/az_gateway_result.dart';
 import 'package:azaman/experience/gateways/story_gateway.dart';
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/providers/sensory_provider.dart';
+import 'package:azaman/providers/story_provider.dart'
+    show storyExpiryClockProvider;
 import 'package:azaman/widgets/stories/viewer/story_details_sheet.dart';
 import 'package:azaman/widgets/stories/viewer/story_viewer_screen.dart';
 
@@ -44,7 +46,8 @@ class _FakeGateway implements StoryGateway {
       const AzUnsupported('share');
 }
 
-StoryItem _item(String id) => StoryItem(
+StoryItem _item(String id, {DateTime? expiresAt}) => StoryItem(
+  expiresAt: expiresAt,
   id: id,
   mediaUrl: 'https://cdn.example.com/$id.jpg',
   mediaType: 'IMAGE',
@@ -62,8 +65,15 @@ StoryGroup _group(String author, List<String> ids) => StoryGroup(
   stories: [for (final id in ids) _item(id)],
 );
 
-Widget _host(_FakeGateway gateway, List<StoryGroup> groups) => ProviderScope(
-  overrides: [storyGatewayProvider.overrideWithValue(gateway)],
+Widget _host(
+  _FakeGateway gateway,
+  List<StoryGroup> groups, {
+  DateTime Function()? now,
+}) => ProviderScope(
+  overrides: [
+    storyGatewayProvider.overrideWithValue(gateway),
+    if (now != null) storyExpiryClockProvider.overrideWithValue(now),
+  ],
   child: MaterialApp(
     home: Scaffold(
       body: Builder(
@@ -89,6 +99,69 @@ Future<void> _runItem(WidgetTester tester) async {
 
 void main() {
   // Test surface is 800x600 → dismiss denominator is 300px (h/2).
+
+  testWidgets('stale snapshots skip expired media and advance at expiry', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway();
+    final clock = tester.binding.clock;
+    final start = clock.now();
+    await tester.pumpWidget(
+      _host(gateway, [
+        _group('ama', []).copyWith(
+          stories: [
+            _item('stale', expiresAt: start),
+            _item('live', expiresAt: start.add(const Duration(seconds: 1))),
+          ],
+        ),
+        _group('kofi', []).copyWith(
+          stories: [
+            _item('next', expiresAt: start.add(const Duration(seconds: 2))),
+          ],
+        ),
+      ], now: clock.now),
+    );
+    await tester.tap(find.text('OPEN VIEWER'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(gateway.viewed.toSet(), {'live'});
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(gateway.viewed.toSet(), {'live', 'next'});
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('OPEN VIEWER'), findsOneWidget);
+    expect(gateway.viewed, isNot(contains('stale')));
+  });
+
+  testWidgets('expiry skips forward instead of replaying the first story', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway();
+    final clock = tester.binding.clock;
+    final deadline = clock.now().add(const Duration(seconds: 2));
+    await tester.pumpWidget(
+      _host(gateway, [
+        _group('ama', []).copyWith(
+          stories: [
+            _item('first'),
+            _item('middle', expiresAt: deadline),
+            _item('last'),
+          ],
+        ),
+      ], now: clock.now),
+    );
+    await tester.tap(find.text('OPEN VIEWER'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tapAt(const Offset(710, 300));
+    await tester.pump();
+    expect(gateway.viewed.last, 'middle');
+    await tester.pump(const Duration(seconds: 1));
+    expect(gateway.viewed.last, 'last');
+    await tester.tapAt(const Offset(80, 300));
+    await tester.pump();
+    expect(gateway.viewed.last, 'first');
+  });
 
   testWidgets('opens on the initial group and marks only its story viewed', (
     tester,
