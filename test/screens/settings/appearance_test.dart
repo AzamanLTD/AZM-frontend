@@ -13,6 +13,7 @@ import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/providers/text_size_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/appearance_screen.dart';
+import 'package:azaman/services/chat_sounds.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
 import 'package:azaman/visual/az_tier.dart';
 
@@ -267,6 +268,29 @@ void main() {
       expect(seen, 15);
       expect(find.text('half typed'), findsOneWidget);
     });
+  });
+
+  testWidgets('the sent sound check plays the real cue and respects Off', (
+    tester,
+  ) async {
+    final heard = <ChatCue>[];
+    ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+    addTearDown(ChatSounds.resetForTesting);
+    final container = await open(tester);
+    final button = find.byKey(const ValueKey('appearance-sent-sound'));
+    expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+    await tap(tester, button);
+    expect(heard, [ChatCue.sent]);
+    expect(find.textContaining('notification volume'), findsOneWidget);
+    expect(container.read(sensoryProvider).prefs.soundSuccessOnly, isTrue);
+    await tap(tester, find.text('Off'));
+    expect(find.text('Turn on sounds to try it.'), findsOneWidget);
+    await tap(tester, button);
+    expect(heard, [ChatCue.sent]);
+    await tap(tester, find.text('All'));
+    ChatSounds.debugPlayer = (_) async => throw StateError('No player');
+    await tap(tester, button);
+    expect(find.textContaining('Could not play the sound'), findsOneWidget);
   });
 
   testWidgets('sounds, vibration and doodles', (tester) async {

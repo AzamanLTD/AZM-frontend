@@ -9,6 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 class _CuePlayer extends Fake implements AudioPlayer {
   final plays = <(Source, AudioContext?)>[];
+  bool fail = false;
+  bool disposed = false;
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
 
   @override
   Future<void> play(
@@ -20,6 +27,7 @@ class _CuePlayer extends Fake implements AudioPlayer {
     PlayerMode? mode,
   }) async {
     plays.add((source, ctx));
+    if (fail) throw StateError('Player stopped');
   }
 }
 
@@ -68,6 +76,69 @@ void main() {
       expect(context.iOS.options, isEmpty);
     }
   });
+
+  test(
+    'an Android asset failure uses the original bytes once at the same volume',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      ChatSounds.debugPlayer = null;
+      final broken = _CuePlayer()..fail = true;
+      final next = _CuePlayer();
+      ChatSounds.setPlayerForTesting(ChatCue.sent, broken);
+      ChatSounds.setFactoryForTesting(() => next);
+      expect(await ChatSounds.checkSentSound(), SoundCheck.requested);
+      expect(broken.disposed, isTrue);
+      final (source, context) = next.plays.single;
+      expect(
+        (source as BytesSource).bytes,
+        File('assets/audio/sent.wav').readAsBytesSync(),
+      );
+      expect(context, same(broken.plays.single.$2));
+      expect(context!.android.usageType, AndroidUsageType.notification);
+      expect(context.android.audioFocus, AndroidAudioFocus.none);
+    },
+  );
+
+  test(
+    'failure of both Android sources retires both players without looping',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      ChatSounds.debugPlayer = null;
+      final players = <_CuePlayer>[];
+      ChatSounds.setFactoryForTesting(() {
+        final player = _CuePlayer()..fail = true;
+        players.add(player);
+        return player;
+      });
+      expect(await ChatSounds.checkSentSound(), SoundCheck.unavailable);
+      expect(players, hasLength(2));
+      expect(players.every((player) => player.disposed), isTrue);
+      final fresh = _CuePlayer();
+      ChatSounds.setFactoryForTesting(() => fresh);
+      expect(await ChatSounds.checkSentSound(), SoundCheck.requested);
+      expect(fresh.plays.single.$1, isA<AssetSource>());
+    },
+  );
+
+  test(
+    'a sound check preserves silence and never consumes a live confirmation',
+    () async {
+      AzSensory.soundEnabled = false;
+      expect(await ChatSounds.checkSentSound(), SoundCheck.disabled);
+      AzSensory.soundEnabled = true;
+      final recorder = Object();
+      ChatSounds.setBusy(recorder, true);
+      expect(await ChatSounds.checkSentSound(), SoundCheck.busy);
+      ChatSounds.setBusy(recorder, false);
+      expect(heard, isEmpty);
+      expect(await ChatSounds.checkSentSound(), SoundCheck.requested);
+      ChatSounds.sent(threadKey: 'friend:a', messageId: 'first');
+      ChatSounds.sent(threadKey: 'friend:a', messageId: 'first');
+      expect(heard, [ChatCue.sent, ChatCue.sent]);
+    },
+  );
 
   test('Android, Apple and chat bundle the same incoming sound', () {
     final incoming = File('assets/audio/incoming.wav').readAsBytesSync();
