@@ -898,6 +898,55 @@ void main() {
       expect(find.text(ghs), findsNWidgets(2));
     });
 
+    for (final fee in ['0.32', '0.00', null]) {
+      testWidgets('a pending cedi order explains its exact fee ($fee)', (
+        tester,
+      ) async {
+        final original = _order();
+        final value = AzMoney.ghsExact('32.00')!;
+        final svc = await pumpOrders(tester, [
+          {
+            ...original,
+            'currency': 'GHS',
+            'amountUsdc': null,
+            'amountGhs': '32.00',
+            'escrowId': 'esc-1',
+            'escrow': {
+              ...original['escrow'] as Map<String, dynamic>,
+              'currency': 'GHS',
+              'amountUsdc': null,
+              'amountGhs': '32.00',
+              'feeUsdc': null,
+              'feeGhs': fee,
+            },
+          },
+        ]);
+        expect(find.text(value), findsOneWidget);
+        final pay = find.byKey(const ValueKey('order-pay-ord-1'));
+        if (fee == null) {
+          expect(
+            find.text('Fee unavailable. Refresh to check the total.'),
+            findsOneWidget,
+          );
+          expect(pay, findsNothing);
+          (svc.orders.single['escrow'] as Map<String, dynamic>)['feeGhs'] =
+              '0.32';
+          await tester.tap(find.text('Check total'));
+          await tester.pumpAndSettle();
+          expect(find.text('Pay ${AzMoney.ghsExact('32.32')}'), findsOneWidget);
+          expect(find.text('Check total'), findsNothing);
+        } else {
+          final total = fee == '0.00' ? value : AzMoney.ghsExact('32.32');
+          expect(find.text('Pay $total'), findsOneWidget);
+          expect(tester.getSize(pay).height, greaterThanOrEqualTo(48));
+          expect(
+            find.text('Azaman fee: ${AzMoney.ghsExact(fee)}'),
+            fee == '0.00' ? findsNothing : findsOneWidget,
+          );
+        }
+      });
+    }
+
     testWidgets('a USDC order keeps its USDC line', (tester) async {
       await pumpOrders(tester, [
         {..._order(status: 'PAID', escrowStatus: 'NONE'), 'escrow': null},

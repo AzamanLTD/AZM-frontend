@@ -55,6 +55,9 @@ import 'package:azaman/widgets/marketplace/store_order_pay.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/contextual_nav_band.dart'
+    show AppShellBus, appShellBus;
+import 'package:azaman/router/top_route_observer.dart' show topRouteObserver;
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/marketplace/shop/basket_parts.dart';
 import 'package:azaman/marketplace/shop/basket_price.dart';
@@ -916,6 +919,43 @@ class _CartScreenState extends ConsumerState<CartScreen> {
 
   void _openMyOrders() => _leaveTo(AzRoutes.ordersBookingsTab('orders'));
 
+  bool _browsing = false;
+
+  void _browseMarketplace() {
+    if (!mounted ||
+        _browsing ||
+        ModalRoute.isCurrentOf(context) != true ||
+        _progress != null ||
+        !ref.read(cartProvider).isEmpty) {
+      return;
+    }
+    final router = GoRouter.maybeOf(context);
+    final navigator = Navigator.of(context);
+    _browsing = true;
+    if (!navigator.canPop()) {
+      // A direct cart link has no store to return to.
+      router?.go(AzRoutes.businessMarketHome);
+      return;
+    }
+    // A floating bag is a Navigator overlay, while /biz/cart has a router
+    // match of its own. Remove only this visit, never the previous store.
+    final matches = router?.routerDelegate.currentConfiguration.matches;
+    final page = ModalRoute.of(context)?.settings is Page;
+    final below = matches?.reversed.skip(page ? 1 : 0).firstOrNull?.route;
+    navigator.pop();
+    if (router == null) return;
+    if (topRouteObserver.topRouteIsRouterPage && below is GoRoute) {
+      if (below.path == AzRoutes.businessMarketHome) return;
+      if (below.path == AzRoutes.shell && appShellBus.engaged) {
+        if (appShellBus.activeTab != AppShellBus.marketplaceTab) {
+          appShellBus.requestTab(AppShellBus.marketplaceTab);
+        }
+        return;
+      }
+    }
+    router.push<void>(AzRoutes.businessMarketHome);
+  }
+
   /// The upper tone while an order is placed: what is happening, or the
   /// server's answer.
   Widget _buildProgress(AzTwoTone tone, _OrderProgress p) {
@@ -1359,7 +1399,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
               ? const SizedBox(height: 8)
               : _buildUpper(tone, cart, presentation, motion),
           lower: (context, tone) => cart.isEmpty
-              ? _buildEmptyState(lowerColors(tone), presentation)
+              ? _buildEmptyState(tone, lowerColors(tone), presentation)
               : _buildCartList(
                   lowerColors(tone),
                   cart,
@@ -1551,7 +1591,11 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     );
   }
 
-  Widget _buildEmptyState(AzamanColors colors, _CartPresentation presentation) {
+  Widget _buildEmptyState(
+    AzTwoTone tone,
+    AzamanColors colors,
+    _CartPresentation presentation,
+  ) {
     return Center(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
@@ -1587,6 +1631,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 color: colors.textTertiary,
               ),
             ),
+            if (GoRouter.maybeOf(context) != null ||
+                Navigator.canPop(context)) ...[
+              const SizedBox(height: 20),
+              _surfaceButton(
+                tone,
+                key: 'cart-browse-marketplace',
+                label: 'Browse marketplace',
+                onPressed: _browseMarketplace,
+              ),
+            ],
             _SavedBaskets(colors: colors),
           ],
         ),

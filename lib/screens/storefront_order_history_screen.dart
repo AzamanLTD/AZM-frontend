@@ -262,6 +262,7 @@ class _StoreOrdersViewState extends ConsumerState<StoreOrdersView> {
                   onReorder: () => _reorder(o),
                   busy: _busyOrderId == o['id'],
                   onPay: () => _pay(o),
+                  onCheckTotal: () => _loadOrders(),
                   onGotIt: () => _gotIt(o),
                   onReport: () => _report(o),
                 );
@@ -455,6 +456,7 @@ class _OrderCard extends ConsumerWidget {
   final Map<String, dynamic> order;
   final VoidCallback onReorder;
   final VoidCallback onPay;
+  final VoidCallback onCheckTotal;
   final VoidCallback onGotIt;
   final VoidCallback onReport;
   final bool busy;
@@ -463,6 +465,7 @@ class _OrderCard extends ConsumerWidget {
     required this.order,
     required this.onReorder,
     required this.onPay,
+    required this.onCheckTotal,
     required this.onGotIt,
     required this.onReport,
     this.busy = false,
@@ -478,6 +481,47 @@ class _OrderCard extends ConsumerWidget {
     switch (storeOrderStage(order)) {
       case StoreOrderStage.pay:
         final payment = StoreOrderPayment.fromOrder(order)!;
+        if (payment.inCedi) {
+          final expires = readExpiresAt(order);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (expires != null)
+                ExpiryCountdown(
+                  expiresAt: expires,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.bodySmall?.copyWith(color: outline),
+                ),
+              if (payment.feeGhs == null) ...[
+                note('Fee unavailable. Refresh to check the total.'),
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+                  onPressed: busy ? null : onCheckTotal,
+                  child: const Text('Check total'),
+                ),
+              ] else if (payment.feeGhs != '0.00')
+                note('Azaman fee: ${payment.feeLabel}'),
+              if (payment.canPay) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: ValueKey('order-pay-$id'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: busy ? null : onPay,
+                    child: Text(
+                      'Pay ${payment.totalLabel}',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          );
+        }
         return Row(
           children: [
             Expanded(

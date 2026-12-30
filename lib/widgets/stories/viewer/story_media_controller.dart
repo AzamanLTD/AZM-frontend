@@ -17,6 +17,7 @@ import 'package:video_player/video_player.dart';
 
 import 'package:azaman/models/story_model.dart';
 import 'package:azaman/utils/picture_size.dart';
+import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 
 /// Kind sniffing for a feed that does not send `mediaType`.
 enum StoryMediaKind { image, video }
@@ -62,10 +63,9 @@ class StoryMediaController extends ChangeNotifier {
   /// today, so the sniff decides in practice; the model default ('IMAGE')
   /// is never trusted on its own.
   bool get isVideo {
-    final sniffed = StoryMediaKindSniffer.sniff(item.mediaUrl);
-    if (item.mediaType == 'VIDEO' || sniffed == StoryMediaKind.video)
-      return true;
-    return false;
+    if (isArtUrl(item.mediaUrl)) return false;
+    return item.mediaType == 'VIDEO' ||
+        StoryMediaKindSniffer.sniff(item.mediaUrl) == StoryMediaKind.video;
   }
 
   bool get isBuffering => video?.value.isBuffering ?? false;
@@ -126,8 +126,16 @@ class StoryMediaController extends ChangeNotifier {
   /// so tests can observe what the page will paint.
   /// [pixelWidth] is the width the page asks for, so the one kept ready is the
   /// one it shows.
-  ImageProvider imageProvider(num pixelWidth) =>
-      sizedPictureProvider(item.mediaUrl, pixelWidth, less: less);
+  ImageProvider? imageProvider(num pixelWidth) {
+    // Local artwork is painted by AzamanNetworkImage without a cache request.
+    if (item.pending != null ||
+        isArtUrl(item.mediaUrl) ||
+        item.mediaUrl.isEmpty ||
+        isVideo) {
+      return null;
+    }
+    return sizedPictureProvider(item.mediaUrl, pixelWidth, less: less);
+  }
 
   @override
   void dispose() {

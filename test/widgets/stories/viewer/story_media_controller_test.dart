@@ -18,6 +18,38 @@ StoryItem _videoItem() => StoryItem(
 );
 
 void main() {
+  test('local event and product art never enter the network image cache', () {
+    StoryMediaController controller(String url, {String kind = 'IMAGE'}) {
+      final result = StoryMediaController(
+        StoryItem(
+          id: 'poster',
+          mediaUrl: url,
+          mediaType: kind,
+          durationSeconds: 5,
+          boosted: false,
+          seen: false,
+          createdAt: DateTime(2026, 10, 1),
+        ),
+      );
+      addTearDown(result.dispose);
+      return result;
+    }
+
+    expect(controller('art:stay:event:jazz', kind: 'VIDEO').isVideo, isFalse);
+    for (final url in [
+      'art:stay:event:jazz',
+      'art:stay:event:sunset',
+      'art:shop:1',
+      '',
+    ]) {
+      expect(controller(url).imageProvider(390), isNull);
+    }
+    expect(
+      controller('https://cdn.example.com/event.jpg').imageProvider(390),
+      isNotNull,
+    );
+  });
+
   test(
     'dispose racing prepare() completes without touching the disposed notifier',
     () async {
