@@ -69,16 +69,56 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
   bool _saving = false;
   late NearbyTill? _expectedTill = widget.nearbyTill;
 
+  bool _restoring = false;
+
   @override
   void initState() {
     super.initState();
-    if (widget.startCheck) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        ref.read(presenceSessionControllerProvider.notifier).rescan();
-      });
-    }
+    if (!widget.startCheck) return;
+    final visit = _controller.session;
+    final hint = _expectedTill;
+    _restoring =
+        visit != null &&
+        visit.receiptLocation &&
+        visit.expiresAt!.isAfter(DateTime.now()) &&
+        (hint == null ||
+            (hint.businessId == visit.businessId &&
+                hint.locationId == visit.locationId)) &&
+        ref.read(tillMemberProvider) != null &&
+        ref.read(presenceVisibleProvider);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_start(visit));
+    });
   }
+
+  // Resolving a new beacon observation ends the previous visit. Let an
+  // outstanding offer survive a trip to the menu or a closed sheet.
+  Future<void> _start(PresenceSession? visit) async {
+    if (_restoring && visit != null) {
+      final member = ref.read(tillMemberProvider);
+      var keep = false;
+      try {
+        keep = await ref.read(tillPhoneApiProvider).nearby(visit.id) != null;
+      } catch (error) {
+        // Preserve the visit on a lost answer. The existing receipt panel
+        // can retry that read without issuing a new visit or a second grant.
+        keep = error is! ApiException || error.code != 'NEARBY_UNAVAILABLE';
+      }
+      if (!mounted) return;
+      setState(() => _restoring = false);
+      if (keep ||
+          member != ref.read(tillMemberProvider) ||
+          !_sameVisit(visit) ||
+          ModalRoute.isCurrentOf(context) != true) {
+        return;
+      }
+    }
+    await _controller.rescan(requestBluetooth: _expectedTill != null);
+  }
+
+  bool _sameVisit(PresenceSession visit) =>
+      ref.read(presenceVisibleProvider) &&
+      identical(visit, _controller.session);
 
   PresenceSessionController get _controller =>
       ref.read(presenceSessionControllerProvider.notifier);
@@ -149,7 +189,10 @@ class _PresenceSheetState extends ConsumerState<PresenceSheet> {
       _shareWithVenue = state.current?.shareWithVenue ?? false;
     }
 
-    final (upper, lower) = _content(state, tone);
+    final (upper, lower) = _content(
+      _restoring ? const PresenceSessionChecking() : state,
+      tone,
+    );
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
     final duration = MotionTokens.accessibleDuration(
       context,

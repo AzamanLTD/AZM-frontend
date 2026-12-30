@@ -11,17 +11,12 @@ Future<void> checkNearbyTill(
       ref.read(tillMemberProvider) == null) {
     return Future.value();
   }
-  unawaited(
-    ref
-        .read(presenceSessionControllerProvider.notifier)
-        .rescan(requestBluetooth: true),
-  );
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     elevation: 0,
-    builder: (_) => PresenceSheet(startCheck: false, nearbyTill: till),
+    builder: (_) => PresenceSheet(nearbyTill: till),
   );
 }
 

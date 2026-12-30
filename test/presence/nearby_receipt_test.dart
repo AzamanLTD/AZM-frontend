@@ -274,9 +274,16 @@ void main() {
       expect(server.last.path, _endpoint);
       expect(server.last.body, {'sessionId': 'ps-1', 'enabled': true});
       expect(find.textContaining('0007'), findsOneWidget);
+      final checks = scanner.scanCount;
+      Navigator.of(tester.element(byKey('nearby-stop'))).pop();
+      await settle(tester);
+      await tapKey(tester, 'check-selected-till');
+      expect(scanner.scanCount, checks);
+      expect(find.textContaining('0007'), findsOneWidget);
       Navigator.of(tester.element(byKey('nearby-stop'))).pop();
       await settle(tester);
       await tapKey(tester, 'home-presence-button');
+      expect(scanner.scanCount, checks);
       expect(server.said, hasLength(1));
       expect(find.textContaining('0007'), findsOneWidget);
       await tapKey(tester, 'nearby-stop');

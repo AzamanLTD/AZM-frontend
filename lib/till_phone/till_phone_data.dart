@@ -297,7 +297,7 @@ class TillPhoneApi {
     final offer = readMap(result['nearby']);
     const invalid = FormatException('Could not confirm receipt sharing.');
     if (result['success'] != true ||
-        (offer.containsKey('sessionId') && offer['sessionId'] != sessionId) ||
+        offer['sessionId'] != sessionId ||
         (enabled != null && offer['enabled'] != enabled)) {
       throw invalid;
     }
