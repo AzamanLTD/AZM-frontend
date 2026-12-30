@@ -3,6 +3,7 @@ import 'package:azaman/marketplace/fuel/fuel_request_api.dart';
 import 'package:azaman/marketplace/fuel/pump_note_page.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
@@ -71,6 +72,7 @@ class _Location extends NearbyLocationResolver {
 
 class _Api extends BusinessService {
   final requests = _Requests();
+  String? nearbyCode;
 
   /// What each station says it has, by its name.
   Map<String, List<Map<String, dynamic>>> boards = {};
@@ -159,6 +161,7 @@ class _Api extends BusinessService {
             'longitude': -.19,
             if (label != 'Unknown') 'distanceKm': label == 'Far' ? 12.0 : 2.1,
             'businessProfile': {
+              'bizId': ?nearbyCode,
               'isVerified': label != 'Unverified',
               'businessName': 'Station A',
               'category': label == 'Wrong' ? 'RETAIL' : 'FUEL',
@@ -171,11 +174,32 @@ class _Api extends BusinessService {
   }
 }
 
+/// Inspect the destination before mounting it. The profile and its requests
+/// run separately in the storefront welcome tests with their own fixtures.
+class _Destination extends NavigatorObserver {
+  MaterialPageRoute<void>? pushed;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (previousRoute != null && route is MaterialPageRoute<void>) {
+      pushed = route;
+    }
+  }
+
+  Widget take() {
+    final route = pushed!;
+    final target = route.builder(navigator!.context);
+    navigator!.removeRoute(route);
+    return target;
+  }
+}
+
 Future<void> _open(
   WidgetTester t,
   _Api api,
-  NearbyLocationResolver location,
-) async {
+  NearbyLocationResolver location, {
+  _Destination? destination,
+}) async {
   await t.pumpWidget(
     ProviderScope(
       overrides: [
@@ -198,6 +222,7 @@ Future<void> _open(
         ),
       ],
       child: MaterialApp(
+        navigatorObservers: [?destination],
         theme: ThemeData.dark(),
         home: FuelEntranceScreen(
           isDark: true,
@@ -215,6 +240,48 @@ void main() {
     'Fuel retains its own artwork',
     () => expect(portholeVerticalForWire('FUEL'), PortholeVertical.fuel),
   );
+  for (final nearby in [false, true]) {
+    final tab = nearby ? 'Near me' : 'All stations';
+    testWidgets('$tab merchant taps enter the correct station profile', (
+      t,
+    ) async {
+      final api = _Api()..nearbyCode = 'near-code';
+      final destination = _Destination();
+      await _open(t, api, _Location(), destination: destination);
+      await t.tap(find.text(tab));
+      await t.pumpAndSettle();
+      final title = find.text(nearby ? 'Station A' : 'First station');
+      await t.ensureVisible(title);
+      await t.pumpAndSettle();
+      await t.tap(title);
+      final profile = destination.take() as BusinessProfileScreen;
+      expect(profile.bizId, nearby ? 'near-code' : 'public-code');
+      expect(profile.initialStationId, nearby ? 'Central' : null);
+      expect(api.requests.posts, 0);
+      await t.pumpAndSettle();
+    });
+  }
+
+  testWidgets(
+    'a nearby branch without a public code keeps its request shortcut',
+    (t) async {
+      final api = _Api();
+      final destination = _Destination();
+      await _open(t, api, _Location(), destination: destination);
+      await t.tap(find.text('Near me'));
+      await t.pumpAndSettle();
+      expect(find.text('See the station'), findsNothing);
+      await t.ensureVisible(find.text('Station A'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Station A'));
+      final request = destination.take() as PumpNotePage;
+      expect(request.businessId, 'a');
+      expect(request.station.id, 'Central');
+      expect(api.requests.posts, 0);
+      await t.pumpAndSettle();
+    },
+  );
+
   testWidgets(
     'One explicit fix returns only mapped, verified Fuel branches inside the radius',
     (t) async {
