@@ -23,6 +23,47 @@ void main() {
   test('off: the member is not an employee', () async {
     final body = await _get('/business-os/employees/me');
     expect(body['employee'], isNull);
+    expect(body, {'success': true, 'employee': null});
+    expect(await _get('/business-os/employees/my-dashboard'), {
+      'success': true,
+      'dashboard': null,
+    });
+    expect(await _get('/business-os/employees/my-workplaces'), {
+      'success': true,
+      'workplaces': [],
+      'past': [],
+    });
+  });
+
+  test('switching Work off removes the selected job and its rights', () async {
+    DemoState.instance.workMode = true;
+    const job = '?workplace=stay';
+    final before = await _get('/business/me$job');
+    expect(before['access']['permissions'], isNotEmpty);
+    DemoState.instance.workMode = false;
+    expect(await _get('/business-os/employees/me$job'), {
+      'success': true,
+      'employee': null,
+    });
+    expect(await _get('/business-os/employees/my-dashboard$job'), {
+      'success': true,
+      'dashboard': null,
+    });
+    expect(await _get('/business-os/employees/team/inbox$job'), {
+      'success': true,
+      'canChat': false,
+      'conversations': [],
+    });
+    for (final suffix in ['', job]) {
+      await expectLater(
+        DemoServer.get('/business/me$suffix'),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'status', 404)
+              .having((e) => e.body?['access'], 'access', isNull),
+        ),
+      );
+    }
   });
 
   test('on: five jobs, one in each line of work, at general manager', () async {

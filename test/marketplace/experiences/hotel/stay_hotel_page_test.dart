@@ -24,6 +24,7 @@ HotelRoom _room(
   String? ghs,
   double usdc = 0,
   String status = 'AVAILABLE',
+  List<String> amenities = const ['Wi-Fi'],
 }) => HotelRoom(
   id: id,
   businessProfileId: 'biz-1',
@@ -34,7 +35,7 @@ HotelRoom _room(
   status: status,
   basePriceUsdc: usdc,
   priceGhs: ghs,
-  amenities: const ['Wi-Fi'],
+  amenities: amenities,
   imageUrls: const [],
 );
 
@@ -148,6 +149,72 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
   }
+
+  testWidgets(
+    'hotel and room Wi-Fi have a single label without a room caveat',
+    (tester) async {
+      await pump(tester, rooms: [_room('1', 'Standard', ghs: '450.00')]);
+      final features = find.byKey(const Key('stay-amenities'));
+      expect(
+        find.descendant(of: features, matching: find.text('WiFi')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: features, matching: find.text('Wi-Fi')),
+        findsNothing,
+      );
+      expect(find.textContaining('Some features depend'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'room features keep their qualification and long details on narrow screens',
+    (tester) async {
+      const detail = 'Breakfast included for children under six';
+      await pump(
+        tester,
+        size: const Size(320, 640),
+        scale: 2,
+        rooms: [
+          _room(
+            '1',
+            'Standard',
+            ghs: '450.00',
+            amenities: const [
+              'Wi-Fi',
+              'Desk',
+              'Balcony',
+              'Safe',
+              'Towels',
+              'Iron',
+              detail,
+            ],
+          ),
+        ],
+      );
+      final hint = find.textContaining('Some features depend on your room');
+      await tester.scrollUntilVisible(
+        hint,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      expect(hint, findsOneWidget);
+      final show = find.byKey(const Key('stay-amenities-all'));
+      await Scrollable.ensureVisible(tester.element(show), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(show);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text(detail),
+        160,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text(detail), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('the sticky bar shows the lowest cedi rate and opens booking', (
     tester,

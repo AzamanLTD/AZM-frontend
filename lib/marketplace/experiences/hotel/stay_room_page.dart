@@ -22,7 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart'
-    show stayAmenityIcon, stayFromDayPriceLabel;
+    show stayAmenityIcon, stayAmenityKey, stayFromDayPriceLabel;
 import 'package:azaman/marketplace/experiences/hotel/stay_room_render.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
@@ -42,7 +42,7 @@ List<String> stayRoomAmenities(HotelRoomTypeSummary type) {
   for (final room in type.rooms) {
     for (final a in room.amenities) {
       final t = a.trim();
-      if (t.isEmpty || !seen.add(t.toLowerCase())) continue;
+      if (t.isEmpty || !seen.add(stayAmenityKey(t))) continue;
       out.add(t);
     }
   }

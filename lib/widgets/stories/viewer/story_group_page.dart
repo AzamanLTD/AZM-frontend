@@ -10,6 +10,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -297,7 +298,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
   void _fetchAhead(StoryItem story, int part) {
     if (part >= story.parts) return;
     final url = story.partPicture(part);
-    if (url.isEmpty || !_ahead.add(url)) return;
+    if (url.isEmpty || isArtUrl(url) || !_ahead.add(url)) return;
     precacheImage(
       _picture(url),
       context,
@@ -372,12 +373,12 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     if (widget.group.stories[i].pending != null) return;
     if (!controller.isVideo && mounted) {
       // Neighbour prefetch without a context-dependent controller API.
-      precacheImage(
-        controller.imageProvider(
-          _pictureWidth * MediaQuery.devicePixelRatioOf(context),
-        ),
-        context,
-      ).catchError((_) {});
+      final picture = controller.imageProvider(
+        _pictureWidth * MediaQuery.devicePixelRatioOf(context),
+      );
+      if (picture != null) {
+        precacheImage(picture, context, onError: (_, _) {});
+      }
     }
   }
 
@@ -466,7 +467,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
     // A video has no still of its own here; the product's picture gives the
     // ground its colour.
     final url = film ? selling.item.imageUrl ?? '' : item.partPicture(part);
-    final photo = url.isEmpty ? null : _picture(url);
+    final photo = url.isEmpty || isArtUrl(url) ? null : _picture(url);
     final safe = MediaQuery.paddingOf(context);
     final said = !_replying && (item.captionText?.isNotEmpty ?? false);
     return [
@@ -485,7 +486,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
             key: ValueKey('story-product-box-${item.id}-$part'),
             item: selling.item,
             image: photo,
-            original: url.isEmpty
+            original: photo == null
                 ? null
                 : ResizeImage(
                     CachedNetworkImageProvider(url),
@@ -493,7 +494,9 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                         (_pictureWidth * MediaQuery.devicePixelRatioOf(context))
                             .round(),
                   ),
-            media: film ? _film(media!) : null,
+            media: film
+                ? _film(media!)
+                : azArtFromUrl(url, fit: BoxFit.contain),
             label: selling.spoken,
             onTap: film && !_videoPlays(media) ? null : open,
             onNext: selling.at < selling.of ? _playback.next : null,

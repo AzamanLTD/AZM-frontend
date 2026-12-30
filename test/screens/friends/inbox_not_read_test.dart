@@ -75,6 +75,35 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   });
 
+  testWidgets('an inbox notice cannot cover the next conversation', (
+    tester,
+  ) async {
+    await open(tester, failed: false);
+    final inbox = tester.element(find.byType(Scaffold).first);
+    ScaffoldMessenger.of(inbox).showSnackBar(
+      SnackBar(
+        content: const Text('Chat archived'),
+        action: SnackBarAction(label: 'Undo', onPressed: () {}),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Undo'), findsOneWidget);
+    Navigator.of(inbox).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Text('Open chat')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Open chat'), findsOneWidget);
+    expect(find.text('Undo'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   testWidgets('nobody yet says so', (tester) async {
     await open(tester, failed: false);
     expect(find.text('Your inbox is empty'), findsOneWidget);

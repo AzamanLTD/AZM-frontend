@@ -5,7 +5,7 @@
 
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:flutter/material.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart'
     show DefaultCacheManager;
@@ -36,7 +36,12 @@ import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class StorageScreen extends ConsumerStatefulWidget {
-  const StorageScreen({super.key});
+  const StorageScreen({super.key}) : _browser = kIsWeb;
+
+  @visibleForTesting
+  const StorageScreen.browser({super.key}) : _browser = true;
+
+  final bool _browser;
 
   @override
   ConsumerState<StorageScreen> createState() => _StorageScreenState();
@@ -69,14 +74,27 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget._browser) {
+      return SettingsPage(
+        title: 'Storage and data',
+        upper: (context, tone, look) => Text(
+          'Your browser manages cached files. To free up space, clear cached images and files in your browser settings.',
+          style: TextStyle(
+            color: tone.upper.textPrimary,
+            fontSize: 14.5,
+            height: 1.35,
+          ),
+        ),
+        lower: (context, tone, look) =>
+            SettingsCard(tone: tone, children: [_pictureControls(look)]),
+      );
+    }
     ref.listen(phoneStorageOwnerProvider, (_, _) {
       _session++;
       _manageStickers = false;
     });
     final canManageStickers =
-        !kIsWeb &&
-        !AppConfig.demoMode &&
-        ref.watch(phoneStorageOwnerProvider) != null;
+        !AppConfig.demoMode && ref.watch(phoneStorageOwnerProvider) != null;
     if (canManageStickers && _manageStickers) {
       ref.listen(stickerStorageInfoProvider, (before, after) {
         // The header includes these files in the phone's cache directory.
@@ -181,36 +199,49 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                   value: ref.watch(useLessDataProvider),
                   onChanged: ref.read(useLessDataProvider.notifier).set,
                 ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SettingsControlTitle(
-                      'Pictures in chats',
-                      subtitle: switch (ref.watch(chatPicturesProvider)) {
-                        ChatPictures.always => 'They load on their own.',
-                        ChatPictures.wifiOnly =>
-                          'On mobile data, tap a picture to load it.',
-                        ChatPictures.off => 'Tap a picture to load it.',
-                      },
-                      look: look,
-                    ),
-                    SettingsSegments<ChatPictures>(
-                      key: const ValueKey('storage-chat-pictures'),
-                      look: look,
-                      name: 'Pictures in chats',
-                      choices: [
-                        for (final v in ChatPictures.values) (v, v.label),
-                      ],
-                      value: ref.watch(chatPicturesProvider),
-                      onChanged: ref.read(chatPicturesProvider.notifier).set,
-                    ),
-                  ],
-                ),
+                _pictureControls(look),
               ],
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _pictureControls(SettingsLook look) {
+    final saved = ref.watch(chatPicturesProvider);
+    // The browser connectivity adapter calls every online connection Wi-Fi.
+    // Reflect the actual behaviour of an old choice without rewriting it.
+    final current = widget._browser && saved == ChatPictures.wifiOnly
+        ? ChatPictures.always
+        : saved;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsControlTitle(
+          'Pictures in chats',
+          subtitle: switch (current) {
+            ChatPictures.always => 'They load on their own.',
+            ChatPictures.wifiOnly =>
+              'On mobile data, tap a picture to load it.',
+            ChatPictures.off => 'Tap a picture to load it.',
+          },
+          look: look,
+        ),
+        SettingsSegments<ChatPictures>(
+          key: const ValueKey('storage-chat-pictures'),
+          look: look,
+          name: 'Pictures in chats',
+          choices: widget._browser
+              ? const [
+                  (ChatPictures.always, 'Automatic'),
+                  (ChatPictures.off, 'Tap to load'),
+                ]
+              : [for (final v in ChatPictures.values) (v, v.label)],
+          value: current,
+          onChanged: ref.read(chatPicturesProvider.notifier).set,
+        ),
+      ],
     );
   }
 }

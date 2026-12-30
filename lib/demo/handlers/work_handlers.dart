@@ -1142,26 +1142,36 @@ DemoReply? workHandler(DemoCall call) {
   if (call.method == 'GET' && path == '/direct-messages/my-inbox') {
     return const DemoReply.ok({'success': true, 'conversations': []});
   }
-  if (!state.workMode &&
-      call.method == 'GET' &&
-      path == '/business-os/employees/team/inbox') {
-    return const DemoReply.ok({
-      'success': true,
-      'canChat': false,
-      'conversations': [],
-    });
-  }
-  final isWorkerPath =
-      path.startsWith('/business-os/employees/') ||
-      path == '/business-os/time-off/my-requests';
-
   if (!state.workMode) {
-    // Not an employee: the answer the real server gives a customer.
-    if (path == '/business-os/employees/me') {
-      return const DemoReply.ok({'success': true, 'employee': null});
+    // No work is a confirmed result, including after a previously selected
+    // job was switched off. A missing dashboard key means a failed check.
+    if (!call.isRead) return null;
+    switch (path) {
+      case '/business-os/employees/me':
+        return const DemoReply.ok({'success': true, 'employee': null});
+      case '/business-os/employees/my-dashboard':
+        return const DemoReply.ok({'success': true, 'dashboard': null});
+      case '/business-os/employees/my-workplaces':
+        return const DemoReply.ok({
+          'success': true,
+          'workplaces': [],
+          'past': [],
+        });
+      case '/business-os/employees/team/inbox':
+        return const DemoReply.ok({
+          'success': true,
+          'canChat': false,
+          'conversations': [],
+        });
+      case '/business/me':
+        return DemoReply.error(404, 'You have no business profile.');
     }
     return null;
   }
+
+  final isWorkerPath =
+      path.startsWith('/business-os/employees/') ||
+      path == '/business-os/time-off/my-requests';
 
   final eat = eatHandler(call);
   if (eat != null) return eat;

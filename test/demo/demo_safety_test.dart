@@ -20,6 +20,48 @@ void main() {
       BlockedPerson.fromJson(row)!.id,
   ];
 
+  test(
+    'returning from a chat keeps archive and mute separate until reset',
+    () async {
+      Future<Map> first() async =>
+          ((await read('/friends'))['friends'] as List).first as Map;
+      final id = (await first())['friendshipId'];
+      final path = '/friends/$id/chat-preferences';
+      expect((await DemoServer.put(path, {'archived': true}))!.statusCode, 200);
+      expect((await first())['archived'], isTrue);
+      expect((await first())['muted'], isNot(true));
+      await DemoServer.put(path, {'muted': true});
+      await DemoServer.put(path, {'archived': false});
+      expect((await first())['archived'], isFalse);
+      expect((await first())['muted'], isTrue);
+      await expectLater(
+        DemoServer.put(path, {'muted': 'false'}),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 400)),
+      );
+      expect((await first())['muted'], isTrue);
+      DemoState.instance.reset();
+      expect((await first())['muted'], isNot(true));
+    },
+  );
+
+  test(
+    'group preferences survive a refresh without affecting friends',
+    () async {
+      Future<Map> group() async =>
+          ((await read('/group-chats'))['groups'] as List).first as Map;
+      final id = (await group())['id'];
+      final path = '/group-chats/$id/chat-preferences';
+      expect((await DemoServer.put(path, {'archived': true}))!.statusCode, 200);
+      expect((await group())['archived'], isTrue);
+      expect((await group())['muted'], isNot(true));
+      await expectLater(
+        DemoServer.put('/friends/$id/chat-preferences', {'muted': true}),
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'status', 404)),
+      );
+      expect((await group())['muted'], isNot(true));
+    },
+  );
+
   test('blocking and unblocking, twice each', () async {
     expect(await blocked(), isEmpty);
     for (var i = 0; i < 2; i++) {

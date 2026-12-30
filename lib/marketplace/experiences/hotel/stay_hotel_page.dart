@@ -60,10 +60,19 @@ import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/marketplace/stay_kind_switch.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
+/// Collapse differences in spelling without losing qualifiers such as
+/// free, paid, or in the lobby. Keep the first label for display.
+final _wireless = RegExp(r'\bwi[\s\u2010-\u2015-]*fi\b');
+String stayAmenityKey(String label) => label
+    .trim()
+    .toLowerCase()
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .replaceAll(_wireless, 'wifi');
+
 /// The icon for an amenity the hotel lists, by what its words say.
 IconData stayAmenityIcon(String label) {
-  final t = label.toLowerCase();
-  if (t.contains('wifi') || t.contains('wi-fi') || t.contains('internet')) {
+  final t = stayAmenityKey(label);
+  if (t.contains('wifi') || t.contains('internet')) {
     return HugeIconsStroke.wifi01;
   }
   if (t.contains('pool') || t.contains('swim')) return HugeIconsStroke.swimming;
@@ -1040,7 +1049,7 @@ class _Amenities extends StatelessWidget {
       for (final r in roomAmenities ?? const <HotelRoom>[]) ...r.amenities,
     ]) {
       final t = a.trim();
-      if (t.isEmpty || !seen.add(t.toLowerCase())) continue;
+      if (t.isEmpty || !seen.add(stayAmenityKey(t))) continue;
       out.add(t);
     }
     return out;
@@ -1051,6 +1060,11 @@ class _Amenities extends StatelessWidget {
     final all = _all;
     if (all.isEmpty) return const SizedBox.shrink();
     final shown = all.take(8).toList();
+    final property = amenities.map(stayAmenityKey).toSet();
+    final alsoListsRoomFeatures = all.any(
+      (label) => !property.contains(stayAmenityKey(label)),
+    );
+    final singleColumn = MediaQuery.textScalerOf(context).scale(16) > 20;
     return Column(
       key: const Key('stay-amenities'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1059,15 +1073,22 @@ class _Amenities extends StatelessWidget {
           'What this place offers',
           style: AzText.titleL.copyWith(color: colors.textPrimary),
         ),
+        if (alsoListsRoomFeatures) ...[
+          const SizedBox(height: 6),
+          Text(
+            'Some features depend on your room. Check the room details before booking.',
+            style: AzText.bodyS.copyWith(color: colors.textSecondary),
+          ),
+        ],
         const SizedBox(height: AzSpace.lg),
         Wrap(
           runSpacing: 18,
           children: [
             for (final a in shown)
               FractionallySizedBox(
-                widthFactor: 0.5,
-                child: SizedBox(
-                  width: (MediaQuery.sizeOf(context).width - 40) / 2,
+                widthFactor: singleColumn ? 1 : 0.5,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.only(end: 8),
                   child: Row(
                     children: [
                       Icon(
@@ -1079,8 +1100,6 @@ class _Amenities extends StatelessWidget {
                       Expanded(
                         child: Text(
                           a,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: AzText.body.copyWith(
                             color: colors.textPrimary,
                           ),
@@ -1135,7 +1154,8 @@ class _Amenities extends StatelessWidget {
             const SizedBox(height: 12),
             for (final a in all)
               Container(
-                height: 56,
+                constraints: const BoxConstraints(minHeight: 56),
+                padding: const EdgeInsets.symmetric(vertical: 8),
                 decoration: BoxDecoration(
                   border: Border(bottom: BorderSide(color: colors.divider)),
                 ),
@@ -1147,9 +1167,11 @@ class _Amenities extends StatelessWidget {
                       color: colors.textPrimary,
                     ),
                     const SizedBox(width: 14),
-                    Text(
-                      a,
-                      style: AzText.bodyL.copyWith(color: colors.textPrimary),
+                    Expanded(
+                      child: Text(
+                        a,
+                        style: AzText.bodyL.copyWith(color: colors.textPrimary),
+                      ),
                     ),
                   ],
                 ),

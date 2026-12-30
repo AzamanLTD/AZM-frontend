@@ -87,6 +87,9 @@ class FriendsHubScreen extends ConsumerStatefulWidget {
 
 class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     with WidgetsBindingObserver {
+  // Keep preference notices on this tab, even if the save finishes after a
+  // conversation opens. The tab's own state survives shell motion changes.
+  final _notices = GlobalKey<ScaffoldMessengerState>();
   final TextEditingController _searchController = TextEditingController();
   bool _isSearching = false;
   int _channel = 0;
@@ -267,7 +270,6 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final id = int.tryParse('${user['id']}');
     if (id == null) return;
     final name = PersonName.of(user) ?? '—';
-    final messenger = ScaffoldMessenger.of(context);
     final sent = await showAddFriendSheet(
       context,
       userId: id,
@@ -277,7 +279,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
       badge: TeamBadge.parse(user['teamBadge']),
     );
     if (sent) {
-      messenger.showSnackBar(
+      _notices.currentState?.showSnackBar(
         azMessage('Friend request sent to $name', kind: AzMessageKind.done),
       );
     }
@@ -312,7 +314,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
 
-    return AzBackLayer(
+    final inbox = AzBackLayer(
       active: _isSearching,
       onBack: _toggleSearch,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -468,6 +470,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         ),
       ),
     );
+    return ScaffoldMessenger(key: _notices, child: inbox);
   }
 
   /// Title (or the collapsed stories in its place), the search field and the action pills: all on the upper
@@ -755,7 +758,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final friendshipId = picked.friendshipId;
     final name = picked.displayName ?? picked.username ?? 'them';
     if (friendshipId == null || friendshipId.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
+      _notices.currentState?.showSnackBar(
         SnackBar(content: Text('Add $name as a friend first to chat and pay.')),
       );
       return;
@@ -801,7 +804,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
       return mounted;
     } catch (_) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
+      _notices.currentState?.showSnackBar(
         const SnackBar(content: Text("Couldn't save that. Try again.")),
       );
       return false;
@@ -810,7 +813,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
 
   Future<void> _toggleMute(InboxEntry e) async {
     if (!await _setPreference(e, muted: !e.muted) || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    _notices.currentState?.showSnackBar(
       SnackBar(
         content: Text(e.muted ? '${e.title} unmuted' : '${e.title} muted'),
         duration: const Duration(seconds: 2),
@@ -821,9 +824,11 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   Future<void> _toggleArchive(InboxEntry e) async {
     final archiving = !e.archived;
     if (!await _setPreference(e, archived: archiving) || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
+    _notices.currentState?.showSnackBar(
       SnackBar(
         content: Text(archiving ? 'Chat archived' : 'Chat moved back'),
+        persist: false,
+        duration: const Duration(seconds: 6),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () => _setPreference(e, archived: !archiving),
