@@ -428,13 +428,18 @@ class _Header extends ConsumerWidget {
                     children: [
                       Positioned.fill(
                         top: full ? scroll * .74 : 0,
-                        child: OverflowBox(
-                          alignment: Alignment.topCenter,
-                          minHeight: height + 24,
-                          maxHeight: height + 24,
-                          child: Hero(
-                            tag: storefrontCoverHeroTag(business.id),
-                            child: _cover(),
+                        // The cover lags the scroll. Keep its extra paint
+                        // above the wave and out of the actions below it.
+                        child: ClipRect(
+                          key: const Key('storefront-cover-viewport'),
+                          child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            minHeight: height + 24,
+                            maxHeight: height + 24,
+                            child: Hero(
+                              tag: storefrontCoverHeroTag(business.id),
+                              child: _cover(),
+                            ),
                           ),
                         ),
                       ),
@@ -1298,7 +1303,8 @@ class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
     final tier = MediaQuery.disableAnimationsOf(context)
         ? AzTier.still
         : azTierOf(context, ref);
-    final compact = _CompactBar(
+    Widget compact(double rise) => _CompactBar(
+      rise: rise,
       controller: _controller,
       frame: frame,
       tones: tones,
@@ -1419,7 +1425,7 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
 
   final _Header header;
   final AzTier tier;
-  final Widget compact;
+  final Widget Function(double) compact;
   final Color fill;
   final ValueChanged<double> onMeasured;
 
@@ -1511,7 +1517,18 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
                     ignoring: t < .5,
                     child: ExcludeSemantics(
                       excluding: t < .5,
-                      child: Opacity(opacity: t, child: compact),
+                      child: Opacity(
+                        opacity: t,
+                        child: compact(
+                          tier == AzTier.still
+                              ? (h == minExtent ? 1 : 0)
+                              : 1 -
+                                    ((h - minExtent) / AzRadius.xxl).clamp(
+                                      0.0,
+                                      1.0,
+                                    ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1626,7 +1643,9 @@ class _BannerButtons extends StatelessWidget {
 
 class _CompactBar extends StatelessWidget {
   final ScrollController controller;
+  final double rise;
   const _CompactBar({
+    required this.rise,
     required this.controller,
     required this.frame,
     required this.tones,
@@ -1645,7 +1664,13 @@ class _CompactBar extends StatelessWidget {
   Widget build(BuildContext context) {
     // Once pinned, the menu has risen behind the pill. Use its ink for
     // the arrows and system icons even if the banner has the opposite tone.
-    final colors = tones.lower;
+    final surface = Color.lerp(tones.upperFill, tones.lowerFill, rise)!;
+    final colors =
+        tones.upper.isDark == tones.lower.isDark ||
+            ThemeData.estimateBrightnessForColor(surface) ==
+                (tones.lower.isDark ? Brightness.dark : Brightness.light)
+        ? tones.lower
+        : tones.upper;
     final business = frame.business;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -1654,7 +1679,7 @@ class _CompactBar extends StatelessWidget {
           : SystemUiOverlayStyle.dark,
       child: Container(
         key: const Key('storefront-compact-bar'),
-        color: tones.lowerFill,
+        color: surface,
         padding: EdgeInsets.only(
           top: MediaQuery.paddingOf(context).top,
           left: AzSpace.sm,

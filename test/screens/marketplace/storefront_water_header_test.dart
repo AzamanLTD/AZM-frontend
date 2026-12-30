@@ -130,6 +130,12 @@ void main() {
       expect(halfway.center.dy, lessThan(before.center.dy));
       final seam = tester.widget<CustomPaint>(_seam).painter! as StoreWaterline;
       expect(seam.swell, greaterThan(0));
+      final viewport = find.byKey(const Key('storefront-cover-viewport'));
+      expect(tester.widget<ClipRect>(viewport).clipBehavior, isNot(Clip.none));
+      expect(
+        tester.getBottomLeft(viewport).dy,
+        closeTo(tester.getBottomLeft(_seam).dy, .01),
+      );
       scroll.jumpTo(600);
       await tester.pumpAndSettle();
       expect(_mark, findsOneWidget);
