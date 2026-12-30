@@ -28,6 +28,7 @@ import 'package:open_filex/open_filex.dart';
 
 import 'package:azaman/visual/az_vertical_art.dart' show isArtUrl;
 import 'package:azaman/config.dart';
+import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/data_use_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -41,6 +42,8 @@ import 'package:azaman/utils/picture_size.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat/chat_link_text.dart';
+import 'package:azaman/widgets/chat/chat_message_list.dart';
+import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat_photo_layout.dart';
 
 /// All metadata needed to render a media bubble. Wraps the wire format so
@@ -624,22 +627,25 @@ final voiceNotePlayerFactory = Provider<AudioPlayer Function()>(
 // in this session only, without retaining a player or starting a download.
 final _voicePositionsProvider = Provider<_VoicePositions>((ref) {
   final member = ref.watch(authProvider.select((auth) => auth.user?.id));
-  final positions = _VoicePositions(member?.trim().isNotEmpty == true);
+  final positions = _VoicePositions(member);
   ref.onDispose(positions.close);
   return positions;
 });
 
 class _VoicePositions {
-  _VoicePositions(this._signedIn);
-  final bool _signedIn;
+  _VoicePositions(this.member);
+  final String? member;
+  bool get signedIn => member?.trim().isNotEmpty == true;
   final _saved = <(String?, String?, String?), Duration>{};
+  final _heard = <(String?, String?, String?)>{};
+  final rows = <_AudioBubbleState>{};
   bool closed = false;
 
   Duration read(ChatMediaPayload note) =>
       _saved[(note.messageId, note.file, note.url)] ?? Duration.zero;
 
   void save(ChatMediaPayload note, Duration position) {
-    if (closed || !_signedIn || (note.messageId?.trim().isEmpty ?? true)) {
+    if (closed || !signedIn || (note.messageId?.trim().isEmpty ?? true)) {
       return;
     }
     final key = (note.messageId, note.file, note.url);
@@ -649,10 +655,61 @@ class _VoicePositions {
     if (_saved.length > 50) _saved.remove(_saved.keys.first);
   }
 
+  // A local replay affordance, never a receipt sent to the other person.
+  bool heard(ChatMediaPayload note) =>
+      _heard.contains((note.messageId, note.file, note.url));
+
+  void finish(ChatMediaPayload note) {
+    if (closed || !signedIn || (note.messageId?.trim().isEmpty ?? true)) {
+      return;
+    }
+    final key = (note.messageId, note.file, note.url);
+    _saved.remove(key);
+    _heard.remove(key);
+    _heard.add(key);
+    if (_heard.length > 100) _heard.remove(_heard.first);
+  }
+
   void close() {
     closed = true;
     _saved.clear();
+    _heard.clear();
+    rows.clear();
   }
+}
+
+bool _canContinueVoice(ChatMessage note) {
+  if (note.kind != MessageKind.audio ||
+      note.isMe ||
+      note.isDeleted ||
+      note.isExpired ||
+      note.isEncrypted ||
+      note.id.trim().isEmpty ||
+      note.senderId.trim().isEmpty ||
+      note.localFile != null ||
+      !const {
+        MessageStatus.sent,
+        MessageStatus.delivered,
+        MessageStatus.read,
+      }.contains(note.status)) {
+    return false;
+  }
+  // Automatic playback must never make a request to an arbitrary host.
+  final uri = Uri.tryParse(note.mediaUrl ?? '');
+  if (uri == null || uri.userInfo.isNotEmpty || uri.hasFragment) return false;
+  if (uri.path.startsWith('/uploads/chat/')) {
+    return note.mediaUrl!.startsWith('/uploads/chat/') ||
+        (uri.scheme == 'https' &&
+            uri.hasAuthority &&
+            uri.host.isNotEmpty &&
+            uri.origin == Uri.parse(AppConfig.apiUrl).origin);
+  }
+  return uri.scheme == 'https' &&
+      uri.host == 'res.cloudinary.com' &&
+      uri.port == 443 &&
+      RegExp(
+        r'^/[\w-]+/video/upload/(?:v\d+/)?azaman/chat/audio/[\w.-]+$',
+      ).hasMatch(uri.path);
 }
 
 class _AudioBubble extends ConsumerStatefulWidget {
@@ -692,22 +749,72 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   Duration? _scrub;
   bool _seeking = false;
   bool _changingRate = false;
+  _AudioBubbleState? _next;
+  _AudioBubbleState? _continuingFrom;
   bool get _canStart =>
       mounted &&
       !widget.positions.closed &&
       identical(_active, this) &&
       TickerMode.valuesOf(context).enabled &&
-      ModalRoute.isCurrentOf(context) != false;
+      ModalRoute.isCurrentOf(context) != false &&
+      (_continuingFrom == null ||
+          identical(_continuingFrom!._visibleNext(), this));
+
+  // Snapshot only the immediate neighbour at Play. Recheck the live order
+  // before handoff so incoming messages cannot join an existing pair.
+  _AudioBubbleState? _visibleNext() {
+    if (!mounted ||
+        !widget.positions.rows.contains(this) ||
+        !widget.positions.signedIn ||
+        ref.read(fetchLessProvider)) {
+      return null;
+    }
+    final chat = ChatMessageList.visibleVoiceThread(context);
+    if (chat == null) return null;
+    final notes = chat.messages;
+    final i = notes.indexWhere((m) => m.id == widget.payload.messageId);
+    if (i <= 0) return null;
+    final current = notes[i];
+    final newer = notes[i - 1];
+    if (current.mediaUrl != widget.payload.url ||
+        current.senderId == widget.positions.member ||
+        newer.id == current.id ||
+        newer.timestamp.isBefore(current.timestamp) ||
+        !ChatRun.joins(current, newer) ||
+        !_canContinueVoice(current) ||
+        !_canContinueVoice(newer)) {
+      return null;
+    }
+    for (final row in widget.positions.rows) {
+      final note = row.widget.payload;
+      if (note.messageId == newer.id &&
+          note.url == newer.mediaUrl &&
+          note.file == null &&
+          row.widget.sending == null &&
+          !widget.positions.heard(note) &&
+          identical(ChatMessageList.visibleVoiceThread(row.context), chat)) {
+        return row;
+      }
+    }
+    return null;
+  }
 
   @override
   void initState() {
     super.initState();
+    widget.positions.rows.add(this);
     WidgetsBinding.instance.addObserver(this);
     final declaredSec = widget.payload.duration;
     if (declaredSec != null && declaredSec > 0) {
       _duration = Duration(seconds: declaredSec);
     }
     _position = widget.positions.read(widget.payload);
+  }
+
+  @override
+  void activate() {
+    super.activate();
+    widget.positions.rows.add(this);
   }
 
   @override
@@ -724,6 +831,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
 
   @override
   void deactivate() {
+    widget.positions.rows.remove(this);
     if (identical(_active, this)) unawaited(_pause());
     super.deactivate();
   }
@@ -736,6 +844,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   }
 
   Future<void> _pause() async {
+    _next = null;
     if (identical(_active, this)) _active = null;
     try {
       await _player?.pause();
@@ -765,6 +874,13 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
     });
     _stateSub = p.onPlayerStateChanged.listen((state) {
       if (!mounted) return;
+      final finished =
+          state == PlayerState.completed &&
+          identical(_active, this) &&
+          _playing &&
+          _prepared &&
+          !_seeking;
+      final next = finished && _next != null ? _visibleNext() : null;
       setState(() {
         _playing = state == PlayerState.playing;
         ChatSounds.setBusy(this, _playing);
@@ -772,18 +888,22 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
           _prepared = false;
           if (identical(_active, this)) _active = null;
           _position = Duration.zero;
-          widget.positions.save(widget.payload, Duration.zero);
+          if (finished) widget.positions.finish(widget.payload);
           _playing = false;
         }
       });
+      if (next != null && identical(next, _next)) {
+        unawaited(next._toggle(from: this));
+      }
+      if (state == PlayerState.completed) _next = null;
     });
 
     return p;
   }
 
-  Future<void> _toggle() async {
+  Future<void> _toggle({_AudioBubbleState? from}) async {
     if (widget.payload.isEmpty || _loading || _seeking) return;
-    HapticFeedback.lightImpact();
+    if (from == null) HapticFeedback.lightImpact();
     if (_playing) {
       await _pause();
       return;
@@ -791,8 +911,11 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
 
     final previous = _active;
     _active = this;
+    _continuingFrom = from;
+    var started = false;
     setState(() => _loading = true);
     try {
+      _next = _visibleNext();
       if (previous != null && previous != this) await previous._pause();
       if (!_canStart) return;
       final p = _player ?? _createPlayer();
@@ -839,7 +962,8 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
         await _pause();
         return;
       }
-      await _setSpeed(_speed);
+      started = true;
+      await _setSpeed(from?._speed ?? _speed);
     } catch (_) {
       _prepared = false;
       if (mounted && _canStart) {
@@ -852,6 +976,11 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
         );
       }
     } finally {
+      if (!started) {
+        _next = null;
+        if (identical(_active, this)) _active = null;
+      }
+      _continuingFrom = null;
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -906,6 +1035,10 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
   @override
   Widget build(BuildContext context) {
     final accent = widget.ink;
+    final replay =
+        !_playing &&
+        _position == Duration.zero &&
+        widget.positions.heard(widget.payload);
     final dur = _duration;
     final position = _scrub ?? _position;
     final progress = dur != null && dur.inMilliseconds > 0
@@ -931,7 +1064,11 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
                 size: 48,
               ) ??
               IconButton(
-                tooltip: _playing ? 'Pause voice note' : 'Play voice note',
+                tooltip: _playing
+                    ? 'Pause voice note'
+                    : replay
+                    ? 'Replay voice note'
+                    : 'Play voice note',
                 onPressed: _loading ? null : _toggle,
                 constraints: const BoxConstraints.tightFor(
                   width: 48,
@@ -958,6 +1095,8 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
                         : Icon(
                             _playing
                                 ? HugeIconsStroke.pauseCircle
+                                : replay
+                                ? HugeIconsStroke.repeat
                                 : HugeIconsStroke.playCircle,
                             color: accent,
                             size: 22,

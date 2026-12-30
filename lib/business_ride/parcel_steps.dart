@@ -208,6 +208,9 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   bool _busy = false;
   String? _error;
   NewCode? _made;
+  bool _recheck = false;
+  late final String? _requestId;
+  late final String? _initialTrip;
 
   bool _agreed = false;
   bool _declining = false;
@@ -225,6 +228,12 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
     super.initState();
     _openedBy = ref.read(authProvider).user?.id;
     _business = widget.businessId;
+    _requestId = widget.request?.id;
+    _initialTrip = widget.request?.transitTripId ?? widget.trip?.id;
+    ref.listenManual(authProvider.select((s) => s.user?.id), (_, _) {
+      _made = null;
+      _recheck = true;
+    });
     final request = widget.request;
     if (request == null) return;
     _what.text = request.description;
@@ -297,12 +306,15 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   }
 
   Future<void> _save() async {
+    if (_busy || _recheck || !_allowed() || _ask != _Ask.price || !_said) {
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      final made = await ref.read(parcelApiProvider(widget.businessId)).takeIn({
+      final made = await ref.read(parcelApiProvider(_business)).takeIn({
         if (widget.request != null) 'parcelRequestId': widget.request!.id,
         'transitTripId': widget.request?.transitTripId ?? _trip!.id,
         'description': _of(_what),
@@ -316,6 +328,13 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
         'priceGhs': twoPlaces(_of(_price)),
       });
       if (!mounted) return;
+      if (_recheck || !_allowed()) {
+        setState(() {
+          _busy = false;
+          _recheck = true;
+        });
+        return;
+      }
       AzamanHaptics.confirm();
       setState(() {
         _busy = false;
@@ -327,7 +346,17 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
       AzamanHaptics.warn();
       setState(() {
         _busy = false;
-        _error = plainError(e);
+        // Only a definite refusal can leave this intake ready to correct.
+        if (e is ApiException &&
+            e.statusCode >= 400 &&
+            e.statusCode < 500 &&
+            e.statusCode != 408 &&
+            e.statusCode != 401 &&
+            e.statusCode != 403) {
+          _error = plainError(e);
+        } else {
+          _recheck = true;
+        }
       });
     }
   }
@@ -335,6 +364,8 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
   bool _allowed() {
     final access = ref.read(handsProvider(_business));
     return widget.businessId == _business &&
+        widget.request?.id == _requestId &&
+        (widget.request?.transitTripId ?? widget.trip?.id) == _initialTrip &&
         ref.read(authProvider).user?.id == _openedBy &&
         !access.isLoading &&
         !access.hasError &&
@@ -377,15 +408,15 @@ class _TakeInStepsState extends ConsumerState<TakeInSteps> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.request != null) {
-      ref.watch(authProvider.select((s) => s.user?.id));
-      ref.watch(handsProvider(_business));
-    }
-    if (widget.request != null && !_allowed()) {
+    ref.watch(authProvider.select((s) => s.user?.id));
+    ref.watch(handsProvider(_business));
+    if (!_allowed() || _recheck) {
       return SettingsPage(
-        title: 'Parcel requests',
+        title: widget.request == null ? 'Parcel' : 'Parcel requests',
         lower: (context, tone, look) => SettingsNote(
-          'Only staff who take in parcels can inspect requests.',
+          !_allowed()
+              ? 'Access changed. Reopen your workplace.'
+              : 'Go back and check the waybill list before taking this parcel in again.',
           look: look,
         ),
       );
@@ -1104,19 +1135,68 @@ class _ParcelPriceStepState extends ConsumerState<ParcelPriceStep>
     super.dispose();
   }
 
+  late final String? _openedBy;
+  late final String _business;
+  late final Parcel _before;
+  bool _recheck = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _openedBy = ref.read(authProvider).user?.id;
+    _business = widget.businessId;
+    _before = widget.parcel;
+    ref.listenManual(authProvider.select((s) => s.user?.id), (_, _) {
+      _recheck = true;
+    });
+  }
+
+  bool get _allowed =>
+      ref.read(authProvider).user?.id == _openedBy &&
+      widget.businessId == _business &&
+      _before.businessId == _business &&
+      _before.canPrice &&
+      widget.parcel.id == _before.id &&
+      widget.parcel.updatedAt == _before.updatedAt &&
+      stillMayRide(ref, _business, workParcels);
+
   void _save() {
     final price = twoPlaces(_price.text);
-    if (price == null || price == widget.parcel.price) return;
-    save(
-      () => ref
-          .read(parcelApiProvider(widget.businessId))
-          .price(widget.parcel.id, price),
-      done: 'The price is ${cedis(price)}.',
-    );
+    if (busy ||
+        _recheck ||
+        !_allowed ||
+        price == null ||
+        price == _before.price) {
+      return;
+    }
+    save(() async {
+      try {
+        await ref.read(parcelApiProvider(_business)).price(_before, price);
+        if (!mounted || !_allowed || _recheck) {
+          throw const FormatException('Access changed. Reopen your workplace.');
+        }
+      } catch (_) {
+        _recheck = true;
+        rethrow;
+      }
+    }, done: 'The price is ${cedis(price)}.');
   }
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(authProvider.select((s) => s.user?.id));
+    ref.watch(handsProvider(_business));
+    if (!_allowed || _recheck) {
+      return SettingsPage(
+        title: 'Parcel',
+        lower: (context, tone, look) => SettingsNote(
+          !_allowed
+              ? 'Access changed. Reopen your workplace.'
+              : 'Go back to check the price on the waybill before trying again.',
+          look: look,
+        ),
+      );
+    }
     final price = twoPlaces(_price.text);
     return AskPage(
       title: widget.parcel.number ?? 'Parcel',

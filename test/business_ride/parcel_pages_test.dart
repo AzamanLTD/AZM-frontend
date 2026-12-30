@@ -6,7 +6,8 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/business_ride/parcels_screen.dart';
-import 'package:azaman/business_ride/trip_data.dart' show Trip;
+import 'package:azaman/business_ride/parcel_data.dart' show MyParcel;
+import 'package:azaman/business_ride/trip_data.dart' show Trip, rideNowProvider;
 import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,49 @@ const _request = <String, dynamic>{
   'fragile': true,
   'status': 'REQUESTED',
 };
+
+class _PriceHistory extends RideServer {
+  _PriceHistory({required super.rights}) : super(owner: false);
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    final (status, result) = super.read(path, query);
+    if (path == '/transit/cargo/1') {
+      result['history'] = [
+        {'step': 'ARRIVED', 'at': '2027-01-04T07:00:00.000Z'},
+        {
+          'step': 'PRICE_CHANGED',
+          'note': 'Staff price correction',
+          'at': '2027-01-04T08:00:00.000Z',
+        },
+      ];
+    }
+    return (status, result);
+  }
+}
+
+class _WrongDesk extends RideServer {
+  _WrongDesk(this.issue);
+  final String issue;
+  @override
+  Answer act(String method, String path, Json body) {
+    final (status, result) = super.act(method, path, body);
+    if (issue == 'unavailable') {
+      return (503, {'success': false, 'message': 'No response.'});
+    }
+    if (issue == 'code') result['handoverCode'] = 'XXXXXX';
+    if (issue == 'missing') result.remove('parcel');
+    if (issue == 'other desk') result['parcel']['businessProfileId'] = 'b2';
+    if (issue == 'trip') result['parcel']['transitTripId'] = 't2';
+    if (issue == 'price') result['parcel']['priceGhs'] = '0.01';
+    if (issue == 'person') result['parcel']['receiverPhone'] = '0244000123';
+    if (issue == 'version') {
+      result['parcel']['updatedAt'] = _reviewedTrip['expectedUpdatedAt'];
+    }
+    if (issue == 'inactive') result['parcel']['needsTrip'] = true;
+    return (status, result);
+  }
+}
 
 class _PagedDesk extends RideServer {
   final queries = <Map<String, String>>[];
@@ -321,6 +365,115 @@ void main() {
     await tapKey(tester, 'parcel-done');
     expect(byKey('inspect-pr1'), findsNothing);
   });
+
+  for (final issue in [
+    'unavailable',
+    'code',
+    'missing',
+    'other desk',
+    'trip',
+    'price',
+    'person',
+    'inactive',
+  ]) {
+    testWidgets('intake with a $issue response cannot show a code or repeat', (
+      tester,
+    ) async {
+      final server = _WrongDesk(issue)..parcelRequests = [_request];
+      await showRide(tester, server, _page);
+      await tapKey(tester, 'inspect-pr1');
+      await tapKey(tester, 'parcel-next');
+      await typeIn(tester, 'parcel-price', '20');
+      await tapKey(tester, 'parcel-agreed');
+      await tapKey(tester, 'parcel-next');
+      expect(server.said, hasLength(1));
+      expect(find.textContaining('check the waybill list'), findsOneWidget);
+      expect(byKey('parcel-next'), findsNothing);
+      expect(find.text('482915'), findsNothing);
+      expect(find.text('The parcel is taken in'), findsNothing);
+    });
+  }
+
+  testWidgets(
+    'returning to the same account cannot redisplay a collection code',
+    (tester) async {
+      final account = _Member();
+      final server = RideServer()..parcelRequests = [_request];
+      await showPage(
+        tester,
+        server,
+        _page,
+        more: [
+          authProvider.overrideWith((_) => account),
+          rideNowProvider.overrideWithValue(() => rideNow),
+        ],
+      );
+      await tapKey(tester, 'inspect-pr1');
+      await tapKey(tester, 'parcel-next');
+      await typeIn(tester, 'parcel-price', '20');
+      await tapKey(tester, 'parcel-agreed');
+      await tapKey(tester, 'parcel-next');
+      expect(find.text('482915'), findsOneWidget);
+      final original = account.user!;
+      account.signOut();
+      account.resume(original);
+      await settle(tester);
+      expect(find.text('482915'), findsNothing);
+      expect(byKey('parcel-next'), findsNothing);
+      expect(server.said, hasLength(1));
+    },
+  );
+
+  for (final price in [false, true]) {
+    testWidgets(
+      'signing out closes an open ${price ? 'price edit' : 'walk-in intake'}',
+      (tester) async {
+        final account = _Member();
+        final server = RideServer()..parcels = [rideParcel('1')];
+        await showPage(
+          tester,
+          server,
+          price ? const ParcelScreen(businessId: 'b1', parcelId: '1') : _page,
+          more: [
+            authProvider.overrideWith((_) => account),
+            rideNowProvider.overrideWithValue(() => rideNow),
+          ],
+        );
+        await tapKey(tester, price ? 'parcel-price-row' : 'parcel-add');
+        if (!price) await tapKey(tester, 'onto-t1');
+        final field = price ? 'new-price' : 'parcel-what';
+        await typeIn(tester, field, price ? '88' : 'My parcel');
+        account.signOut();
+        await settle(tester);
+        expect(find.textContaining('Access changed.'), findsOneWidget);
+        expect(byKey(field), findsNothing);
+        expect(byKey(price ? 'price-save' : 'parcel-next'), findsNothing);
+        expect(server.said, isEmpty);
+      },
+    );
+  }
+
+  for (final issue in ['price', 'version', 'other desk', 'trip', 'missing']) {
+    testWidgets('price needs a matching newer receipt after $issue', (
+      tester,
+    ) async {
+      final server = _WrongDesk(issue)..parcels = [rideParcel('1')];
+      await showRide(
+        tester,
+        server,
+        const ParcelScreen(businessId: 'b1', parcelId: '1'),
+      );
+      await tapKey(tester, 'parcel-price-row');
+      await typeIn(tester, 'new-price', '30');
+      await tapKey(tester, 'price-save');
+      expect(server.said, hasLength(1));
+      expect(
+        find.textContaining('check the price on the waybill'),
+        findsOneWidget,
+      );
+      expect(byKey('price-save'), findsNothing);
+    });
+  }
 
   testWidgets('closed request does not show a waybill or a code', (
     tester,
@@ -682,6 +835,73 @@ void main() {
     expect(byKey('parcel-return'), findsNothing);
   });
 
+  for (final manager in [false, true]) {
+    testWidgets('waybill price history follows management access ($manager)', (
+      tester,
+    ) async {
+      final server = _PriceHistory(
+        rights: ['transit.cargo.view', if (manager) 'transit.cargo.manage'],
+      )..parcels = [rideParcel('1')];
+      await showRide(
+        tester,
+        server,
+        const ParcelScreen(businessId: 'b1', parcelId: '1'),
+      );
+      expect(find.text('Arrived'), findsWidgets);
+      expect(
+        find.text('Price changed'),
+        manager ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.textContaining('Staff price correction'),
+        manager ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
+  test('price events never enter customer tracking or obscure an arrival', () {
+    final parcel = MyParcel.fromJson(const {
+      'status': 'IN_TRANSIT',
+      'steps': [
+        {'step': 'PRICE_RECORDED'},
+        {'step': 'ARRIVED', 'words': 'Arrived'},
+        {'step': 'PRICE_CHANGED'},
+      ],
+    });
+    expect(parcel.arrived, isTrue);
+    expect(parcel.steps.single.step, 'ARRIVED');
+  });
+
+  for (final value in [null, '0.00', 'invalid', '25.00']) {
+    testWidgets('closed waybill permits only a missing price ($value)', (
+      tester,
+    ) async {
+      final server = RideServer()
+        ..parcels = [
+          {
+            ...rideParcel('1', status: 'RETURNED', next: const []),
+            'priceGhs': value,
+          },
+        ];
+      await showRide(
+        tester,
+        server,
+        const ParcelScreen(businessId: 'b1', parcelId: '1'),
+      );
+      await tapKey(tester, 'parcel-price-row');
+      if (value == null) {
+        await typeIn(tester, 'new-price', '9');
+        await tapKey(tester, 'price-save');
+        expect(server.last.body, {..._reviewedTrip, 'priceGhs': '9.00'});
+        await tapKey(tester, 'parcel-price-row');
+      } else {
+        expect(server.said, isEmpty);
+      }
+      expect(byKey('new-price'), findsNothing);
+      expect(byKey('parcel-new-code'), findsNothing);
+    });
+  }
+
   testWidgets('an open parcel can have a new price and code', (tester) async {
     final server = RideServer()..parcels = [rideParcel('1')];
     await showRide(
@@ -693,10 +913,13 @@ void main() {
     await typeIn(tester, 'new-price', '30');
     await tapKey(tester, 'price-save');
     expect(server.last.method, 'PATCH');
-    expect(server.last.body, {'priceGhs': '30.00'});
+    expect(server.last.body, {..._reviewedTrip, 'priceGhs': '30.00'});
     await tapKey(tester, 'parcel-new-code');
     expect(server.last.path, '/transit/cargo/1/code');
-    expect(server.last.body, _reviewedTrip);
+    expect(server.last.body, {
+      ..._reviewedTrip,
+      'expectedUpdatedAt': '2027-01-04T07:01:00.000Z',
+    });
     expect(find.text('777111'), findsOneWidget);
   });
 
@@ -853,6 +1076,11 @@ class _Member extends AuthProvider {
     'email': 'ama@example.test',
     'role': 'USER',
   });
+  void resume(User value) {
+    user = value;
+    notifyListeners();
+  }
+
   void signOut() {
     user = null;
     notifyListeners();

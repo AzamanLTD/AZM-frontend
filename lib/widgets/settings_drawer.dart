@@ -601,13 +601,15 @@ class _Footer extends ConsumerWidget {
               ),
             ),
           ),
-          const Spacer(),
-          Text(
-            version == null ? 'Azaman' : 'Azaman $version',
-            style: TextStyle(
-              color: colors.textTertiary,
-              fontSize: 11,
-              letterSpacing: 0.6,
+          Expanded(
+            child: Text(
+              version == null ? 'Azaman' : 'Azaman $version',
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                color: colors.textTertiary,
+                fontSize: 11,
+                letterSpacing: 0.6,
+              ),
             ),
           ),
         ],

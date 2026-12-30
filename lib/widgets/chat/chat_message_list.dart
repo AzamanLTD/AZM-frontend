@@ -73,6 +73,38 @@ class ChatMessageList extends StatefulWidget {
   final Future<void> Function()? onLoadDayPage;
   final bool historyFailed;
 
+  /// Only a voice control the member can actually see can take part in a
+  /// listening run. A sliver may have built several more rows off screen.
+  static ChatMessageList? visibleVoiceThread(BuildContext control) {
+    final chat = control.findAncestorStateOfType<_ChatMessageListState>();
+    if (chat == null ||
+        chat._aligningPivot ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed ||
+        !TickerMode.valuesOf(control).enabled ||
+        ModalRoute.isCurrentOf(control) == false ||
+        chat._entrance?.isCompleted == false ||
+        chat._covering?.isDismissed == false ||
+        !chat.widget.controller.hasClients ||
+        chat.widget.controller.position.isScrollingNotifier.value) {
+      return null;
+    }
+    final box = control.findRenderObject();
+    final host = chat._boxKey.currentContext?.findRenderObject();
+    if (box is! RenderBox ||
+        host is! RenderBox ||
+        !box.attached ||
+        !box.hasSize ||
+        !host.hasSize) {
+      return null;
+    }
+    final center = box.localToGlobal(
+      box.size.center(Offset.zero),
+      ancestor: host,
+    );
+    final visible = chat.widget.padding.deflateRect(Offset.zero & host.size);
+    return visible.contains(center) ? chat.widget : null;
+  }
+
   @override
   State<ChatMessageList> createState() => _ChatMessageListState();
 }

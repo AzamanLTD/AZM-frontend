@@ -1,4 +1,6 @@
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/services/chat_sounds.dart';
@@ -10,6 +12,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/chat_server_fake.dart';
+
+class _Groups extends GroupListNotifier {
+  _Groups(this.muted);
+  final bool muted;
+
+  @override
+  Future<List<GroupSummary>> build() async => [
+    GroupSummary(
+      id: 'g1',
+      name: 'School',
+      status: 'ACTIVE',
+      members: const [],
+      updatedAt: DateTime(2026),
+      archived: true,
+      muted: muted,
+    ),
+  ];
+}
 
 class _ChatRoute extends Fake implements Route<dynamic> {
   @override
@@ -39,7 +59,11 @@ void main() {
       }
     }
 
-    void groupTests(String name, Future<void> Function(WidgetTester) body) {
+    void groupTests(
+      String name,
+      Future<void> Function(WidgetTester) body, {
+      bool? archivedMute,
+    }) {
       testWidgets('${kind.name} $name', (tester) async {
         server = FakeChatServer()..add(1, 5);
         socket = prepareChat();
@@ -50,6 +74,8 @@ void main() {
         OpenConversations.entered(key, route);
         container = ProviderContainer(
           overrides: [
+            if (archivedMute != null && group)
+              groupListProvider.overrideWith(() => _Groups(archivedMute)),
             chatFilesProvider.overrideWithValue(
               ChatFiles(folder: () async => null),
             ),
@@ -60,6 +86,21 @@ void main() {
         final open = container.listen(premiumChatProvider(params), (_, __) {});
         chat = container.read(premiumChatProvider(params).notifier);
         try {
+          if (archivedMute != null) {
+            if (group) {
+              await settle(tester);
+              container.read(groupListProvider);
+              await settle(tester);
+              expect(
+                container.read(groupListProvider).requireValue.single.archived,
+                isTrue,
+              );
+            } else {
+              container.read(friendProvider).friends = [
+                {'friendshipId': 'f1', 'archived': true, 'muted': archivedMute},
+              ];
+            }
+          }
           await settle(tester);
           expect(heard, isEmpty);
           await body(tester);
@@ -72,6 +113,44 @@ void main() {
           ChatSounds.resetForTesting();
         }
       });
+    }
+
+    for (final muted in [false, true]) {
+      groupTests(
+        'an open archived chat follows its separate mute setting (muted=$muted)',
+        (tester) async {
+          await chat.sendTextMessage('from archive');
+          await settle(tester);
+          final local = container
+              .read(premiumChatProvider(params))
+              .messages
+              .firstWhere((m) => m.isMe)
+              .localId;
+          expect(heard, isEmpty);
+          socket.receive('message_ack', {'localId': local, 'id': 'saved'});
+          chat.reactToMessage('m5', '❤️');
+          socket.acks['react_to_message']!({'ok': true});
+          socket.receive(event, row(7));
+          await tester.pump();
+          expect(
+            heard,
+            muted
+                ? <ChatCue>[]
+                : [ChatCue.sent, ChatCue.reaction, ChatCue.incoming],
+          );
+          expect(
+            ChatSounds.lastOutcome(ChatCue.sent),
+            muted ? CueOutcome.quietChat : CueOutcome.requested,
+          );
+          route.isCurrent = false;
+          ChatSounds.resetForTesting();
+          ChatSounds.debugPlayer = (cue) async => heard.add(cue);
+          heard.clear();
+          socket.receive(event, row(8));
+          expect(heard, isEmpty);
+        },
+        archivedMute: muted,
+      );
     }
 
     groupTests(

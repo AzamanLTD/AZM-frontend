@@ -12,9 +12,34 @@ Future<String?> scanAtTill(BuildContext context, {required String title}) =>
       MaterialPageRoute(builder: (_) => _TillScanPage(title: title)),
     );
 
+/// A single physical unit or delivery line must never be chosen by the
+/// order in which the camera happens to return several labels.
+Future<String?> scanStockBarcode(
+  BuildContext context, {
+  required String title,
+}) => Navigator.of(context).push<String>(
+  MaterialPageRoute(
+    builder: (_) => _TillScanPage(title: title, requireSingle: true),
+  ),
+);
+
+String? singleStockCode(BarcodeCapture frame) {
+  if (frame.barcodes.length != 1) return null;
+  final code = frame.barcodes.single.rawValue;
+  if (code == null ||
+      code.isEmpty ||
+      code.length > 128 ||
+      code != code.trim() ||
+      code.contains(RegExp(r'[\x00-\x1f\x7f]'))) {
+    return null;
+  }
+  return code;
+}
+
 class _TillScanPage extends StatefulWidget {
-  const _TillScanPage({required this.title});
+  const _TillScanPage({required this.title, this.requireSingle = false});
   final String title;
+  final bool requireSingle;
 
   @override
   State<_TillScanPage> createState() => _TillScanPageState();
@@ -34,6 +59,7 @@ class _TillScanPageState extends State<_TillScanPage>
     ],
   );
   bool _done = false;
+  bool _retry = false;
 
   @override
   void dispose() {
@@ -48,13 +74,25 @@ class _TillScanPageState extends State<_TillScanPage>
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        title: Text(widget.title),
+        title: Text(_retry ? 'Show one barcode' : widget.title),
       ),
       body: MobileScanner(
         controller: _controller,
         onDetect: (capture) {
-          final text = capture.barcodes.firstOrNull?.rawValue;
-          if (_done || text == null || text.isEmpty) return;
+          if (!mounted || _done || ModalRoute.of(context)?.isCurrent != true) {
+            return;
+          }
+          final text = widget.requireSingle
+              ? singleStockCode(capture)
+              : capture.barcodes.firstOrNull?.rawValue;
+          if (text == null || text.isEmpty) {
+            if (widget.requireSingle &&
+                !_retry &&
+                capture.barcodes.isNotEmpty) {
+              setState(() => _retry = true);
+            }
+            return;
+          }
           _done = true;
           HapticFeedback.mediumImpact();
           Navigator.of(context).pop(text);

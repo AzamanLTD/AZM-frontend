@@ -318,10 +318,7 @@ class MarketplaceShareService {
             name: '${person['displayName'] ?? person['username'] ?? '—'}',
             isGroup: false,
             imageUrl: person['profilePictureUrl']?.toString(),
-            quiet:
-                row['muted'] == true ||
-                row['archived'] == true ||
-                row['blockedByMe'] == true,
+            quiet: row['muted'] == true || row['blockedByMe'] == true,
           );
         }
         cursor = body['hasMore'] == true
@@ -349,7 +346,7 @@ class MarketplaceShareService {
                 name: '${row['name'] ?? '—'}',
                 isGroup: true,
                 imageUrl: row['avatarUrl']?.toString(),
-                quiet: row['muted'] == true || row['archived'] == true,
+                quiet: row['muted'] == true,
               ),
         ],
         incomplete: false,

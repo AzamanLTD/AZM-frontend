@@ -109,6 +109,7 @@ class Parcel {
     this.price,
     this.fragile = false,
     this.next = const [],
+    this.legacyPriceMissing = false,
     this.hasCode = false,
     this.blocked = false,
     this.needsTrip = false,
@@ -133,6 +134,13 @@ class Parcel {
   final String? receiverPhone;
   final String? kilos;
   final String? price;
+  // A closed waybill may have one missing price recorded. Neither zero
+  // nor a malformed or omitted amount means the server says it is absent.
+  final bool legacyPriceMissing;
+  bool get canPrice =>
+      reviewed &&
+      state != ParcelState.unknown &&
+      (!state.over || (legacyPriceMissing && price == null));
   final bool fragile;
   final ParcelState state;
 
@@ -201,6 +209,7 @@ class Parcel {
           ? null
           : '${kilos == kilos.roundToDouble() ? kilos.toInt() : kilos} kg',
       price: readCedis(j['priceGhs']),
+      legacyPriceMissing: j.containsKey('priceGhs') && j['priceGhs'] == null,
       fragile: j['fragile'] == true,
       state: ParcelState.of(j['status']),
       next: [for (final s in readTexts(j['nextSteps'])) ParcelState.of(s)],
@@ -250,8 +259,12 @@ class ParcelStep {
   final String? by;
   final String? confirmation;
 
+  bool get priceEvent => step == 'PRICE_CHANGED' || step == 'PRICE_RECORDED';
+
   static String _said(String? step) => switch (step) {
     'CREATED' => 'Taken in',
+    'PRICE_RECORDED' => 'Price recorded',
+    'PRICE_CHANGED' => 'Price changed',
     'LOADED' => 'Put on the coach',
     'UNLOADED' => 'Taken off the coach',
     'IN_TRANSIT' => 'Left',
@@ -269,6 +282,7 @@ class ParcelStep {
 
   /// As the business sees it.
   factory ParcelStep.fromJson(Json j) => ParcelStep(
+    step: readText(j['step']),
     words: _said(readText(j['step'])),
     at: readTime(j['at']),
     note: readText(j['note']),
@@ -405,17 +419,47 @@ class ParcelApi {
     );
   }
 
-  static NewCode _coded(Json body) =>
-      (parcel: _one(body), code: readText(body['handoverCode']) ?? '—');
+  // A walk-in may already have a waybill when its response is lost.
+  // Never present an unchecked code or invite a second intake in that form.
+  Future<NewCode> takeIn(Json fields) async {
+    final result = await _api.post(_root, fields);
+    final saved = readMap(result['parcel']);
+    final parcel = Parcel.fromJson(saved);
+    final code = result['handoverCode'];
+    if (result['success'] != true ||
+        code is! String ||
+        !RegExp(r'^[0-9]{6}$').hasMatch(code) ||
+        !parcel.reviewed ||
+        parcel.number == null ||
+        parcel.businessId != _api.businessId ||
+        parcel.tripId != fields['transitTripId'] ||
+        parcel.state != ParcelState.station ||
+        saved['hasCode'] != true ||
+        saved['codeBlocked'] != false ||
+        saved['needsTrip'] != false ||
+        parcel.price == null ||
+        parcel.price != fields['priceGhs'] ||
+        double.tryParse('${saved['weightKg']}') != fields['weightKg'] ||
+        const [
+          'description',
+          'receiverName',
+          'receiverPhone',
+          'senderName',
+          'senderPhone',
+          'fragile',
+        ].any((key) => saved[key] != fields[key])) {
+      throw const FormatException(
+        'Check the waybill before taking in this parcel again.',
+      );
+    }
+    return (parcel: parcel, code: code);
+  }
 
-  Future<NewCode> takeIn(Json fields) async =>
-      _coded(await _api.post(_root, fields));
-
-  Json _reviewOf(Parcel parcel) {
+  Json _reviewOf(Parcel parcel, {bool recordingPrice = false}) {
     if (!parcel.reviewed ||
         parcel.businessId != _api.businessId ||
         parcel.state == ParcelState.unknown ||
-        parcel.state.over) {
+        (parcel.state.over && !(recordingPrice && parcel.canPrice))) {
       throw const FormatException('Open the parcel again to check the trip.');
     }
     return {
@@ -528,8 +572,21 @@ class ParcelApi {
   Future<bool> handOver(Parcel parcel, {required String? code}) =>
       _advance(parcel, ParcelState.handed, code: code);
 
-  Future<void> price(String id, String price) =>
-      _api.patch('$_root/${inPath(id)}', {'priceGhs': price});
+  Future<void> price(Parcel parcel, String price) async {
+    final review = _reviewOf(parcel, recordingPrice: true);
+    final result = await _api.patch('$_root/${inPath(parcel.id)}', {
+      ...review,
+      'priceGhs': price,
+    });
+    final saved = readMap(result['parcel']);
+    if (result['success'] != true ||
+        !_matches(saved, parcel, parcel.state) ||
+        readCedis(saved['priceGhs']) != price) {
+      throw const FormatException(
+        'Check the price on the waybill before trying again.',
+      );
+    }
+  }
 
   Future<void> move(List<Parcel> parcels, Trip trip) async {
     final departure = trip.leaves?.toUtc().toIso8601String();
@@ -767,7 +824,7 @@ class MyParcel {
           row,
           delivered: includeCode && state == ParcelState.handed,
         ),
-      ),
+      ).where((step) => !step.priceEvent).toList(growable: false),
     );
   }
 }

@@ -258,6 +258,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
+      BUILD_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
       KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
       KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -384,10 +385,12 @@ jobs:
         run: |
           set -euo pipefail
           flutter build appbundle --release \
+            --dart-define=AZAMAN_BUILD_COMMIT="$BUILD_COMMIT" \
             --dart-define=ENV=prod \
             --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"
           flutter build apk --release \
+            --dart-define=AZAMAN_BUILD_COMMIT="$BUILD_COMMIT" \
             --dart-define=ENV=prod \
             --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"
@@ -522,6 +525,7 @@ jobs:
         run: |
           set -euo pipefail
           flutter build apk --release --split-per-abi --target-platform android-arm64 \
+            --dart-define=AZAMAN_BUILD_COMMIT="$BUILD_COMMIT" \
             --dart-define=ENV=prod \
             --dart-define=GOOGLE_MAPS_API_KEY="${GOOGLE_MAPS_API_KEY:-}" \
             --dart-define=GOOGLE_SERVER_CLIENT_ID="${GOOGLE_SERVER_CLIENT_ID:-}"

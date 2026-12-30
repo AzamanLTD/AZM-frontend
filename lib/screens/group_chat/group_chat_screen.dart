@@ -16,6 +16,7 @@ import 'package:azaman/screens/susu/susu_dashboard_screen.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:azaman/widgets/premium_chat_input.dart';
+import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/safety/blocked_people.dart';
@@ -423,6 +424,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       contextId: widget.groupId,
     );
     final headerState = ref.watch(premiumChatProvider(params));
+    final thread = ref.watch(premiumChatProvider(params).notifier);
     final group = groupAsync.valueOrNull;
     final currentMember = ref.watch(authProvider.select((a) => a.user?.id));
     final reactionNames = <int, String>{
@@ -867,6 +869,36 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                   if (headerState.noLongerMember) {
                     return _NotAMember(tone: tone);
                   }
+                  final quoted = _replyToMessage;
+                  Future<bool> queueFile(
+                    ChatFileToSend file,
+                    bool first,
+                  ) async {
+                    if (!mounted ||
+                        currentMember == null ||
+                        currentMember != _myUserId ||
+                        currentMember != ref.read(authProvider).user?.id ||
+                        widget.groupId != params.contextId ||
+                        !identical(
+                          thread,
+                          ref.read(premiumChatProvider(params).notifier),
+                        ) ||
+                        ref.read(premiumChatProvider(params)).noLongerMember ||
+                        (first && quoted?.id != _replyToMessage?.id)) {
+                      return false;
+                    }
+                    final quote = first ? quoted : null;
+                    final writing = thread.sendFile(
+                      file,
+                      replyToId: quote?.id,
+                      replyToText: quote?.quoteText,
+                      replyToSenderName: quote?.senderUsername,
+                    );
+                    if (quote != null) setState(() => _replyToMessage = null);
+                    await writing;
+                    return true;
+                  }
+
                   return PremiumChatInput(
                     key: ValueKey((currentMember, widget.groupId)),
                     controller: _input,
@@ -900,20 +932,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                               setState(() => _replyToMessage = null);
                             }
                           },
-                    onSendFile: (file) {
-                      final replyTo = _replyToMessage;
-                      ref
-                          .read(premiumChatProvider(params).notifier)
-                          .sendFile(
-                            file,
-                            replyToId: replyTo?.id,
-                            replyToText: replyTo?.quoteText,
-                            replyToSenderName: replyTo?.senderUsername,
-                          );
-                      if (replyTo != null) {
-                        setState(() => _replyToMessage = null);
-                      }
-                    },
+                    onSendFile: (file) => queueFile(file, true),
+                    onQueueDocument: queueFile,
                     onTypingChanged: (isTyping) => ref
                         .read(premiumChatProvider(params).notifier)
                         .sendTyping(isTyping),
