@@ -118,12 +118,58 @@ DemoReply? safetyHandler(DemoCall call) {
     return known == null ? DemoReply.created(body) : DemoReply.ok(body);
   }
 
+  // Keys include the chat kind so matching identifiers cannot share a setting.
+  final preferences =
+      bucket.putIfAbsent('chatPreferences', () => <String, Map<String, bool>>{})
+          as Map<String, Map<String, bool>>;
+  final chat = RegExp(
+    r'^/(friends|group-chats)/([^/]+)/chat-preferences$',
+  ).firstMatch(path);
+  if (call.method == 'PUT' && chat != null) {
+    final group = chat.group(1) == 'group-chats';
+    final id = chat.group(2)!;
+    final key = '${chat.group(1)}/$id';
+    final rows = group ? DemoSeedData.groupChats() : DemoSeedData.friends();
+    if (!rows.any(
+      (row) => row[group ? 'id' : 'friendshipId'].toString() == id,
+    )) {
+      return DemoReply.error(404, 'Chat not found.', code: 'NOT_FOUND');
+    }
+    const fields = {'archived', 'muted'};
+    if (call.body.isEmpty ||
+        call.body.entries.any(
+          (e) => !fields.contains(e.key) || e.value is! bool,
+        )) {
+      return DemoReply.error(
+        400,
+        'Invalid chat preference.',
+        code: 'INVALID_BODY',
+      );
+    }
+    final updated = <String, bool>{
+      ...?preferences[key],
+      ...call.body.cast<String, bool>(),
+    };
+    preferences[key] = updated;
+    return DemoReply.ok({'success': true, ...updated});
+  }
+
+  if (call.method == 'GET' && path == '/group-chats') {
+    return DemoReply.ok({
+      'groups': [
+        for (final row in DemoSeedData.groupChats())
+          {...row, ...?preferences['group-chats/${row['id']}']},
+      ],
+    });
+  }
+
   if (call.method == 'GET' && path == '/friends') {
     return DemoReply.ok({
       'friends': [
         for (final row in DemoSeedData.friends())
           {
             ...row,
+            ...?preferences['friends/${row['friendshipId']}'],
             'blockedByMe': blocked.containsKey((row['friend'] as Map)['id']),
           },
       ],

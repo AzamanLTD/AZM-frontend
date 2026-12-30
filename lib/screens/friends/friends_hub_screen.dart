@@ -66,7 +66,7 @@ import 'package:azaman/widgets/notification_pull_down.dart';
 import 'package:azaman/widgets/stories/story_rail_snap_physics.dart';
 import 'package:azaman/router/back_layers.dart';
 
-class FriendsHubScreen extends ConsumerStatefulWidget {
+class FriendsHubScreen extends StatelessWidget {
   const FriendsHubScreen({
     super.key,
     this.showRequests = false,
@@ -82,10 +82,26 @@ class FriendsHubScreen extends ConsumerStatefulWidget {
   final bool inShell;
 
   @override
-  ConsumerState<FriendsHubScreen> createState() => _FriendsHubScreenState();
+  Widget build(BuildContext context) {
+    // A preference can finish saving while a chat opens. Keep Undo on
+    // the inbox scaffold even when that happens after the route changes.
+    return ScaffoldMessenger(
+      child: _Inbox(showRequests: showRequests, inShell: inShell),
+    );
+  }
 }
 
-class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
+class _Inbox extends ConsumerStatefulWidget {
+  const _Inbox({required this.showRequests, required this.inShell});
+
+  final bool showRequests;
+  final bool inShell;
+
+  @override
+  ConsumerState<_Inbox> createState() => _FriendsHubScreenState();
+}
+
+class _FriendsHubScreenState extends ConsumerState<_Inbox>
     with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   bool _isSearching = false;
@@ -824,6 +840,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(archiving ? 'Chat archived' : 'Chat moved back'),
+        persist: false,
+        duration: const Duration(seconds: 6),
         action: SnackBarAction(
           label: 'Undo',
           onPressed: () => _setPreference(e, archived: !archiving),
