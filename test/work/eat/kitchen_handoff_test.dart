@@ -128,6 +128,31 @@ class _DelayedKitchen extends _Kitchen {
   }
 }
 
+Map<String, dynamic> _instructions({bool review = false}) => {
+  ..._tableTicket,
+  'businessProfileId': 'eat',
+  'dineInTabId': 'tab',
+  'needsInstructionReview': review,
+  'specialInstructions': review ? 'No garnish\nNo pepper' : 'No garnish',
+};
+
+class _InstructionService extends _Kitchen {
+  final changes = <String?>[];
+  bool review = false;
+  @override
+  Future<List<KitchenTicket>> board() async => [
+    KitchenTicket.fromJson(
+      _instructions(review: review),
+      instructionReview: true,
+    ),
+  ];
+  @override
+  Future<void> instructions(KitchenTicket ticket, {String? addition}) async {
+    changes.add(addition);
+    review = addition != null;
+  }
+}
+
 class _Estimates extends _Kitchen {
   final writes = <int>[];
 
@@ -419,6 +444,145 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 500));
   }
+
+  test(
+    'instruction updates require a matching newer receipt and the same outlet',
+    () async {
+      final ticket = KitchenTicket.fromJson(
+        _instructions(),
+        instructionReview: true,
+      );
+      expect(
+        KitchenTicket.fromJson(_instructions()).canReviewInstructions,
+        isFalse,
+      );
+      final updated = _sent.add(const Duration(seconds: 1)).toIso8601String();
+      int calls = 0;
+      Map<String, dynamic> override = {};
+      final api = ApiClient(
+        client: MockClient((req) async {
+          calls++;
+          expect(req.method, 'PATCH');
+          final reading = req.url.path.endsWith('/acknowledge');
+          expect(req.headers['x-azaman-business'], 'eat');
+          expect(jsonDecode(req.body), {
+            'locationId': 'north',
+            'expectedUpdatedAt': _sent.toIso8601String(),
+            if (!reading) 'note': 'No pepper',
+          });
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'order': {
+                'id': 'a',
+                'updatedAt': updated,
+                'specialInstructions': 'No garnish\nNo pepper',
+                'needsInstructionReview': !reading,
+                ...override,
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      final service = KitchenService(api, workplaceId: 'eat', branch: 'north');
+      for (final bad in [' ', 'outside\nchange', 'X' * 491]) {
+        await expectLater(
+          service.instructions(ticket, addition: bad),
+          throwsFormatException,
+        );
+      }
+      await expectLater(
+        KitchenService(
+          api,
+          workplaceId: 'other',
+        ).instructions(ticket, addition: 'No pepper'),
+        throwsFormatException,
+      );
+      await expectLater(
+        KitchenService(
+          api,
+          branch: 'south',
+        ).instructions(ticket, addition: 'No pepper'),
+        throwsFormatException,
+      );
+      await expectLater(service.instructions(ticket), throwsFormatException);
+      expect(calls, 0);
+      await service.instructions(ticket, addition: 'No pepper');
+      await service.instructions(
+        KitchenTicket.fromJson(
+          _instructions(review: true),
+          instructionReview: true,
+        ),
+      );
+      expect(calls, 2);
+      for (final bad in <Map<String, dynamic>>[
+        {'id': 'wrong'},
+        {'needsInstructionReview': false},
+        {'specialInstructions': 'No pepper'},
+        {'updatedAt': _sent.toIso8601String()},
+      ]) {
+        override = bad;
+        await expectLater(
+          service.instructions(ticket, addition: 'No pepper'),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
+  test(
+    'a sheet opened before another cook changed the note cannot submit',
+    () async {
+      final service = _InstructionService();
+      final board = KitchenBoard(service);
+      addTearDown(board.dispose);
+      await Future<void>.delayed(Duration.zero);
+      final previous = board.state.tickets.requireValue.single;
+      service.review = true;
+      await board.refresh();
+      await board.instructions(previous, addition: 'Stale change');
+      expect(service.changes, isEmpty);
+      expect(board.state.problems['a'], contains('ticket changed'));
+      await board.start(previous);
+      expect(
+        board.state.tickets.requireValue.single.needsInstructionReview,
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('a cook must read the changed note before starting', (
+    tester,
+  ) async {
+    final service = _InstructionService();
+    await pumpKitchen(tester, service);
+    Future<void> tap(String key) async {
+      final button = find.byKey(ValueKey(key));
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('kitchen-instructions-a');
+    await tester.enterText(
+      find.byKey(const ValueKey('kitchen-note-input')),
+      'No pepper',
+    );
+    await tester.pump();
+    await tap('kitchen-note-confirm');
+    expect(service.changes, ['No pepper']);
+    expect(find.text('No garnish\nNo pepper'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kitchen-start-a')), findsNothing);
+    expect(find.byKey(const ValueKey('kitchen-estimate-a')), findsNothing);
+    await tap('kitchen-instructions-a');
+    expect(find.byKey(const ValueKey('kitchen-note-input')), findsNothing);
+    await tap('kitchen-note-confirm');
+    expect(service.changes, ['No pepper', null]);
+    expect(find.byKey(const ValueKey('kitchen-start-a')), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('an estimate waits for the refreshed ticket', (tester) async {
     final service = _Estimates();

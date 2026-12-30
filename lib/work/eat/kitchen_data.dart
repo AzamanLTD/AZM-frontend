@@ -92,6 +92,8 @@ class KitchenTicket {
     this.updatedAt,
     this.locationId,
     this.openTab = false,
+    this.instructionWorkplace,
+    this.needsInstructionReview = false,
     this.estimatedReadyAt,
     this.targetPrepMinutes,
     this.isRush = false,
@@ -115,6 +117,8 @@ class KitchenTicket {
   final DateTime? updatedAt;
   final String? locationId;
   final bool openTab;
+  final String? instructionWorkplace;
+  final bool needsInstructionReview;
   final DateTime? estimatedReadyAt;
   final int? targetPrepMinutes;
   final bool isRush;
@@ -132,6 +136,7 @@ class KitchenTicket {
   factory KitchenTicket.fromJson(
     Map<String, dynamic> j, {
     bool reviewedRelease = false,
+    bool instructionReview = false,
   }) {
     final order = j['businessOrder'] is Map
         ? Map<String, dynamic>.from(j['businessOrder'] as Map)
@@ -164,7 +169,31 @@ class KitchenTicket {
                 tab['status'] == 'OPEN' &&
                 _scopeId(tab['id']) &&
                 (j['dineInTabId'] == null || j['dineInTabId'] == tab['id']));
+    final supportsNotes =
+        instructionReview &&
+        j['needsInstructionReview'] is bool &&
+        _scopeId(j['id']) &&
+        _scopeId(j['businessProfileId']) &&
+        j.containsKey('locationId') &&
+        (j['locationId'] == null || _scopeId(j['locationId'])) &&
+        j['businessOrderId'] == null &&
+        order == null &&
+        tab is Map &&
+        tab['id'] == j['dineInTabId'] &&
+        _scopeId(tab['id']) &&
+        j['specialInstructions'] is String? &&
+        const {'NEW', 'PREPARING'}.contains(j['status']) &&
+        j['items'] is List &&
+        (j['items'] as List).every(
+          (i) =>
+              i is Map &&
+              const {'NEW', 'PREPARING', 'CANCELLED'}.contains(i['status']),
+        );
     return KitchenTicket(
+      needsInstructionReview: j['needsInstructionReview'] == true,
+      instructionWorkplace: supportsNotes
+          ? j['businessProfileId'] as String
+          : null,
       id: _s(j['id']) ?? '',
       number: (j['ticketNumber'] is num)
           ? (j['ticketNumber'] as num).toInt()
@@ -217,7 +246,15 @@ class KitchenTicket {
   int? get cookingTarget =>
       status == 'NEW' || status == 'PREPARING' ? targetPrepMinutes : null;
 
+  bool get canReviewInstructions =>
+      instructionWorkplace != null &&
+      openTab &&
+      updatedAt != null &&
+      items.any((item) => !item.isOut && !item.isDone) &&
+      (!needsInstructionReview || note != null);
+
   bool get canEstimate =>
+      !needsInstructionReview &&
       openTab &&
       id.isNotEmpty &&
       sentAt != null &&
@@ -348,6 +385,8 @@ class KitchenService {
         for (final row in all)
           KitchenTicket.fromJson(
             Map<String, dynamic>.from(row as Map),
+            instructionReview:
+                board is Map && board['instructionReview'] == true,
             reviewedRelease: board is Map && board['reviewedRelease'] == true,
           ),
       ],
@@ -375,6 +414,56 @@ class KitchenService {
       headers: _headers,
       body: {'status': status},
     );
+  }
+
+  Future<void> instructions(KitchenTicket ticket, {String? addition}) async {
+    const error = FormatException(
+      'Refresh the ticket and check the instructions.',
+    );
+    final workplace = _headers?['x-azaman-business'];
+    final acknowledging = addition == null;
+    if (!ticket.canReviewInstructions ||
+        ticket.needsInstructionReview != acknowledging ||
+        (workplace != null && ticket.instructionWorkplace != workplace) ||
+        (branch != null && branch != ticket.locationId)) {
+      throw error;
+    }
+    final prior = ticket.note?.trim() ?? '';
+    if (addition != null &&
+        (addition.trim().isEmpty ||
+            RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]').hasMatch(addition))) {
+      throw error;
+    }
+    final expected = [
+      if (prior.isNotEmpty) prior,
+      if (addition != null) addition.trim(),
+    ].join('\n');
+    if (expected.isEmpty || expected.length > 500) throw error;
+    final suffix = acknowledging ? '/acknowledge' : '';
+    final response = await _api.patch(
+      '$_base/${Uri.encodeComponent(ticket.id)}/instructions$suffix',
+      headers: _headers,
+      body: {
+        'locationId': ticket.locationId,
+        'expectedUpdatedAt': ticket.updatedAt!.toUtc().toIso8601String(),
+        if (addition != null) 'note': addition.trim(),
+      },
+    );
+    final body = jsonDecode(response.body);
+    final saved = body is Map ? body['order'] : null;
+    if (saved is! Map ||
+        body['success'] != true ||
+        saved['id'] != ticket.id ||
+        saved['specialInstructions'] != expected ||
+        saved['needsInstructionReview'] != !acknowledging) {
+      throw error;
+    }
+    final stamp = _d(saved['updatedAt']);
+    if (stamp == null ||
+        stamp.toUtc().toIso8601String() != saved['updatedAt'] ||
+        !stamp.isAfter(ticket.updatedAt!)) {
+      throw error;
+    }
   }
 
   Future<void> reviseEstimate(KitchenTicket ticket, int minutes) async {
@@ -642,8 +731,32 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
     String id,
     Future<void> Function() call, {
     bool rereadOnError = false,
+    KitchenTicket? reviewing,
   }) async {
     if (!mounted || !state.tickets.hasValue || state.busy.contains(id)) return;
+    // A dish sheet may still be open when another cook updates the ticket.
+    final current = state.tickets.requireValue
+        .where((t) => t.id == id)
+        .firstOrNull;
+    if (current == null) return;
+    if (reviewing != null) {
+      if (current.updatedAt != reviewing.updatedAt ||
+          current.instructionWorkplace != reviewing.instructionWorkplace ||
+          current.locationId != reviewing.locationId ||
+          current.needsInstructionReview != reviewing.needsInstructionReview ||
+          current.note != reviewing.note ||
+          !current.canReviewInstructions) {
+        state = state.copyWith(
+          problems: {
+            ...state.problems,
+            id: 'This ticket changed. Check the latest instructions.',
+          },
+        );
+        return;
+      }
+    } else if (current.needsInstructionReview) {
+      return;
+    }
     final access = _access;
     state = state.copyWith(
       busy: {...state.busy, id},
@@ -663,7 +776,7 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
       state = state.copyWith(
         problems: {...state.problems, id: kitchenErrorText(e)},
       );
-      if (rereadOnError) {
+      if (rereadOnError || (e is ApiException && e.statusCode == 409)) {
         _reading = false;
         await refresh();
       }
@@ -691,6 +804,16 @@ class KitchenBoard extends StateNotifier<KitchenBoardState> {
 
   Future<void> start(KitchenTicket t) =>
       _act(t.id, () => _service.setStatus(t.id, 'PREPARING'));
+
+  Future<void> instructions(KitchenTicket ticket, {String? addition}) async {
+    if (!mounted || state.stale || !ticket.canReviewInstructions) return;
+    await _act(
+      ticket.id,
+      () => _service.instructions(ticket, addition: addition),
+      rereadOnError: true,
+      reviewing: ticket,
+    );
+  }
 
   Future<void> reviseEstimate(KitchenTicket ticket, int minutes) async {
     if (!mounted || state.stale || !ticket.canEstimate) return;

@@ -155,6 +155,60 @@ void main() {
     expect(find.text('T1 · Bill requested'), findsOneWidget);
   });
 
+  testWidgets('a waiter can distinguish estimates without duplicating alerts', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    Map<String, dynamic> board(Object? dishes) => {
+      ..._body([]),
+      'estimates': [
+        {
+          'tabId': 'tab',
+          'tableName': 'Veranda',
+          'ticketId': 'k',
+          'ticketNumber': 13,
+          'readyBy': '2026-12-23T12:10:00Z',
+          'dishes': dishes,
+        },
+      ],
+    };
+    final lines = [
+      {'name': '  Jollof  ', 'quantity': 2},
+      {'name': 'Beef\n  Suya', 'quantity': 1},
+      {'name': 'Fish', 'quantity': 4},
+      {'name': 'Water', 'quantity': 1},
+    ];
+    final server = _Server()..body = board(lines);
+    await _pump(tester, server);
+    expect(
+      find.text('#13 · Your table · 2 × Jollof · 1 × Beef Suya · +2 more'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.tap(_dismiss);
+    server.body = board(lines.reversed.toList());
+    await _tick(tester);
+    expect(_open, findsNothing);
+    for (final bad in [
+      null,
+      'unknown',
+      [],
+      [
+        ...lines,
+        {'quantity': 0, 'name': 'Soup'},
+      ],
+    ]) {
+      final alert = FloorAttention.fromJson(board(bad)).alerts.single;
+      expect(alert.ticketNumber, 13);
+      expect(alert.dishSummary, isNull);
+    }
+    expect(
+      FloorAttention.fromJson({...board(lines), 'onDuty': false}).alerts,
+      isEmpty,
+    );
+  });
+
   testWidgets('each revised estimate and each ready dish alerts once', (
     tester,
   ) async {
