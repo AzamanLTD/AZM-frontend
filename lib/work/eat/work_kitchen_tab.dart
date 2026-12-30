@@ -338,6 +338,18 @@ class _WorkKitchenTabState extends ConsumerState<WorkKitchenTab> {
                 place: place,
                 onReady: () => notifier.ready(t, place: place),
                 onServed: () => notifier.served(t),
+                onInstructions: () async {
+                  final result = await showFloorSheet<String>(
+                    context,
+                    duration: duration,
+                    child: _InstructionReview(ticket: t),
+                  );
+                  if (result == null || !stillAllowed()) return;
+                  await notifier.instructions(
+                    t,
+                    addition: t.needsInstructionReview ? null : result,
+                  );
+                },
                 onEstimate: () async {
                   final minutes = await showFloorSheet<int>(
                     context,
@@ -451,6 +463,7 @@ class _TicketCard extends ConsumerWidget {
     required this.onReady,
     required this.onServed,
     required this.onEstimate,
+    required this.onInstructions,
     required this.onDish,
     this.place,
   });
@@ -462,7 +475,7 @@ class _TicketCard extends ConsumerWidget {
   final String? problem;
   final bool canManage;
   final WorkTone tone;
-  final VoidCallback onStart, onReady, onServed, onEstimate;
+  final VoidCallback onStart, onReady, onServed, onEstimate, onInstructions;
   final ValueChanged<KitchenItem> onDish;
   final String? place;
 
@@ -529,7 +542,7 @@ class _TicketCard extends ConsumerWidget {
     }
 
     final actions = <Widget>[];
-    if (canManage) {
+    if (canManage && !t.needsInstructionReview) {
       switch (t.status) {
         case 'NEW':
           actions.add(
@@ -654,6 +667,26 @@ class _TicketCard extends ConsumerWidget {
                   ),
                 ),
               ),
+            if (t.needsInstructionReview) ...[
+              const SizedBox(height: 8),
+              const WorkNote(
+                kind: WorkNoteKind.warning,
+                icon: HugeIconsStroke.alert02,
+                text:
+                    'Instructions changed. Pause preparation until the kitchen has checked the change.',
+              ),
+            ],
+            if (canManage && t.canReviewInstructions) ...[
+              const SizedBox(height: 8),
+              WorkButton(
+                key: ValueKey('kitchen-instructions-$id'),
+                label: t.needsInstructionReview
+                    ? 'Review change'
+                    : 'Add instruction',
+                kind: WorkButtonKind.quiet,
+                onTap: busy ? null : onInstructions,
+              ),
+            ],
             if (problem != null) ...[
               const SizedBox(height: 8),
               WorkNote(
@@ -694,6 +727,7 @@ class _TicketCard extends ConsumerWidget {
   Widget _dish(BuildContext context, AzamanColors colors, KitchenItem i) {
     final open =
         canManage &&
+        !ticket.needsInstructionReview &&
         !busy &&
         !i.isDone &&
         !i.isOut &&
@@ -791,4 +825,73 @@ class _Pill extends StatelessWidget {
       ],
     ),
   );
+}
+
+class _InstructionReview extends StatefulWidget {
+  const _InstructionReview({required this.ticket});
+  final KitchenTicket ticket;
+
+  @override
+  State<_InstructionReview> createState() => _InstructionReviewState();
+}
+
+class _InstructionReviewState extends State<_InstructionReview> {
+  String input = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final ticket = widget.ticket;
+    final review = ticket.needsInstructionReview;
+    final prior = ticket.note?.trim() ?? '';
+    final room = 500 - (prior.isEmpty ? 0 : prior.length + 1);
+    final valid = input.trim().isNotEmpty && input.length <= room;
+    return FloorSheetFrame(
+      children: [
+        FloorSheetTitle(
+          review ? 'Review the change' : 'Add an instruction',
+          over: ticket.title,
+          under: review
+              ? 'Check every dish with the kitchen before continuing. Acknowledging only records that you read the change.'
+              : 'This applies to the whole ticket. For urgent changes, speak to the kitchen directly too.',
+        ),
+        if (prior.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(prior, style: const TextStyle(fontWeight: FontWeight.w700)),
+        ],
+        if (!review) ...[
+          const SizedBox(height: 12),
+          if (room <= 0)
+            const Text(
+              'This ticket has no room for another note. Speak to the kitchen directly.',
+            )
+          else
+            TextField(
+              key: const ValueKey('kitchen-note-input'),
+              autofocus: true,
+              onChanged: (value) => setState(() => input = value),
+              decoration: InputDecoration(
+                labelText: 'New instruction',
+                counterText: '${input.length} / $room',
+                errorText: input.length > room
+                    ? 'Shorten this instruction.'
+                    : null,
+                filled: true,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+        ],
+        const SizedBox(height: 12),
+        WorkButton(
+          key: const ValueKey('kitchen-note-confirm'),
+          label: review ? 'I’ve read the change' : 'Send to kitchen',
+          onTap: review || valid
+              ? () => Navigator.pop(context, input.trim())
+              : null,
+        ),
+      ],
+    );
+  }
 }

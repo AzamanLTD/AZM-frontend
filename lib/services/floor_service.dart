@@ -31,6 +31,7 @@ class FloorAlert {
     this.ticketId,
     this.ticketNumber,
     this.readyBy,
+    this.dishSummary,
   });
 
   final String tabId;
@@ -42,6 +43,30 @@ class FloorAlert {
   final String? ticketId;
   final int? ticketNumber;
   final DateTime? readyBy;
+  final String? dishSummary;
+
+  // An older or partial response must not hide the confirmed time. Counting
+  // the remaining lines avoids confusing the quantity with the dish count.
+  static String? _summarize(Object? dishes) {
+    if (dishes is! List || dishes.isEmpty) return null;
+    final summary = <String>[];
+    for (final dish in dishes) {
+      if (dish is! Map) return null;
+      final count = dish['quantity'];
+      final name = dish['name'];
+      if (count is! int ||
+          count < 1 ||
+          name is! String ||
+          name.trim().isEmpty) {
+        return null;
+      }
+      if (summary.length < 2) {
+        summary.add('$count × ${name.trim().replaceAll(RegExp(r'\s+'), ' ')}');
+      }
+    }
+    if (dishes.length > 2) summary.add('+${dishes.length - 2} more');
+    return summary.join(' · ');
+  }
 }
 
 /// GET /dine-in/floor/attention: the server picks the employee and the tables.
@@ -122,6 +147,7 @@ class FloorAttention {
             ticketId: ticket,
             ticketNumber: number is int && number > 0 ? number : null,
             readyBy: time,
+            dishSummary: FloorAlert._summarize(row['dishes']),
           ),
         );
       }

@@ -373,6 +373,7 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
       if (a.kind == FloorAlertKind.estimate)
         a.ticketNumber == null ? '#—' : '#${a.ticketNumber}',
       if (a.mine) 'Your table',
+      if (a.dishSummary case final dishes?) dishes,
       if (shown.length > 1) '${shown.length - 1} more',
     ].join(' · ');
 
@@ -421,7 +422,7 @@ class _FloorAttentionBarState extends ConsumerState<FloorAttentionBar>
                                 if (detail.isNotEmpty)
                                   Text(
                                     detail,
-                                    maxLines: 1,
+                                    maxLines: a.dishSummary == null ? 1 : 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
                                       color: colors.textSecondary,
