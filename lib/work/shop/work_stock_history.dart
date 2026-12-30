@@ -55,6 +55,9 @@ String? stockNote(StockMovementLine l) => switch (l.effect) {
 };
 
 String _historyErrorText(Object e) {
+  if (e is ApiException && e.statusCode == 401) {
+    return 'Sign in again to see stock history.';
+  }
   if (e is ApiException && e.statusCode == 403) {
     return 'Your role cannot see this store’s stock history.';
   }
@@ -134,9 +137,11 @@ class _WorkStockHistoryState extends ConsumerState<WorkStockHistory> {
   String? _cursor;
   bool _busy = false;
   String? _problem;
+  ApiException? _denial;
 
   void _startFrom(StockMovementPage? first) {
     _first = first;
+    _denial = null;
     _older = const [];
     _cursor = first?.nextCursor;
     _busy = false;
@@ -162,11 +167,19 @@ class _WorkStockHistoryState extends ConsumerState<WorkStockHistory> {
         _cursor = page.nextCursor;
         _busy = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted || !identical(first, _first)) return;
       setState(() {
         _busy = false;
-        _problem = 'Older movements could not be read. Try again.';
+        if (e is ApiException && ApiClient.sessionRefusedBy(e.statusCode)) {
+          // A failed access check applies to the whole history. A retry must
+          // start at the first page and cannot reuse this account's cursor.
+          _denial = e;
+          _older = const [];
+          _cursor = null;
+        } else {
+          _problem = 'Older movements could not be read. Try again.';
+        }
       });
     }
   }
@@ -176,8 +189,9 @@ class _WorkStockHistoryState extends ConsumerState<WorkStockHistory> {
     final colors = ref.watch(themeProvider).colors;
     final key = (workplaceId: widget.workplaceId, kind: _kind);
     final page = ref.watch(stockHistoryProvider(key));
-    final first = page.valueOrNull;
+    final first = page.isLoading ? null : page.asData?.value;
     if (!identical(first, _first)) _startFrom(first);
+    final error = _denial ?? page.error;
     final rows = [...?first?.movements, ..._older];
 
     return Column(
@@ -208,12 +222,12 @@ class _WorkStockHistoryState extends ConsumerState<WorkStockHistory> {
             padding: EdgeInsets.symmetric(vertical: 32),
             child: AzLoadingRows(rows: 3),
           )
-        else if (page.hasError && first == null) ...[
+        else if (error != null) ...[
           WorkNote(
             key: const ValueKey('stock-history-problem'),
             kind: WorkNoteKind.warning,
             icon: HugeIconsStroke.wifiDisconnected01,
-            text: _historyErrorText(page.error!),
+            text: _historyErrorText(error),
           ),
           const SizedBox(height: 10),
           WorkButton(

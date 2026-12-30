@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../providers/sensory_provider.dart';
@@ -13,6 +12,17 @@ enum ChatCue { sent, reaction, incoming }
 /// even when a platform, a preference or a busy microphone prevents playback.
 abstract final class ChatSounds {
   static final _players = <ChatCue, AudioPlayer>{};
+  // The generic respectSilence preset selects the phone's ringtone stream.
+  // Use the notification volume for chat feedback and leave music playing.
+  // Ambient already mixes on iOS and follows the silent switch.
+  static final _context = AudioContext(
+    android: const AudioContextAndroid(
+      usageType: AndroidUsageType.notification,
+      contentType: AndroidContentType.sonification,
+      audioFocus: AndroidAudioFocus.none,
+    ),
+    iOS: AudioContextIOS(category: AVAudioSessionCategory.ambient),
+  );
   static final _busy = Set<Object>.identity();
   static final _recent = <(ChatCue, String?, String), DateTime>{};
   static final _last = <ChatCue, DateTime>{};
@@ -83,14 +93,7 @@ abstract final class ChatSounds {
       }
       if (!_audible || _last[cue] != at) return;
       final player = _players.putIfAbsent(cue, AudioPlayer.new);
-      // Ambient already mixes on iOS. Adding mixWithOthers there is invalid.
-      final context = AudioContextConfig(
-        respectSilence: true,
-        focus: defaultTargetPlatform == TargetPlatform.iOS
-            ? AudioContextConfigFocus.gain
-            : AudioContextConfigFocus.mixWithOthers,
-      ).build();
-      await player.play(AssetSource('audio/${cue.name}.wav'), ctx: context);
+      await player.play(AssetSource('audio/${cue.name}.wav'), ctx: _context);
       if (!_audible) await player.stop();
     } catch (_) {
       // Sound must never cancel, retry or delay the user's action.
@@ -98,8 +101,14 @@ abstract final class ChatSounds {
   }
 
   @visibleForTesting
+  static void setPlayerForTesting(ChatCue cue, AudioPlayer player) {
+    _players[cue] = player;
+  }
+
+  @visibleForTesting
   static void resetForTesting() {
     debugPlayer = null;
+    _players.clear();
     _last.clear();
     _recent.clear();
     _busy.clear();

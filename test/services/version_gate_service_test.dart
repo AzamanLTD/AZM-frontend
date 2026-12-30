@@ -9,15 +9,14 @@ import 'package:azaman/config.dart';
 import 'package:azaman/services/version_gate_service.dart';
 
 /// A server that answers only where the real one does (src/routes/health.js):
-/// GET /health at the root. Anything under /api is a 404.
+/// GET /app-version at the root. Anything under /api is a 404.
 VersionGateService _service(String? minVersion) => VersionGateService(
   client: MockClient((request) async {
-    if (request.method != 'GET' || request.url.path != '/health') {
+    if (request.method != 'GET' || request.url.path != '/app-version') {
       return http.Response('{"message":"Not found"}', 404);
     }
     return http.Response(
       jsonEncode({
-        'status': 'healthy',
         'versionGate': {
           'minVersion': minVersion,
           'updateUrl': 'https://azaman.tech/app',
@@ -34,11 +33,32 @@ void main() {
 
   test('asks the server root', () {
     expect(
+      VersionGateService.policyUri.toString(),
+      '${AppConfig.baseUrl}/app-version',
+    );
+    expect(
       VersionGateService.healthUri.toString(),
       '${AppConfig.baseUrl}/health',
     );
     expect(VersionGateService.healthUri.path, isNot(contains('/api')));
   });
+
+  for (final code in [404, 503, 429, 200]) {
+    test('policy response $code uses legacy health only on 404', () async {
+      final paths = <String>[];
+      final service = VersionGateService(
+        client: MockClient((request) async {
+          paths.add(request.url.path);
+          if (request.url.path == '/app-version') {
+            return http.Response('{"versionGate":null}', code);
+          }
+          return http.Response('{"versionGate":{"minVersion":"2.0.0"}}', 200);
+        }),
+      );
+      expect((await service.check('1.0.0')).updateRequired, code == 404);
+      expect(paths, ['/app-version', if (code == 404) '/health']);
+    });
+  }
 
   test('an old version is stopped, with the server\'s words', () async {
     final result = await _service('2.0.0').check('1.9.9');

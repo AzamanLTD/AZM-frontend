@@ -24,6 +24,7 @@ import 'package:azaman/business_stock/suppliers_screen.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/plain_error.dart';
+import 'package:azaman/services/api_client.dart' show ApiClient, ApiException;
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -68,10 +69,13 @@ class _StockScreenState extends ConsumerState<StockScreen> {
   static const _few = 6;
   bool _allLow = false;
   bool _starting = false;
+  GoodsOrders? _firstPage;
+  final _requested = <String>[];
 
   String get _id => widget.businessId;
 
   Future<void> _refresh() async {
+    _requested.clear();
     readStockAgain(ref, _id);
     ref.invalidate(suppliersProvider(_id));
     ref.invalidate(handsProvider(_id));
@@ -129,20 +133,111 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     final low = ref.watch(lowGoodsProvider(_id));
     final orders = ref.watch(goodsOrdersProvider(_id));
     final counts = ref.watch(stockCountsProvider(_id));
+    final first = orders.isLoading ? null : orders.asData?.value;
+    if (!identical(first, _firstPage)) {
+      _firstPage = first;
+      _requested.clear();
+    }
+
+    // A cursor belongs to one exact first page. Never follow a continuation
+    // without a tap or mix in rows from a prior refresh.
+    final earlier = <GoodsOrder, String>{};
+    final seen = {for (final order in first ?? const <GoodsOrder>[]) order.id};
+    final visited = <String>{};
+    var next = first?.olderOpenCursor;
+    var loading = false;
+    Object? problem;
+    var denied = false;
+    for (final cursor in _requested) {
+      if (next != cursor || !visited.add(cursor)) {
+        problem = const FormatException(
+          'The order list changed. Refresh stock.',
+        );
+        break;
+      }
+      final read = ref.watch(olderOpenOrdersProvider((_id, cursor)));
+      if (read.isLoading) {
+        loading = true;
+        break;
+      }
+      final page = read.asData?.value;
+      if (page == null) {
+        problem = read.error;
+        denied =
+            problem is ApiException &&
+            ApiClient.sessionRefusedBy(problem.statusCode);
+        break;
+      }
+      if (page.any((order) => !seen.add(order.id)) ||
+          visited.contains(page.olderOpenCursor)) {
+        problem = const FormatException(
+          'The order list changed. Refresh stock.',
+        );
+        break;
+      }
+      for (final order in page) {
+        earlier[order] = cursor;
+      }
+      next = page.olderOpenCursor;
+    }
+
+    final show = denied ? null : first;
     return SettingsPage(
       title: 'Stock',
       scrollKey: const PageStorageKey('business-stock'),
       onRefresh: _refresh,
-      upper: (context, tone, look) =>
-          _upper(tone, look, low.valueOrNull, orders.valueOrNull),
+      upper: (context, tone, look) => _upper(
+        tone,
+        look,
+        denied ? null : low.asData?.value,
+        show,
+        earlier.length,
+      ),
       lower: (context, tone, look) {
-        final l = low.valueOrNull,
-            o = orders.valueOrNull,
-            c = counts.valueOrNull;
+        final l = low.asData?.value, o = show, c = counts.asData?.value;
         if (l != null && o != null && c != null) {
-          return _lists(tone, look, l, o, c);
+          return _lists(
+            tone,
+            look,
+            l,
+            o,
+            c,
+            earlier,
+            older: next == null
+                ? null
+                : Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (problem != null)
+                          SettingsNote(plainError(problem), look: look),
+                        SettingsButton(
+                          key: const ValueKey('stock-older-open'),
+                          look: look,
+                          busy: loading,
+                          label: problem == null
+                              ? 'Show older open orders'
+                              : 'Refresh orders',
+                          onTap: loading
+                              ? null
+                              : problem != null
+                              ? _refresh
+                              : () {
+                                  final cursor = next;
+                                  if (cursor == null ||
+                                      _requested.contains(cursor)) {
+                                    return;
+                                  }
+                                  setState(() => _requested.add(cursor));
+                                },
+                        ),
+                      ],
+                    ),
+                  ),
+          );
         }
-        final error = low.error ?? orders.error ?? counts.error;
+        final error = problem ?? low.error ?? orders.error ?? counts.error;
         final reading = low.isLoading || orders.isLoading || counts.isLoading;
         return error != null && !reading
             ? Padding(
@@ -166,6 +261,7 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     SettingsLook look,
     List<LowGood>? low,
     List<GoodsOrder>? orders,
+    int added,
   ) {
     final coming = orders?.where((o) => o.state == OrderState.onTheWay).length;
     return Column(
@@ -192,6 +288,8 @@ class _StockScreenState extends ConsumerState<StockScreen> {
         Text(
           coming == null
               ? ' '
+              : added > 0
+              ? 'Also showing ${manyOf(added, 'older open order')}'
               : orders!.length >= 100
               ? 'Showing the latest 100 orders'
               : coming == 0
@@ -211,14 +309,17 @@ class _StockScreenState extends ConsumerState<StockScreen> {
     List<LowGood> low,
     GoodsOrders orders,
     List<StockCount> counts,
-  ) {
+    Map<GoodsOrder, String> earlier, {
+    required Widget? older,
+  }) {
     final may =
-        ref.watch(handsProvider(_id)).valueOrNull?.can('retail.manage') ??
+        ref.watch(handsProvider(_id)).asData?.value.can('retail.manage') ??
         false;
     final now = ref.watch(azClockProvider)();
     final coming = [
       for (final o in orders)
         if (o.open) o,
+      ...earlier.keys,
     ]..sort(_soonest);
     final active = counts.where((c) => c.open).toList();
     final open = active.firstOrNull;
@@ -292,12 +393,25 @@ class _StockScreenState extends ConsumerState<StockScreen> {
                       ?expectedWords(o, now),
                   ].join(' · '),
                   value: cedis(o.total),
-                  onTap: () =>
-                      _go(GoodsOrderScreen(businessId: _id, orderId: o.id)),
+                  onTap: () {
+                    final before = earlier[o];
+                    if (before != null) {
+                      ref.invalidate(handsProvider(_id));
+                      ref.invalidate(olderOpenOrdersProvider((_id, before)));
+                    }
+                    _go(
+                      GoodsOrderScreen(
+                        businessId: _id,
+                        orderId: o.id,
+                        openBefore: before,
+                      ),
+                    );
+                  },
                 ),
             ],
           ),
         ],
+        if (older != null) older,
         if (low.isNotEmpty) ...[
           SettingsGroupTitle('Running low', look: look),
           SettingsCard(

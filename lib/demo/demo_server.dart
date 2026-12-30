@@ -84,7 +84,7 @@ class DemoServer {
 
   /// Paths that never wait or fail, so a failure drill cannot lock the app out
   /// of its own start-up check.
-  static const Set<String> _alwaysUp = {'/health'};
+  static const Set<String> _alwaysUp = {'/health', '/app-version'};
 
   static Future<http.Response?> get(String endpoint) =>
       _serve(DemoCall(method: 'GET', endpoint: endpoint));

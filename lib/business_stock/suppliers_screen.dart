@@ -250,7 +250,7 @@ class _SupplierScreenState extends ConsumerState<SupplierScreen> {
     final s = (SupplierAccess.refused(read.error) ? null : read.valueOrNull)
         ?.where((s) => s.id == widget.supplierId)
         .firstOrNull;
-    final orders = ref.watch(goodsOrdersProvider(_id)).valueOrNull;
+    final orders = ref.watch(goodsOrdersProvider(_id)).asData?.value;
     final theirs = [
       for (final o in orders ?? const <GoodsOrder>[])
         if (o.supplier?.id == widget.supplierId) o,

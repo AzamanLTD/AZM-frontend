@@ -577,7 +577,9 @@ typedef LowGood = ({
 /// Keep quantities from the complete ledger with the page they describe.
 /// Never combine a refreshed order list with an earlier incoming balance.
 class GoodsOrders extends UnmodifiableListView<GoodsOrder> {
-  GoodsOrders._(super.source, this.incomingUnits);
+  GoodsOrders._(super.source, this.incomingUnits, this.olderOpenCursor);
+
+  final String? olderOpenCursor;
 
   final Map<String, int>? incomingUnits;
 
@@ -586,6 +588,7 @@ class GoodsOrders extends UnmodifiableListView<GoodsOrder> {
     Object? totals, {
     Object? submitted,
     bool hasSubmitted = false,
+    String? olderOpenCursor,
   }) {
     final draft = <String, int>{};
     final visible = <String, int>{};
@@ -599,8 +602,8 @@ class GoodsOrders extends UnmodifiableListView<GoodsOrder> {
         bucket[id] = (bucket[id] ?? 0) + units;
       }
     }
-    if (orders.length < 100) {
-      return GoodsOrders._(orders, Map.unmodifiable(visible));
+    if (orders.length < 100 && olderOpenCursor == null) {
+      return GoodsOrders._(orders, Map.unmodifiable(visible), null);
     }
     Map<String, int>? readTotals(Object? value) {
       if (value is! Map) return null;
@@ -636,9 +639,9 @@ class GoodsOrders extends UnmodifiableListView<GoodsOrder> {
         ) ||
         draft.keys.any((id) => !all.containsKey(id)) ||
         visible.entries.any((e) => (incoming[e.key] ?? 0) < e.value)) {
-      return GoodsOrders._(orders, null);
+      return GoodsOrders._(orders, null, olderOpenCursor);
     }
-    return GoodsOrders._(orders, Map.unmodifiable(incoming));
+    return GoodsOrders._(orders, Map.unmodifiable(incoming), olderOpenCursor);
   }
 }
 
@@ -780,17 +783,32 @@ class StockApi extends BusinessApi {
     }
   }
 
-  Future<GoodsOrders> orders() async {
-    final response = await read(_orders);
+  Future<GoodsOrders> orders({String? openBefore}) async {
+    final response = await read(
+      openBefore == null
+          ? _orders
+          : '$_orders?openBefore=${Uri.encodeQueryComponent(openBefore)}',
+    );
     final raw = _rows(response, 'purchaseOrders');
     final orders = readList(raw, GoodsOrder.read).nonNulls.toList();
+    final next = response['olderOpenCursor'];
     if (orders.length != raw.length ||
-        orders.map((order) => order.id).toSet().length != raw.length) {
+        orders.map((order) => order.id).toSet().length != raw.length ||
+        (next != null &&
+            (next is! String || next.trim().isEmpty || next == openBefore)) ||
+        (openBefore != null &&
+            (orders.length > 100 ||
+                orders.any((order) => !order.open) ||
+                (orders.isEmpty && next != null)))) {
       throw const FormatException('Check your incoming orders again.');
     }
+    // Continuations describe open orders only. The original read owns the
+    // ledger totals, which already include the orders on every older page.
+    if (openBefore != null) return GoodsOrders._(orders, null, next as String?);
     return GoodsOrders(
       orders,
       response['incomingUnits'],
+      olderOpenCursor: next as String?,
       submitted: response['submittedUnits'],
       hasSubmitted: response.containsKey('submittedUnits'),
     );
@@ -1013,9 +1031,23 @@ final supplierStatementProvider = FutureProvider.autoDispose
     });
 
 final goodsOrdersProvider = FutureProvider.autoDispose
-    .family<GoodsOrders, String>(
-      (ref, id) => ref.watch(stockApiProvider(id)).orders(),
-    );
+    .family<GoodsOrders, String>((ref, id) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return ref.watch(stockApiProvider(id)).orders();
+    });
+
+final olderOpenOrdersProvider = FutureProvider.autoDispose
+    .family<GoodsOrders, (String, String)>((ref, key) {
+      ref.watch(authProvider.select((a) => a.user?.id));
+      return ref.watch(stockApiProvider(key.$1)).orders(openBefore: key.$2);
+    });
+
+AutoDisposeFutureProvider<GoodsOrders> stockOrderPage(
+  String businessId,
+  String? before,
+) => before == null
+    ? goodsOrdersProvider(businessId)
+    : olderOpenOrdersProvider((businessId, before));
 
 final stockCountsProvider = FutureProvider.autoDispose
     .family<List<StockCount>, String>(

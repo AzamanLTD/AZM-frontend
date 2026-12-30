@@ -87,6 +87,17 @@ class _Shop extends BusinessServer {
   ];
   List<Json> suppliers = [_makola];
   bool refuseSupplierList = false;
+  bool refuseOrders = false;
+  String? nextOpen;
+  final earlier = <String, Answer>{};
+  final earlierReads = <String>[];
+
+  Answer _olderOrders(String before) {
+    earlierReads.add(before);
+    return earlier[before] ??
+        (400, {'success': false, 'message': 'Bad cursor.'});
+  }
+
   List<Json> counts = [];
   final handoverReads = <String?>[];
 
@@ -141,11 +152,18 @@ class _Shop extends BusinessServer {
       {'id': query['barcode'] == '00123' ? 'g' : 'other', 'name': 'Rice'},
     ),
     '/retail/low-stock' => (200, {'success': true, 'items': low}),
+    '/retail/purchase-orders' when refuseOrders => (
+      403,
+      {'success': false, 'message': 'No stock access.'},
+    ),
+    '/retail/purchase-orders' when query.containsKey('openBefore') =>
+      _olderOrders(query['openBefore']!),
     '/retail/purchase-orders' => (
       200,
       {
         'success': true,
         'purchaseOrders': orders,
+        if (nextOpen != null) 'olderOpenCursor': nextOpen,
         if (incomingUnits != null) 'incomingUnits': incomingUnits,
       },
     ),
@@ -352,8 +370,7 @@ Future<void> _show(WidgetTester tester, _Shop server, Widget page) => showPage(
   server,
   page,
   more: [
-    if (page is SupplierScreen || page is SuppliersScreen)
-      authProvider.overrideWith((_) => SignedInMember()),
+    authProvider.overrideWith((_) => SignedInMember()),
     azClockProvider.overrideWithValue(() => _now),
     receivingScannerProvider.overrideWithValue((_) async => server.scan),
   ],
@@ -575,6 +592,131 @@ void main() {
         await tapKey(tester, 'line-next');
         expect(byKey('line-cost'), findsOneWidget);
         expect(server.said, isEmpty);
+      },
+    );
+
+    const firstCursor = 'before a+b/c?d=4&v';
+    Json earlier(String id, [String state = 'SUBMITTED']) => _order(
+      id,
+      [_line('line-$id', 'g-rice', 'Rice', 3)],
+      more: {'status': state},
+    );
+
+    Answer prior(List<Json> rows, [String? next]) => (
+      200,
+      {'success': true, 'purchaseOrders': rows, 'olderOpenCursor': next},
+    );
+
+    Future<_Shop> pages(WidgetTester t) async {
+      final shop = _Shop();
+      shop.low.first['lowStockThreshold'] = 8;
+      shop.orders = List.generate(100, (i) => earlier('closed$i', 'RECEIVED'));
+      shop.nextOpen = firstCursor;
+      shop.incomingUnits = {'g-rice': 3};
+      shop.earlier[firstCursor] = prior([earlier('old')], 'next');
+      shop.earlier['next'] = prior([earlier('draft', 'DRAFT')]);
+      await _show(t, shop, const StockScreen(businessId: 'biz'));
+      return shop;
+    }
+
+    testWidgets(
+      'earlier orders load only on demand and leave full ledger totals intact',
+      (t) async {
+        final shop = await pages(t);
+        expect(shop.earlierReads, isEmpty);
+        expect(find.textContaining('3 on the way'), findsOneWidget);
+        await tapKey(t, 'stock-older-open');
+        expect(shop.earlierReads, [firstCursor]);
+        expect(byKey('order-old'), findsOneWidget);
+        expect(byKey('order-draft'), findsNothing);
+        await tapKey(t, 'stock-older-open');
+        expect(shop.earlierReads, [firstCursor, 'next']);
+        expect(byKey('order-old'), findsOneWidget);
+        expect(byKey('order-draft'), findsOneWidget);
+        expect(byKey('stock-older-open'), findsNothing);
+        expect(find.textContaining('3 on the way'), findsOneWidget);
+        expect(shop.said, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'an older delivery opens against its own page and can be received',
+      (t) async {
+        final shop = await pages(t);
+        await tapKey(t, 'stock-older-open');
+        await tapKey(t, 'order-old');
+        expect(shop.earlierReads, [firstCursor, firstCursor]);
+        expect(find.text('PO-0000old'), findsOneWidget);
+        await tapKey(t, 'order-came');
+        await tapKey(t, 'receive-everything');
+        await tapKey(t, 'paid-no');
+        // The receipt becomes visible on the refreshed first page.
+        shop.orders = [earlier('old')];
+        shop.nextOpen = null;
+        await tapKey(t, 'receive-next');
+        expect(shop.last.path, '/retail/purchase-orders/old');
+        expect(shop.last.body, {'status': 'RECEIVED'});
+        expect(byKey('order-old'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a denied continuation withdraws older orders and first-page actions',
+      (t) async {
+        final shop = await pages(t);
+        await tapKey(t, 'stock-older-open');
+        shop.earlier['next'] = (
+          403,
+          {'success': false, 'message': 'Access denied'},
+        );
+        await tapKey(t, 'stock-older-open');
+        expect(byKey('order-old'), findsNothing);
+        expect(byKey('stock-order'), findsNothing);
+        expect(byKey('stock-older-open'), findsNothing);
+        expect(find.textContaining('3 on the way'), findsNothing);
+        expect(shop.said, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'a revoked worker cannot open a cached delivery from an older page',
+      (t) async {
+        final shop = await pages(t);
+        await tapKey(t, 'stock-older-open');
+        shop.earlier[firstCursor] = (
+          403,
+          {'success': false, 'message': 'Access denied'},
+        );
+        await tapKey(t, 'order-old');
+        expect(byKey('order-came'), findsNothing);
+        expect(byKey('order-send'), findsNothing);
+        expect(find.text('PO-0000old'), findsNothing);
+        expect(shop.said, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'the app rejects overlapping pages, closed rows and repeated cursors',
+      (t) async {
+        final shop = await pages(t);
+        final api = StockApi(shop.client, 'biz');
+        for (final invalid in [
+          prior([earlier('old', 'RECEIVED')]),
+          prior([earlier('old')], firstCursor),
+          prior([earlier('old'), earlier('old')]),
+          prior([], 'next'),
+        ]) {
+          shop.earlier[firstCursor] = invalid;
+          await expectLater(
+            api.orders(openBefore: firstCursor),
+            throwsFormatException,
+          );
+        }
+        shop.earlier[firstCursor] = prior([earlier('closed0')]);
+        await tapKey(t, 'stock-older-open');
+        expect(byKey('order-closed0'), findsNothing);
+        expect(find.text('Refresh orders'), findsOneWidget);
+        expect(shop.said, isEmpty);
       },
     );
 
@@ -971,6 +1113,69 @@ void main() {
         expect(find.text('It is on the shelf.'), findsNothing);
       });
     }
+
+    testWidgets(
+      'denying a receipt withdraws the pending review and prevents an expense',
+      (t) async {
+        final shop = await open(t, [traced()]);
+        await tapKey(t, 'receive-line-l1');
+        await typeIn(t, 'receive-batch-l1', 'Lot 8');
+        await tapKey(t, 'receive-everything');
+        await tapKey(t, 'paid-yes');
+        shop.refuse = (403, 'FORBIDDEN', 'You cannot receive this delivery.');
+        await tapKey(t, 'receive-next');
+        expect(shop.said, hasLength(1));
+        expect(find.textContaining('Access changed.'), findsOneWidget);
+        expect(find.textContaining('Makola Traders'), findsNothing);
+        expect(byKey('receive-next'), findsNothing);
+        expect(byKey('paid-yes'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a denied recovery read cannot confirm a lost receipt or book an expense',
+      (t) async {
+        final shop = await open(t, [_line('l1', 'g', 'Rice', 5)]);
+        await tapKey(t, 'receive-everything');
+        await tapKey(t, 'paid-yes');
+        shop.loseAnswer = true;
+        shop.refuseOrders = true;
+        await tapKey(t, 'receive-next');
+        expect(shop.said, hasLength(1));
+        expect(find.textContaining('Access changed.'), findsOneWidget);
+        expect(byKey('receive-next'), findsNothing);
+        expect(find.text('It is on the shelf.'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a denied order refresh hides the open batch form, order and stock list',
+      (t) async {
+        final shop = await open(t, [traced()]);
+        await tapKey(t, 'receive-line-l1');
+        await typeIn(t, 'receive-batch-l1', 'Lot 8');
+        final scope = ProviderScope.containerOf(
+          t.element(find.byType(ReceiveSteps)),
+          listen: false,
+        );
+        shop.refuseOrders = true;
+        scope.invalidate(goodsOrdersProvider('biz'));
+        await settle(t);
+        expect(byKey('receive-batch-l1'), findsNothing);
+        expect(byKey('receive-everything'), findsNothing);
+        expect(find.textContaining('Lot 8'), findsNothing);
+        expect(find.textContaining('Access changed.'), findsOneWidget);
+        await t.pageBack();
+        await settle(t);
+        expect(byKey('order-came'), findsNothing);
+        expect(byKey('order-send'), findsNothing);
+        expect(find.textContaining('Makola Traders'), findsNothing);
+        await t.pageBack();
+        await settle(t);
+        expect(byKey('order-1'), findsNothing);
+        expect(shop.said, isEmpty);
+      },
+    );
 
     testWidgets('everything came and was paid: two taps and one expense', (
       tester,

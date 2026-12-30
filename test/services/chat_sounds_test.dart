@@ -1,8 +1,27 @@
 import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/services/chat_sounds.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _CuePlayer extends Fake implements AudioPlayer {
+  final plays = <(Source, AudioContext?)>[];
+
+  @override
+  Future<void> play(
+    Source source, {
+    double? volume,
+    double? balance,
+    AudioContext? ctx,
+    Duration? position,
+    PlayerMode? mode,
+  }) async {
+    plays.add((source, ctx));
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -16,6 +35,38 @@ void main() {
   tearDown(() {
     ChatSounds.resetForTesting();
     AzSensory.soundEnabled = original;
+  });
+
+  test('Android plays bundled chat feedback at notification volume', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    ChatSounds.debugPlayer = null;
+    final sent = _CuePlayer();
+    final reaction = _CuePlayer();
+    ChatSounds.setPlayerForTesting(ChatCue.sent, sent);
+    ChatSounds.setPlayerForTesting(ChatCue.reaction, reaction);
+
+    ChatSounds.sent(threadKey: 'friend:a', messageId: 'confirmed');
+    ChatSounds.sent(threadKey: 'friend:a', messageId: 'confirmed');
+    ChatSounds.reaction();
+    for (final (player, path) in [
+      (sent, 'audio/sent.wav'),
+      (reaction, 'audio/reaction.wav'),
+    ]) {
+      final (source, context) = player.plays.single;
+      expect((source as AssetSource).path, path);
+      final key = '${AudioCache.instance.prefix}$path';
+      final data = await rootBundle.load(key);
+      expect(Uint8List.sublistView(data), File(key).readAsBytesSync());
+      expect(
+        context!.toJson()['usageType'],
+        AndroidUsageType.notification.value,
+      );
+      expect(context.android.contentType, AndroidContentType.sonification);
+      expect(context.android.audioFocus, AndroidAudioFocus.none);
+      expect(context.iOS.category, AVAudioSessionCategory.ambient);
+      expect(context.iOS.options, isEmpty);
+    }
   });
 
   test('Android, Apple and chat bundle the same incoming sound', () {
