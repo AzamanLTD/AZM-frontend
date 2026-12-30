@@ -73,6 +73,7 @@ class _Server {
     headers: {'content-type': 'application/json; charset=utf-8'},
   );
 
+  Map<String, dynamic> ticketChanges = {};
   Map<String, dynamic> _ticket(List<String> seats, String name) => {
     'bookingId': 'bk-1',
     'bookingRef': 'TRN-1A2B3C4D',
@@ -87,6 +88,7 @@ class _Server {
     ],
     'buyerName': name,
     'totalGhs': '${150 * seats.length}.00',
+    ...ticketChanges,
   };
 
   Future<http.Response> _answer(http.Request req) async {
@@ -455,6 +457,46 @@ void main() {
       expect(desk.problem, contains('already sold'));
       expect(desk.problem, contains('Nothing was sold'));
     });
+
+    for (final mismatch in <String, dynamic>{
+      'bookingId': 'other',
+      'buyerName': 'Another passenger',
+      'status': 'CANCELLED',
+      'currency': 'USD',
+      'seats': [
+        {'seatId': 'W2'},
+      ],
+      'totalGhs': '160.00',
+      'departureAt': '2026-12-24T07:00:00.000Z',
+    }.entries) {
+      test(
+        'a different ${mismatch.key} needs reconciliation before issuing a ticket',
+        () async {
+          server.ticketChanges = {mismatch.key: mismatch.value};
+          final desk = RideCounterDesk();
+          addTearDown(desk.dispose);
+          await desk.sell(
+            server.service,
+            tripId: 'trip-1',
+            seats: ['W1'],
+            buyerName: 'Esi Owusu',
+            buyerPhone: '',
+            total: 15000,
+            departureAt: DateTime.utc(2026, 12, 24, 6),
+          );
+          expect(desk.ticket, isNull);
+          expect(desk.unsure, isNotNull);
+          await desk.check(server.service, canSeeManifest: true);
+          expect(desk.ticket, isNull);
+          expect(desk.unsure, isNotNull);
+          server.ticketChanges = {};
+          await desk.check(server.service, canSeeManifest: true);
+          expect(desk.ticket?.seats, ['W1']);
+          expect(desk.unsure, isNull);
+          expect(server.to('/counter/sales'), hasLength(1));
+        },
+      );
+    }
 
     test('no answer is not known; the check finds the ticket', () async {
       final desk = await sell('lost');
