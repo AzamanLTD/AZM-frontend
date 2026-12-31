@@ -49,6 +49,11 @@ class BusinessTide extends StatefulWidget {
   final Widget child;
   @override
   State<BusinessTide> createState() => BusinessTideState();
+
+  /// The receiving page marks its real header-to-content seam. This is
+  /// measured after layout, including safe areas and scaled text.
+  static GlobalKey? sheetKeyOf(BuildContext context) =>
+      context.findAncestorStateOfType<BusinessTideState>()?._sheet;
 }
 
 class BusinessTideState extends State<BusinessTide>
@@ -61,6 +66,8 @@ class BusinessTideState extends State<BusinessTide>
         widget.hideMark.value = false;
       }
     });
+  final _sheet = GlobalKey();
+  double? _sheetLevel;
   Rect? _from, _to;
   WelcomeMark? _mark;
   VoidCallback? _next;
@@ -92,6 +99,19 @@ class BusinessTideState extends State<BusinessTide>
       final stack = context.findRenderObject();
       if (stack is RenderBox) _to = _bounds(widget.destination, stack);
       if (_to == null) widget.hideMark.value = false;
+      // The collapsing header replaces its estimated extent on frame two.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_active || stack is! RenderBox || !stack.hasSize) {
+          return;
+        }
+        final edge = _bounds(_sheet, stack);
+        if (edge == null || stack.size.height <= 0) return;
+        // The marked edge begins where the header gives way to the sheet.
+        final y = edge.top;
+        if (y > 0 && y < stack.size.height) {
+          _sheetLevel = y / stack.size.height;
+        }
+      });
     });
     setState(() {});
   }
@@ -106,6 +126,7 @@ class BusinessTideState extends State<BusinessTide>
       _mark = null;
       _from = null;
       _to = null;
+      _sheetLevel = null;
     });
     next?.call();
   }
@@ -152,15 +173,26 @@ class BusinessTideState extends State<BusinessTide>
                         _to ?? _from,
                         Curves.easeInOutCubicEmphasized.transform(t),
                       )!;
+                // Settle on the actual sheet while its contents appear.
+                // A destination with no visible seam keeps the full drain.
+                final target = _sheetLevel;
+                final alpha = target == null
+                    ? 1.0
+                    : 1 -
+                          const Interval(
+                            .48,
+                            .96,
+                            curve: Curves.easeInOut,
+                          ).transform(t);
                 return Stack(
                   fit: StackFit.expand,
                   children: [
                     CustomPaint(
                       key: const Key('welcome-drain'),
                       painter: BusinessWater(
-                        level: -.06 + 1.13 * progress,
-                        ink: _mark!.ink,
-                        paper: _mark!.paper,
+                        level: -.06 + ((target ?? 1.07) + .06) * progress,
+                        ink: _mark!.ink.withValues(alpha: alpha),
+                        paper: _mark!.paper.withValues(alpha: alpha),
                         energy: math.sin(t * math.pi),
                         phase: t,
                       ),

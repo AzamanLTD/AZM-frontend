@@ -115,6 +115,11 @@ void main() {
         tester,
       ) async {
         await _pumpHome(tester, category: wire);
+        final sheet = tester.widget<Material>(
+          find.byKey(const ValueKey('marketplace-water-sheet')),
+        );
+        expect(sheet.type, MaterialType.transparency);
+        expect(sheet.clipBehavior, Clip.none);
         expect(find.byKey(ValueKey('entrance-hero-${v.name}')), findsOneWidget);
         expect(find.byKey(ValueKey('entrance-chips-${v.name}')), findsNothing);
         expect(

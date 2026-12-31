@@ -1470,8 +1470,8 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     Color lower,
     Widget child,
   ) {
-    // The root keeps its soft join behind the moving edge. A vertical
-    // already has a rounded join, so its two halves meet at the panel edge.
+    // Paint the join behind the tide. A fixed clip here cuts the moving
+    // sheet off at the corners when entering or changing a vertical.
     final surface = Stack(
       fit: StackFit.expand,
       children: [
@@ -1492,6 +1492,20 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
               ),
             ),
           ),
+        if (vertical != null)
+          Positioned.fill(
+            child: ColoredBox(
+              color: panel,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: lower,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(32),
+                  ),
+                ),
+              ),
+            ),
+          ),
         Positioned.fill(
           child: ToneTide(
             upper: panel,
@@ -1503,16 +1517,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
       ],
     );
     if (vertical == null) return surface;
-    return ColoredBox(
-      color: panel,
-      child: Material(
-        color: lower,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
-        clipBehavior: Clip.antiAlias,
-        // The finish keeps its own layer: a tap or a loading row in the page
-        // does not draw its grain again.
-        child: PrintField(child: RepaintBoundary(child: surface)),
-      ),
+    return Material(
+      key: const ValueKey('marketplace-water-sheet'),
+      type: MaterialType.transparency,
+      child: PrintField(child: RepaintBoundary(child: surface)),
     );
   }
 

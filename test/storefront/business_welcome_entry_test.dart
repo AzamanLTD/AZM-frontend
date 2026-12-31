@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/storefront/widgets/business_tide.dart';
 
 import 'package:azaman/marketplace/fuel/pump_note_page.dart';
 import 'package:azaman/marketplace/fuel/station_page.dart';
@@ -150,13 +152,16 @@ Future<ValueNotifier<int>> _open(
   bool paused = false,
   bool preview = false,
   bool fromProfile = false,
+  Future<Map<String, dynamic>?>? style,
   String? vertical,
   String? productId,
   String? stationId,
   List<BusinessLocation> stations = const [],
 }) async {
-  await tester.binding.setSurfaceSize(const Size(390, 844));
-  addTearDown(() => tester.binding.setSurfaceSize(null));
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = const Size(390, 844);
+  addTearDown(tester.view.reset);
   final client = _Client(category);
   final service = _Service(client, category, paused, vertical, stations);
   final revision = ValueNotifier(0);
@@ -170,7 +175,9 @@ Future<ValueNotifier<int>> _open(
           StorefrontService(apiClient: client),
         ),
         storefrontExperienceProvider.overrideWith(
-          (ref, id) async => fromProfile && id == _profileId
+          (ref, id) async => style != null
+              ? await style
+              : fromProfile && id == _profileId
               ? {
                   'welcome': {
                     'version': 1,
@@ -235,6 +242,30 @@ void main() {
     ('LOGISTICS', 'View the operator'),
     ('FUEL', 'Browse stations'),
   ]) {
+    testWidgets('a $category without Studio styling welcomes by default', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        category: category,
+        published: false,
+        stations: [station('main')],
+      );
+      final welcome = tester.widget<BusinessWelcome>(
+        find.byType(BusinessWelcome),
+      );
+      expect(welcome.template, 'signature');
+      expect(welcome.motion, 'settle');
+      expect(welcome.browseLabel, browse);
+      await tester.tap(find.text(browse));
+      await _frames(tester);
+      expect(find.byType(BusinessWelcome), findsNothing);
+      final mark = find.byKey(const Key('business-header-mark'));
+      expect(mark, findsOneWidget);
+      expect(tester.getCenter(mark).dx, closeTo(195, 1));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets(
       'the published marketplace welcome reaches the branded header for $category',
       (tester) async {
@@ -258,6 +289,26 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'slow Studio reads keep the default and do not hide services or reopen the store',
+    (tester) async {
+      final style = Completer<Map<String, dynamic>?>();
+      await _open(tester, published: false, style: style.future);
+      await _frames(tester);
+      final welcome = tester.widget<BusinessWelcome>(
+        find.byType(BusinessWelcome),
+      );
+      expect(welcome.template, 'signature');
+      expect(welcome.choices, hasLength(2));
+      await tester.tap(find.text('Browse the menu'));
+      await _frames(tester);
+      style.complete({'welcome': null});
+      await _frames(tester);
+      expect(find.byType(BusinessWelcome), findsNothing);
+      expect(find.byKey(const Key('eat-section-rail')), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'See the station welcomes the chosen outlet and routes its request there',
@@ -303,9 +354,7 @@ void main() {
     });
   }
 
-  testWidgets('the station directory respects a disabled welcome', (
-    tester,
-  ) async {
+  testWidgets('the default welcome keeps the selected station', (tester) async {
     await _open(
       tester,
       category: 'FUEL',
@@ -313,6 +362,9 @@ void main() {
       published: false,
       stations: [station('main'), station('east')],
     );
+    expect(find.byType(BusinessWelcome), findsOneWidget);
+    await tester.tap(find.text('Browse stations'));
+    await _frames(tester);
     expect(
       tester.widget<StationPage>(find.byType(StationPage)).stationId,
       'east',
@@ -336,6 +388,15 @@ void main() {
       final target = find.byKey(const Key('business-header-mark'));
       expect(target, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 360));
+      final drain =
+          tester
+                  .widget<CustomPaint>(find.byKey(const Key('welcome-drain')))
+                  .painter!
+              as BusinessWater;
+      final seam = tester.getTopLeft(
+        find.byKey(const Key('storefront-sheet-water')),
+      );
+      expect(drain.level * 844, closeTo(seam.dy, 2));
       final landed = tester.getRect(flight);
       expect((landed.center - tester.getCenter(target)).distance, lessThan(8));
       await tester.pump(const Duration(milliseconds: 80));
@@ -352,7 +413,6 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final (reason, published, paused, preview) in [
-    ('without a published welcome', false, false, false),
     ('while paused by the owner', true, true, false),
     ('in the editor preview', true, false, true),
   ]) {

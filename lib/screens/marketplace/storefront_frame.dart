@@ -27,7 +27,9 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/storefront/widgets/business_tide.dart';
 import 'package:azaman/theme/merchant_identity.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:azaman/widgets/az_squircle.dart' show azSquircle;
 import 'package:azaman/visual/az_tier.dart';
@@ -231,7 +233,15 @@ class StorefrontFrame extends ConsumerWidget {
     final theme = ref.watch(themeProvider);
     final base = StorefrontTones.of(theme);
     final paper = componentBackground;
-    final headerFill = headerBackground;
+    // A custom template may use a single paper for the whole store. Give
+    // its header a distinct tone so the two moving crests stay visible.
+    final headerFill = paper != null && paper == headerBackground
+        ? Color.lerp(
+            paper,
+            paper.computeLuminance() > .45 ? Colors.black : Colors.white,
+            .14,
+          )
+        : headerBackground;
     AzamanColors on(Color fill) => ThemeProvider.getColors(
       ThemeData.estimateBrightnessForColor(fill) == Brightness.dark
           ? AzamanTheme.dark
@@ -386,7 +396,7 @@ class _Header extends ConsumerWidget {
 
     return Padding(
       key: const Key('storefront-header'),
-      padding: EdgeInsets.only(bottom: frame.designed ? 6 : AzSpace.lg),
+      padding: EdgeInsets.zero,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -545,6 +555,21 @@ class _Header extends ConsumerWidget {
               separatorBuilder: (_, __) => const SizedBox(width: AzSpace.sm),
               itemBuilder: (_, i) =>
                   _ActionPill(action: actions[i], colors: colors),
+            ),
+          ),
+          // The moving edge and the menu are one continuous lower surface.
+          // Keep both crests inside the header as it collapses into the pill.
+          SizedBox(
+            key: BusinessTide.sheetKeyOf(context),
+            height: frame.designed ? 10 : 34,
+            child: CustomPaint(
+              key: const Key('storefront-sheet-water'),
+              painter: StoreWaterline(
+                front: tones.lowerFill,
+                rear: Color.lerp(tones.upperFill, tones.lowerFill, .55)!,
+                swell: full ? math.sin(progress * math.pi) : 0,
+                strength: frame.designed ? .21 : .68,
+              ),
             ),
           ),
         ],
@@ -1332,54 +1357,21 @@ class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
               onMeasured: _onHeaderMeasured,
             ),
           ),
-          // Flatten the two corners as the lower layer meets the bar.
-          // Keep the menu itself outside the per-scroll rebuild.
-          AnimatedBuilder(
-            animation: _controller,
-            builder: (context, child) {
-              final gap =
-                  (_maxExtent ?? 280) -
-                  minExtent -
-                  (_controller.hasClients ? _controller.offset : 0);
-              final radius = frame.designed
-                  ? 0.0
-                  : gap.clamp(0.0, AzRadius.xxl).toDouble();
-              return DecoratedSliver(
-                key: const Key('storefront-lower-area'),
-                decoration: BoxDecoration(
-                  color: tones.lowerFill,
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(radius),
-                  ),
-                ),
-                sliver: child!,
-              );
-            },
-            child: SliverMainAxisGroup(
+          DecoratedSliver(
+            key: const Key('storefront-lower-area'),
+            decoration: BoxDecoration(
+              color: tones.lowerFill,
+              borderRadius: BorderRadius.zero,
+            ),
+            sliver: SliverMainAxisGroup(
               slivers: [
                 if (frame.pinnedBuilder != null)
                   PinnedHeaderSliver(
                     child: HomePanelScope(
                       colors: tones.lower,
-                      child: AnimatedBuilder(
-                        animation: _controller,
+                      child: ColoredBox(
+                        color: tones.lowerFill,
                         child: frame.pinnedBuilder!(context, tones.lower),
-                        builder: (context, child) {
-                          final gap =
-                              (_maxExtent ?? 280) -
-                              minExtent -
-                              (_controller.hasClients
-                                  ? _controller.offset
-                                  : 0.0);
-                          return ColoredBox(
-                            color: Color.lerp(
-                              tones.lowerFill,
-                              tones.upperFill,
-                              (gap / AzRadius.xxl).clamp(0.0, 1.0),
-                            )!,
-                            child: child,
-                          );
-                        },
                       ),
                     ),
                   ),
@@ -1471,6 +1463,14 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
           return Stack(
             fit: StackFit.expand,
             children: [
+              Positioned.fill(
+                child: ToneTide(
+                  upper: header.tones.upperFill,
+                  lower: header.tones.lowerFill,
+                  fromBottom: frame.designed ? 5 : 17,
+                  anchor: true,
+                ),
+              ),
               ClipRect(
                 child: OverflowBox(
                   alignment: Alignment.topCenter,

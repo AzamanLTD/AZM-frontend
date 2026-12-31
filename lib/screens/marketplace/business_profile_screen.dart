@@ -217,52 +217,63 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       return null;
     }
     final member = ref.read(authProvider).user?.id;
-    try {
-      StoreWelcome? welcome = widget.publishedWelcome;
-      if (welcome == null) {
-        if (widget.publishedDesign != null) return null;
+    // Resolve style independently of service eligibility. Older Studio
+    // documents omitted the style entirely, including when switched off.
+    Future<StoreWelcome> style() async {
+      if (widget.publishedWelcome case final config?) return config;
+      if (widget.publishedDesign != null) return StoreWelcome.standard;
+      try {
         final source = storefrontExperienceProvider(b.id);
-        // Keep the existing design read alive for the eventual store.
         ref.listenManual(source, (_, __) {});
-        welcome = StoreWelcome.fromExperience(await ref.read(source.future));
+        final data = await ref.read(source.future);
+        return StoreWelcome.fromExperience(data) ?? StoreWelcome.standard;
+      } catch (_) {
+        return StoreWelcome.standard;
       }
-      if (welcome == null || !mounted) return null;
-      _logoLeft = welcome.logoLeft;
-      final live = await experience;
-      if (!mounted || live == null || live.pausedByOwner != false) return null;
-      final category = (live.vertical ?? b.category).toUpperCase();
-      // Station inventory and requests belong only to primary Fuel businesses.
-      // A secondary offering must not switch either side of that boundary.
-      if ((category == 'FUEL') != (b.category.toUpperCase() == 'FUEL')) {
-        return null;
-      }
-      if (!const {
-        'FOOD_BEVERAGE',
-        'RESTAURANT',
-        'RETAIL',
-        'HOSPITALITY',
-        'LOGISTICS',
-        'TRANSIT',
-        'FUEL',
-      }.contains(category)) {
-        return null;
-      }
-      if (category == 'FOOD_BEVERAGE' || category == 'RESTAURANT') {
-        if (member != null) {
-          ref.listenManual(myDineInTabsProvider, (_, __) {});
-          final tabs = await ref.read(myDineInTabsProvider.future);
-          if (!mounted || eatTabAt(b, tabs) != null) return null;
-        }
-      }
-      if (!mounted || _arrived || ref.read(authProvider).user?.id != member) {
-        return null;
-      }
-      _storeExperience = live;
-      return welcome;
-    } catch (_) {
+    }
+
+    final appearance = style().timeout(
+      const Duration(milliseconds: 850),
+      onTimeout: () => StoreWelcome.standard,
+    );
+    final live = await experience;
+    if (!mounted || live?.pausedByOwner == true) return null;
+    final category = (live?.vertical ?? b.category).toUpperCase();
+    // Station inventory and requests belong only to primary Fuel businesses.
+    if ((category == 'FUEL') != (b.category.toUpperCase() == 'FUEL')) {
       return null;
     }
+    if (!const {
+      'FOOD_BEVERAGE',
+      'RESTAURANT',
+      'RETAIL',
+      'HOSPITALITY',
+      'LOGISTICS',
+      'TRANSIT',
+      'FUEL',
+    }.contains(category)) {
+      return null;
+    }
+    _storeExperience = live;
+    if ((category == 'FOOD_BEVERAGE' || category == 'RESTAURANT') &&
+        member != null) {
+      try {
+        ref.listenManual(myDineInTabsProvider, (_, __) {});
+        final tabs = await ref.read(myDineInTabsProvider.future);
+        if (!mounted || eatTabAt(b, tabs) != null) return null;
+      } catch (_) {
+        // A failed tab read cannot grant service or suppress the entrance.
+        _arrivalBrowseOnly = true;
+      }
+    }
+    final welcome = await appearance;
+    if (!mounted || _arrived || ref.read(authProvider).user?.id != member) {
+      return null;
+    }
+    return welcome;
   }
+
+  bool _arrivalBrowseOnly = false;
 
   void _enter(BusinessProfile b, ArrivalAction action) {
     if (_arrived || !mounted || _arrival == null) return;
@@ -502,7 +513,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final service = _service;
     // Alongside the business read, never awaited by it: the page opens on
     // the category's experience if this has not answered yet.
-    final experience = service.getStoreExperience(widget.bizId);
+    final experience = service
+        .getStoreExperience(widget.bizId)
+        .catchError((Object _) => null);
     try {
       final business = await service.getBusinessByBizId(widget.bizId);
       if (business == null) {
@@ -514,10 +527,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         return;
       }
       if (!mounted) return;
-      final welcome = _readWelcome(
-        business,
-        experience,
-      ).timeout(const Duration(milliseconds: 1200), onTimeout: () => null);
+      _arrivalBrowseOnly = false;
+      final welcome = _readWelcome(business, experience);
       // Locations are non-critical — failure shouldn't blank the page.
       List<BusinessLocation> locations = const [];
       _stationsFailed = false;
@@ -536,7 +547,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _stations = const [];
         _stationsFailed = true;
       }
-      final arrival = await welcome;
+      // Time spent fetching the locations should not consume the grace
+      // period for the welcome. Never interrupt an already visible page.
+      final arrival = await welcome.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {
+          // A slow style or availability read must not skip the opening or
+          // authorize an action. Never replace a visible page when it arrives.
+          _arrivalBrowseOnly = true;
+          return widget.publishedWelcome ?? StoreWelcome.standard;
+        },
+      );
       if (!mounted) return;
       setState(() {
         _arrival = _arrived ? null : arrival;
@@ -2483,6 +2504,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     if (_arrival case final config?) {
       return StoreArrival(
         source: _welcomeSource,
+        browseOnly:
+            _arrivalBrowseOnly || _storeExperience?.pausedByOwner != false,
         config: config,
         business: _experienceBusiness,
         stations: _welcomeStations(business),

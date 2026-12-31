@@ -292,7 +292,6 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     final code = rendered?.business.bizId;
     if (!widget.sectionsOnly &&
         rendered != null &&
-        (rendered.presentation != null || rendered.welcome != null) &&
         code != null &&
         code.trim().isNotEmpty) {
       return BusinessProfileScreen(

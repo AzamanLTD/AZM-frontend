@@ -16,6 +16,7 @@
 // menu fetch that decides hasCatalog). No global client, no network.
 // =============================================================================
 
+import '../../support/enter_store.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -83,7 +84,7 @@ class _ProfileService extends BusinessService {
   }) async => (invoices: <BusinessInvoice>[], hasMore: false, nextCursor: null);
 }
 
-BusinessProfile _business() => BusinessProfile(
+BusinessProfile _business() => const BusinessProfile(
   id: 'biz-1',
   bizId: 'BIZ-TEST01',
   businessName: 'Makola Fresh Market',
@@ -148,6 +149,7 @@ Future<void> _pumpScreen(WidgetTester tester, {_MenuClient? client}) async {
 Future<void> _pumpToLiveHero(WidgetTester tester) async {
   for (var i = 0; i < 30; i++) {
     await tester.pump(const Duration(milliseconds: 10));
+    await enterStoreIfOffered(tester);
     if (find.byType(ProfileJoystick).evaluate().isNotEmpty) break;
   }
   expect(

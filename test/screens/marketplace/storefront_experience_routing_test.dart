@@ -15,6 +15,7 @@
 //   • menu rows carry the server's cedi price from the storefront read.
 // =============================================================================
 
+import '../../support/enter_store.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -260,6 +261,7 @@ Future<ProviderContainer> _pump(
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
+  await enterStoreIfOffered(tester);
   return ProviderScope.containerOf(
     tester.element(find.byType(BusinessProfileScreen, skipOffstage: false)),
   );

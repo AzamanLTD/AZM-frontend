@@ -11,6 +11,7 @@
 // and write PNGs to docs/screenshots/eat/.
 // =============================================================================
 
+import '../support/enter_store.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'catalogue_connection.dart';
@@ -334,6 +335,7 @@ Future<void> _capturePage(
   }
 
   await settle();
+  await enterStoreIfOffered(tester);
   if (interrupt) {
     await checkCatalogueConnection(
       tester,
