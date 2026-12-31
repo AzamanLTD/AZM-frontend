@@ -16,6 +16,7 @@ import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/work/fuel/fuel_requests.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
 import 'package:azaman/work/fuel/fuel_station_section.dart';
 import 'package:azaman/work/fuel/work_fuel_tab.dart';
@@ -101,6 +102,10 @@ class _Server {
 
 bool _private(http.Request r) => r.url.path.endsWith('/business/locations');
 
+bool _detail(http.Request r) =>
+    r.method == 'GET' &&
+    r.url.path.endsWith('/fuel/stations/s1/requests/request1');
+
 class _Incoming {
   Map<String, dynamic> request = {
     'id': 'request1',
@@ -119,9 +124,21 @@ class _Incoming {
   Map<String, dynamic>? reply;
   final writes = <http.Request>[];
   int reads = 0;
+  Map<String, dynamic> get acknowledged => {
+    ...request,
+    'status': 'ACKNOWLEDGED',
+    'acknowledgedAt': _tuesday.toIso8601String(),
+  };
+
   http.Response answer(http.Request r) {
     http.Response ok(Map<String, dynamic> body) =>
         http.Response(jsonEncode({'success': true, ...body}), 200);
+    if (_detail(r)) {
+      reads++;
+      if (refused) return _no(403, 'Station access removed.');
+      if (!visible && writes.isEmpty) return _no(404);
+      return ok({'request': visible ? request : reply ?? acknowledged});
+    }
     if (r.url.path.endsWith('/fuel/requests')) {
       reads++;
       if (refused) return _no(403, 'Station access removed.');
@@ -132,15 +149,7 @@ class _Incoming {
     if (r.method == 'POST') {
       writes.add(r);
       visible = false;
-      return ok({
-        'request':
-            reply ??
-            {
-              ...request,
-              'status': 'ACKNOWLEDGED',
-              'acknowledgedAt': _tuesday.toIso8601String(),
-            },
-      });
+      return ok({'request': reply ?? acknowledged});
     }
     if (r.url.path.endsWith('/fuel/stations')) {
       return ok({
@@ -460,6 +469,98 @@ void main() {
     });
   });
 
+  group('station queue pages', () {
+    final incoming = _Incoming();
+    http.Response page(List<Map<String, dynamic>> rows, [Object? next]) =>
+        http.Response(
+          jsonEncode({
+            'success': true,
+            'requests': rows,
+            if (next != null) 'nextCursor': next,
+          }),
+          200,
+        );
+    ProviderContainer scope(_Server server) {
+      SharedPreferences.setMockInitialValues({});
+      final container = ProviderContainer(
+        overrides: [apiClientProvider.overrideWithValue(server.api)],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    test(
+      'expired rows can leave an empty page before the next station',
+      () async {
+        final server = _Server((r) {
+          if (r.url.query.isEmpty) return page([], 'next');
+          expect(r.url.queryParameters, {'cursor': 'next'});
+          return page([incoming.request]);
+        });
+        final result = await scope(
+          server,
+        ).read(fuelRequestsProvider('b1').future);
+        expect(result.single.id, incoming.request['id']);
+        expect(server.requests, hasLength(2));
+      },
+    );
+
+    test('the 101st request from a second station keeps its outlet', () async {
+      final server = _Server((r) {
+        expect(r.headers['x-azaman-business'], 'b1');
+        expect(r.method, 'GET');
+        expect(r.url.path, endsWith('/business-os/fuel/requests'));
+        if (r.url.query.isEmpty) {
+          return page([
+            for (var i = 0; i < 100; i++) {...incoming.request, 'id': 'item$i'},
+          ], 'ab_C-D');
+        }
+        expect(r.url.queryParameters, {'cursor': 'ab_C-D'});
+        return page([
+          {...incoming.request, 'locationId': 's2', 'station': 'Harbour'},
+        ]);
+      });
+      final result = await scope(
+        server,
+      ).read(fuelRequestsProvider('b1').future);
+      expect(result, hasLength(101));
+      expect(result.last.locationId, 's2');
+      expect(result.last.station, 'Harbour');
+      expect(server.requests, hasLength(2));
+    });
+
+    for (final problem in [
+      'duplicate',
+      'repeated cursor',
+      'wrong employer',
+      'denied',
+    ]) {
+      test(
+        'a $problem on a later page never returns a partial queue',
+        () async {
+          final server = _Server((r) {
+            if (r.url.query.isEmpty) return page([incoming.request], 'next');
+            if (problem == 'denied') return _no(403);
+            return page([
+              {
+                ...incoming.request,
+                if (problem != 'duplicate') 'id': 'another',
+                if (problem == 'wrong employer') 'businessProfileId': 'b2',
+              },
+            ], problem == 'repeated cursor' ? 'next' : null);
+          });
+          await expectLater(
+            scope(server).read(fuelRequestsProvider('b1').future),
+            problem == 'denied'
+                ? throwsA(isA<ApiException>())
+                : throwsFormatException,
+          );
+          expect(server.requests, hasLength(2));
+        },
+      );
+    }
+  });
+
   group('screen', () {
     late List<Uri> launched;
     late bool launches;
@@ -584,6 +685,10 @@ void main() {
         expect(jsonDecode(saved.body), isEmpty);
         expect(saved.headers['x-azaman-business'], 'b1');
         expect(
+          server.requests.where(_detail).single.headers['x-azaman-business'],
+          'b1',
+        );
+        expect(
           find.textContaining('K7M 4RT acknowledged at 10:00. Not paid.'),
           findsOneWidget,
         );
@@ -591,6 +696,84 @@ void main() {
         expect(find.textContaining('150.01'), findsOneWidget);
         expect(find.byKey(const Key('fuel-check-request1')), findsNothing);
         expect(incoming.reads, greaterThanOrEqualTo(3));
+      },
+    );
+
+    testWidgets(
+      'a lost reply is checked for this attendant without a second write',
+      (tester) async {
+        final incoming = _Incoming();
+        final server = _Server((r) {
+          final response = incoming.answer(r);
+          return r.method == 'POST' ? _no(502) : response;
+        });
+        await show(tester, server, station({'fuel.board.manage'}));
+        await tap(tester, 'fuel-check-request1');
+        await tap(tester, 'fuel-ack-confirm');
+        expect(incoming.writes, hasLength(1));
+        expect(server.requests.where(_detail), hasLength(2));
+        expect(
+          server.requests.where(_detail).last.headers['x-azaman-business'],
+          'b1',
+        );
+        expect(
+          find.textContaining('K7M 4RT acknowledged at 10:00. Not paid.'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Acknowledgement not confirmed'),
+          findsNothing,
+        );
+      },
+    );
+
+    for (final outcome in ['another attendant', 'still pending']) {
+      testWidgets('a lost reply and $outcome cannot confirm the request', (
+        tester,
+      ) async {
+        final incoming = _Incoming();
+        final server = _Server((r) {
+          if (_detail(r) && incoming.writes.isNotEmpty && !incoming.visible) {
+            return _no(404);
+          }
+          final response = incoming.answer(r);
+          if (r.method == 'POST') {
+            incoming.visible = outcome == 'still pending';
+            return _no(502);
+          }
+          return response;
+        });
+        await show(tester, server, station({'fuel.board.manage'}));
+        await tap(tester, 'fuel-check-request1');
+        await tap(tester, 'fuel-ack-confirm');
+        expect(incoming.writes, hasLength(1));
+        expect(server.requests.where(_detail), hasLength(2));
+        expect(find.byKey(const Key('fuel-last-ack')), findsNothing);
+        expect(
+          find.textContaining('Acknowledgement not confirmed'),
+          findsOneWidget,
+        );
+      });
+    }
+
+    testWidgets(
+      'an already acknowledged request is read without replaying it',
+      (tester) async {
+        final incoming = _Incoming();
+        final server = _Server((r) {
+          if (!_detail(r)) return incoming.answer(r);
+          incoming.visible = false;
+          return http.Response(
+            jsonEncode({'success': true, 'request': incoming.acknowledged}),
+            200,
+          );
+        });
+        await show(tester, server, station({'fuel.board.manage'}));
+        await tap(tester, 'fuel-check-request1');
+        await tap(tester, 'fuel-ack-confirm');
+        expect(incoming.writes, isEmpty);
+        expect(find.byKey(const Key('fuel-last-ack')), findsOneWidget);
+        expect(find.byKey(const Key('fuel-check-request1')), findsNothing);
       },
     );
 
@@ -779,7 +962,7 @@ void main() {
         late http.Response before;
         final server = _Server((r) {
           final response = incoming.answer(r);
-          if (r.url.path.endsWith('/fuel/requests') && incoming.reads == 2) {
+          if (_detail(r) && incoming.reads == 2) {
             before = response;
             return pending.future;
           }

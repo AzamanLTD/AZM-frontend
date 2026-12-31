@@ -38,6 +38,7 @@ class _Door extends BusinessServer {
   String get start => now.subtract(const Duration(hours: 1)).toIso8601String();
   int admitted = 0;
   Json changes = {};
+  bool separateRooms = false;
   Json receipt = {};
 
   @override
@@ -56,9 +57,15 @@ class _Door extends BusinessServer {
               'id': id,
               'businessProfileId': 'hotel',
               'caption': '#event Concert',
+              if (separateRooms)
+                'eventLocation': id == 10 ? 'Garden' : 'Ballroom',
               'eventStartsAt': start,
               'eventEndsAt': now
-                  .add(id == 10 ? liveFor : const Duration(minutes: -10))
+                  .add(
+                    id == 10 || separateRooms
+                        ? liveFor
+                        : const Duration(minutes: -10),
+                  )
                   .toIso8601String(),
               'attending': 7,
               'admitted': id == 10 ? admitted : 5,
@@ -92,6 +99,38 @@ void main() {
   const page = NewsScreen(businessId: 'hotel');
   const entry = NewsScreen(businessId: 'hotel', eventEntry: true);
   final pass = 'AZEVENT1.${'a' * 43}';
+
+  testWidgets('the door stays visible when two concerts share a start time', (
+    t,
+  ) async {
+    final desk = _Door()..separateRooms = true;
+    String? door;
+    await showPage(
+      t,
+      desk,
+      page,
+      more: [
+        authProvider.overrideWith((_) => _Member()),
+        eventScannerProvider.overrideWithValue((
+          context, {
+          required title,
+        }) async {
+          door = title;
+          return pass;
+        }),
+      ],
+    );
+    await tapKey(t, 'event-attendance');
+    expect(find.textContaining('Garden · Concert'), findsOneWidget);
+    expect(find.textContaining('Ballroom · Concert'), findsOneWidget);
+    await tapKey(t, 'event-scan-10');
+    expect(door, 'Garden · Concert');
+    expect(desk.admitted, 1);
+    expect(
+      find.text('Entry confirmed for one guest at Garden.'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets(
     'one scan waits for server confirmation then refreshes the report',
@@ -389,6 +428,8 @@ void main() {
         {'businessProfileId': 'another'},
         {'attending': null},
         {'admitted': 8},
+        {'eventLocation': false},
+        {'eventLocation': 'Garden\nHall'},
       ]) {
         desk.changes = change;
         await expectLater(

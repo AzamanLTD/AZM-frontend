@@ -62,6 +62,9 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
   // A read started before a confirmed change must not undo it on screen.
   int _revision = 0;
 
+  // A notification can race a branch switch or a table reassignment.
+  // Only display it after a read that began after the notification.
+  final _pending = <String, FloorBuzz>{};
   final _buzzes = StreamController<FloorBuzz>.broadcast();
 
   /// The waiter's own buzzes, for a toast on screen.
@@ -74,9 +77,20 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
     }
     _loading = true;
     final revision = _revision;
+    final alerts = _pending.values.toList();
+    _pending.clear();
     try {
       final snap = await _service.floor(locationId: branch);
-      if (mounted && revision == _revision) state = AsyncValue.data(snap);
+      if (mounted && revision == _revision) {
+        state = AsyncValue.data(snap);
+        if (!mounted) return;
+        for (final alert in alerts) {
+          if (snap.byTab(alert.tabId!)?.mine == true &&
+              !_pending.containsKey(alert.tabId)) {
+            _buzzes.add(alert);
+          }
+        }
+      }
     } catch (e, st) {
       // An outage can keep the last floor. A refusal withdraws it even if
       // a handoff completed while this read was in flight.
@@ -128,9 +142,15 @@ class FloorController extends StateNotifier<AsyncValue<FloorSnapshot>> {
     if (event == 'waiter_pass_ready' ||
         event == 'waiter_confirm_needed' ||
         event == 'waiter_bill_asked') {
-      final text = payload['text']?.toString();
-      if (text != null && text.isNotEmpty && !_buzzes.isClosed) {
-        _buzzes.add(FloorBuzz(event, text, payload['tabId']?.toString()));
+      final text = payload['text'];
+      final tab = payload['tabId']?.toString();
+      if (text is String &&
+          text.trim().isNotEmpty &&
+          tab != null &&
+          tab.isNotEmpty) {
+        _pending.remove(tab);
+        if (_pending.length >= 32) _pending.remove(_pending.keys.first);
+        _pending[tab] = FloorBuzz(event, text, tab);
       }
     }
     _soon();

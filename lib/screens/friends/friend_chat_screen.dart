@@ -1237,6 +1237,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                     widget.friendshipId,
                     widget.friendId,
                     thread,
+                    thread.privateComposerRevision,
                   )),
                   focus: _composerFocus,
                   pending: thread.privateTextPending,

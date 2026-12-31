@@ -67,6 +67,13 @@ class _Station extends BusinessServer {
 
   @override
   Answer read(String path, Map<String, String> query) {
+    if (path == '/fuel/stations/tema/requests/r1') {
+      requestReads++;
+      return readFailure ??
+          (pending == null
+              ? (404, {'success': false})
+              : (200, {'success': true, 'request': pending}));
+    }
     if (path == '/fuel/requests') {
       requestReads++;
       return (

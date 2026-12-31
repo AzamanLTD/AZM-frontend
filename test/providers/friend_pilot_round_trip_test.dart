@@ -52,6 +52,11 @@ class _Member extends SignedInMember {
   int activeId = me;
   bool unconfirmed = false;
 
+  void setUnconfirmed(bool value) {
+    unconfirmed = value;
+    notifyListeners();
+  }
+
   @override
   User? get user => super.user?.copyWith(id: '$activeId');
 
@@ -144,6 +149,7 @@ void main() {
       final peer = _Peer();
       final requests = <String>[];
       var loseReceipt = false;
+      var relayWrites = 0;
       final accepted = Completer<void>();
       final deliverReceipt = Completer<void>();
       var holdReceipt = false;
@@ -195,6 +201,7 @@ void main() {
                 await releaseHistory.future;
               }
             } else {
+              relayWrites++;
               expect(body.keys, unorderedEquals(['localId', 'e2ee']));
               final prior = peer.messages.where(
                 (m) => m['senderId'] == me && m['localId'] == body['localId'],
@@ -381,6 +388,53 @@ void main() {
 
       expectLocalMatch('FIRST private text', original);
       expectLocalMatch('second private text', received);
+      // A session check can lapse while the same account and route remain
+      // mounted. A read already on the wire cannot restore the old view.
+      final session = container.read(authProvider) as _Member;
+      final revision = chat.privateComposerRevision;
+      holdHistory = true;
+      final stale = chat.loadMessages();
+      await historyStarted.future;
+      session.setUnconfirmed(true);
+      expect(chat.privateComposerRevision, greaterThan(revision));
+      expect(chat.canReviewEncryption, isFalse);
+      expect(chat.friendSearch, FriendSearch.unavailable);
+      expect(await chat.sendPrivateText('unconfirmed private text'), isFalse);
+      void expectSealed() {
+        final rows = container.read(provider).messages;
+        expect(rows, hasLength(2));
+        for (final message in rows) {
+          expect(message.isEncrypted, isTrue);
+          expect(message.decryptedText, isNull);
+          expect(message.text, ChatMessage.encryptedLabel);
+        }
+      }
+
+      expectSealed();
+      final oldResponse = releaseHistory;
+      historyStarted = Completer<void>();
+      releaseHistory = Completer<void>();
+      holdHistory = true;
+      session.setUnconfirmed(false);
+      oldResponse.complete();
+      await stale;
+      await historyStarted.future.timeout(const Duration(seconds: 3));
+      expectSealed();
+      expect(chat.canReviewEncryption, isFalse);
+      expect(chat.canOpenFriendResult(received['id']), isFalse);
+      releaseHistory.complete();
+      await until(
+        () => container
+            .read(provider)
+            .messages
+            .every((m) => m.decryptedText != null),
+      );
+      expectLocalMatch('FIRST private text', original);
+      expectLocalMatch('second private text', received);
+      expect(heard.where((cue) => cue == ChatCue.sent), hasLength(1));
+      expect(peer.messages, hasLength(2));
+      historyStarted = Completer<void>();
+      releaseHistory = Completer<void>();
       expect(
         DateTime.parse(
           received['createdAt'],
@@ -544,9 +598,29 @@ void main() {
         container.read(provider).messages.where((m) => m.isDeleted),
         hasLength(2),
       );
+      final member = container.read(authProvider) as _Member;
+      // A lost receipt must survive a session check as a sealed packet only.
+      // Reopening the chat cannot submit it until the member chooses retry.
+      loseReceipt = true;
+      expect(await active.sendPrivateText('held private text'), isFalse);
+      final writesBeforeCheck = relayWrites;
+      final countBeforeCheck = peer.messages.length;
+      expect(active.privateTextPending, isTrue);
+      member.setUnconfirmed(true);
+      expect(await active.retryPrivateText(), isFalse);
+      expect(await local.hasPending(friendship: 'f1', peer: friend), isTrue);
+      loseReceipt = false;
+      member.setUnconfirmed(false);
+      await until(() => active.canReviewEncryption);
+      expect(active.privateTextPending, isTrue);
+      expect(relayWrites, writesBeforeCheck);
+      expect(await active.retryPrivateText(), isTrue);
+      expect(relayWrites, writesBeforeCheck + 1);
+      expect(peer.messages, hasLength(countBeforeCheck));
+      expect(await local.hasPending(friendship: 'f1', peer: friend), isFalse);
+
       // The relay stored this send, but an account change beat the receipt.
       // Neither the new member nor an unconfirmed return can open or resend it.
-      final member = container.read(authProvider) as _Member;
       final sentCount = peer.messages.length;
       final feedback = heard.length;
       holdReceipt = true;
