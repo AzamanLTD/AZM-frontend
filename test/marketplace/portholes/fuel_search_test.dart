@@ -10,6 +10,8 @@ import 'package:azaman/marketplace/portholes/fuel_entrance_screen.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:azaman/models/business_models.dart';
+import 'package:azaman/router/back_aware_route.dart';
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/services/nearby_location_resolver.dart';
 import 'package:azaman/visual/az_tier.dart';
@@ -177,20 +179,36 @@ class _Api extends BusinessService {
 /// Inspect the destination before mounting it. The profile and its requests
 /// run separately in the storefront welcome tests with their own fixtures.
 class _Destination extends NavigatorObserver {
-  MaterialPageRoute<void>? pushed;
+  PageRoute<void>? pushed;
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (previousRoute != null && route is MaterialPageRoute<void>) {
+    if (previousRoute != null && route is PageRoute<void>) {
       pushed = route;
     }
   }
 
-  Widget take() {
-    final route = pushed!;
-    final target = route.builder(navigator!.context);
+  BusinessProfileScreen takeProfile() {
+    final route = pushed;
+    expect(route, isA<AzPageRoute<void>>());
+    final entry = (route as AzPageRoute<void>).pageBuilder(
+      navigator!.context,
+      kAlwaysCompleteAnimation,
+      kAlwaysDismissedAnimation,
+    );
     navigator!.removeRoute(route);
-    return target;
+    expect(entry, isA<StoreEntrySurface>());
+    return (entry as StoreEntrySurface).child as BusinessProfileScreen;
+  }
+
+  PumpNotePage takeRequest() {
+    final route = pushed;
+    expect(route, isA<MaterialPageRoute<void>>());
+    final request = (route as MaterialPageRoute<void>).builder(
+      navigator!.context,
+    );
+    navigator!.removeRoute(route);
+    return request as PumpNotePage;
   }
 }
 
@@ -254,7 +272,7 @@ void main() {
       await t.ensureVisible(title);
       await t.pumpAndSettle();
       await t.tap(title);
-      final profile = destination.take() as BusinessProfileScreen;
+      final profile = destination.takeProfile();
       expect(profile.bizId, nearby ? 'near-code' : 'public-code');
       expect(profile.initialStationId, nearby ? 'Central' : null);
       expect(api.requests.posts, 0);
@@ -274,7 +292,7 @@ void main() {
       await t.ensureVisible(find.text('Station A'));
       await t.pumpAndSettle();
       await t.tap(find.text('Station A'));
-      final request = destination.take() as PumpNotePage;
+      final request = destination.takeRequest();
       expect(request.businessId, 'a');
       expect(request.station.id, 'Central');
       expect(api.requests.posts, 0);
