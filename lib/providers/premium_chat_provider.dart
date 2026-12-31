@@ -269,6 +269,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     _cachedUserId = _ref.read(authProvider).user?.id.toString() ?? '';
     _outbox = _ref.read(chatOutboxProvider);
     _files = _ref.read(chatFilesProvider);
+    if (_pilot && !kIsWeb && _direct) {
+      _ref.listen(
+        authProvider.select(
+          (auth) =>
+              (auth.user?.id, auth.isAuthenticated && !auth.sessionUnconfirmed),
+        ),
+        (_, next) {
+          if (!mounted || next.$1 != _myUserId || !encryptionRequired) return;
+          _privateConfirmationChanged(next.$2);
+        },
+      );
+    }
     _init();
   }
 
@@ -447,6 +459,31 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   bool get privateTextPending => _privatePending;
   bool get encryptionRequired => _direct && _privateOnly;
 
+  // A lapse and reconfirmation can both arrive before the next frame.
+  // Retire the old draft even if the composer never painted a locked state.
+  int _privateComposerRevision = 0;
+  int get privateComposerRevision => _privateComposerRevision;
+
+  void _privateConfirmationChanged(bool confirmed) {
+    // Retire reads from both sides of the gap. Only a new authorized history
+    // response can establish the peer again. Unlike a refusal, this must not
+    // erase the device vault or discard an unconfirmed sealed delivery.
+    _changes++;
+    _verifiedPeer = null;
+    _privateAttempt = null;
+    if (!confirmed) _privateComposerRevision++;
+    state = state.copyWith(
+      messages: [
+        for (final message in state.messages)
+          if (message.isEncrypted)
+            message.copyWith(clearDecryptedText: true)
+          else
+            message,
+      ],
+    );
+    if (confirmed && _sameSession) unawaited(catchUp());
+  }
+
   bool get canReviewEncryption =>
       _pilot &&
       !kIsWeb &&
@@ -578,6 +615,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
     // The retry keeps its original envelope. This attempt key is only
     // used locally to apply the same visible-chat sound rules.
+    final revision = _privateComposerRevision;
     final attempt = _uuid.v4();
     final draft = value == null
         ? _privateAttempt
@@ -620,11 +658,14 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
                 text: draft.text,
               ),
       );
-      return true;
+      return mounted && revision == _privateComposerRevision;
     } catch (_) {
-      if (!mounted) return false;
+      if (!mounted || revision != _privateComposerRevision) return false;
       await _checkPending();
-      if (mounted && canReviewEncryption && _privatePending) {
+      if (mounted &&
+          revision == _privateComposerRevision &&
+          canReviewEncryption &&
+          _privatePending) {
         _privateAttempt = draft;
       }
       return false;

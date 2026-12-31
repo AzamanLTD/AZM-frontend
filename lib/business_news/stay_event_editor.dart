@@ -249,7 +249,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
     try {
       final pass = await ref.read(eventScannerProvider)(
         context,
-        title: event.title,
+        title: event.doorLabel,
       );
       if (pass == null || !_allowedAtDoor(account) || !_canScan(event)) return;
       if (!isEventPass(pass)) {
@@ -259,7 +259,11 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       final api = ref.read(apiClientProvider);
       await event.admit(api, pass);
       if (!_allowedAtDoor(account)) return;
-      setState(() => _notice = 'Entry confirmed for one guest.');
+      setState(
+        () => _notice = event.location == null
+            ? 'Entry confirmed for one guest.'
+            : 'Entry confirmed for one guest at ${event.location}.',
+      );
       try {
         final events = await EventAttendance.load(api, widget.id);
         if (_allowedAtDoor(account)) {
@@ -324,7 +328,7 @@ class _StayEventEditorState extends ConsumerState<StayEventEditor> {
       for (final event in _report ?? const <EventAttendance>[]) ...[
         const SizedBox(height: 12),
         SettingsNote(
-          '${event.title}\n${format.format(event.start)} to ${format.format(event.end)}'
+          '${event.doorLabel}\n${format.format(event.start)} to ${format.format(event.end)}'
           '\n${event.going} RSVPs · ${event.admitted} admitted'
           '${event.endedAtRead ? ' · Ended' : ''}'
           '\nRSVPs without a check-in · ${event.unscanned}',

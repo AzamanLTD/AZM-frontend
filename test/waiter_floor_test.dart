@@ -18,6 +18,7 @@ import 'package:azaman/models/floor_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
+import 'package:azaman/work/eat/service_place.dart';
 import 'package:azaman/screens/worker/floor/floor_widgets.dart';
 import 'package:azaman/screens/worker/floor/waiter_floor_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -367,6 +368,44 @@ void main() {
     await _settle(tester);
     expect(find.text('Table 4 would like the bill'), findsOneWidget);
   });
+
+  testWidgets(
+    'restoring a branch discards its predecessor and rebinds the waiter',
+    (tester) async {
+      final server = _Server(floorFixture());
+      await _pump(tester, server);
+      final container = ProviderScope.containerOf(
+        tester.element(find.byKey(const Key('waiter-floor'))),
+        listen: false,
+      );
+      void buzz(String tab, String text) => SocketService.instance
+          .dispatchTestEvent('waiter_bill_asked', {'tabId': tab, 'text': text});
+      buzz('mine-ready', 'Before the switch');
+      await _settle(tester);
+      expect(find.text('Before the switch'), findsOneWidget);
+      buzz('mine-ready', 'Still in flight');
+      await container.read(serviceBranchProvider.notifier).choose('north');
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('floor-buzz')), findsNothing);
+      expect(container.read(floorControllerProvider.notifier).branch, 'north');
+      buzz('other-branch', 'Not on this floor');
+      buzz('free', 'No longer assigned');
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('floor-buzz')), findsNothing);
+      buzz('mine-ready', 'Current table');
+      await _settle(tester);
+      expect(find.text('Current table'), findsOneWidget);
+
+      // A denied read must retract the banner and drop the new notification.
+      server.floorError = 403;
+      buzz('mine-ready', 'After reassignment');
+      await _settle(tester);
+      server.floorError = null;
+      await container.read(floorControllerProvider.notifier).refresh();
+      await _settle(tester);
+      expect(find.byKey(const ValueKey('floor-buzz')), findsNothing);
+    },
+  );
 
   testWidgets('the pass buzzes the waiter; the banner opens that table', (
     tester,

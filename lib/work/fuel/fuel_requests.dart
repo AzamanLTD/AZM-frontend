@@ -33,36 +33,82 @@ final fuelRequestsProvider = FutureProvider.autoDispose
       // Two attendants can share a phone and employer but have different outlets.
       ref.watch(authProvider.select((auth) => auth.user?.id));
       final api = BusinessApi(ref.watch(apiClientProvider), business);
-      final body = await api.read('/business-os/fuel/requests');
-      final items = body['requests'];
-      if (body['success'] != true || items is! List) {
-        throw const FormatException('The station requests did not load.');
-      }
+      var disposed = false;
+      ref.onDispose(() => disposed = true);
+      const path = '/business-os/fuel/requests';
+      const invalid = FormatException(
+        'The station requests could not be verified.',
+      );
+      final queue = <FuelRequest>[];
       final ids = <String>{};
-      return items.map((item) {
-        final request = FuelRequest.fromStation(readMap(item));
-        if (request.businessProfileId != business ||
-            !request.isPending ||
-            !ids.add(request.id)) {
-          throw const FormatException(
-            'The station requests could not be verified.',
-          );
+      final cursors = <String>{};
+      var next = path;
+      // Publish a single verified queue, never a partial list if outlet
+      // access changes while reading later pages. Bound malformed chains.
+      while (!disposed) {
+        final body = await api.read(next);
+        final items = body['requests'];
+        if (body['success'] != true || items is! List || items.length > 100) {
+          throw invalid;
         }
-        return request;
-      }).toList();
+        for (final item in items) {
+          final request = FuelRequest.fromStation(readMap(item));
+          if (request.businessProfileId != business ||
+              !request.isPending ||
+              !ids.add(request.id)) {
+            throw invalid;
+          }
+          queue.add(request);
+        }
+        if (!body.containsKey('nextCursor')) return queue;
+        final cursor = body['nextCursor'];
+        if (cursor is! String ||
+            cursor.length > 160 ||
+            !RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(cursor) ||
+            !cursors.add(cursor) ||
+            cursors.length >= 100) {
+          throw invalid;
+        }
+        next = '$path?cursor=${Uri.encodeQueryComponent(cursor)}';
+      }
+      throw invalid;
     });
 
-Future<FuelRequest> _acknowledge(BusinessApi api, FuelRequest item) async {
-  final answer = await api.post(
-    '/business-os/fuel/stations/${inPath(item.locationId)}/requests/${inPath(item.id)}/acknowledge',
-  );
+String _requestPath(FuelRequest item) =>
+    '/business-os/fuel/stations/${inPath(item.locationId)}/requests/${inPath(item.id)}';
+
+FuelRequest _verified(Json answer, FuelRequest item) {
   final saved = FuelRequest.fromStation(readMap(answer['request']));
-  if (answer['success'] != true ||
-      saved.status != 'ACKNOWLEDGED' ||
-      !saved.matches(item)) {
+  if (answer['success'] != true || !saved.matches(item) || !saved.isActive) {
     throw const FormatException('Acknowledgement not confirmed.');
   }
   return saved;
+}
+
+Future<FuelRequest> _acknowledge(
+  BusinessApi api,
+  FuelRequest item,
+  bool Function() current,
+) async {
+  final path = _requestPath(item);
+  try {
+    final saved = _verified(await api.post('$path/acknowledge'), item);
+    if (!saved.isPending) return saved;
+  } catch (e) {
+    // A refusal is final. For a lost or unreadable reply, only the
+    // actor-scoped detail read can prove who acknowledged this request.
+    if (e is ApiException &&
+        e.statusCode >= 400 &&
+        e.statusCode < 500 &&
+        e.statusCode != 408) {
+      rethrow;
+    }
+  }
+  if (current()) {
+    final recovered = _verified(await api.read(path), item);
+    if (!recovered.isPending) return recovered;
+  }
+  throw const FormatException('Acknowledgement not confirmed.');
 }
 
 class FuelRequests extends ConsumerStatefulWidget {
@@ -210,11 +256,15 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
     var sent = false;
     try {
       if (ok != true || !current()) return;
-      // Check the outlet-scoped queue again in case access or the request
-      // changed while the attendant was talking to the driver.
-      final latest = await ref.refresh(provider.future);
+      // A busy queue can change pages while we talk to the driver. Verify
+      // this exact outlet and request without relying on list membership.
+      final api = BusinessApi(client, business);
+      final latest = await api.read(_requestPath(request));
       if (!current()) return;
-      if (!latest.any(request.matches) ||
+      final checked = FuelRequest.fromStation(readMap(latest['request']));
+      if (latest['success'] != true ||
+          !checked.isActive ||
+          !checked.matches(request) ||
           !request.expiresAt.isAfter(widget.clock())) {
         setState(
           () => _problem =
@@ -222,8 +272,13 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
         );
         return;
       }
+      if (!checked.isPending) {
+        // The server only returns an acknowledged row to its own attendant.
+        setState(() => _ack = checked);
+        return;
+      }
       sent = _posting = true;
-      final saved = await _acknowledge(BusinessApi(client, business), request);
+      final saved = await _acknowledge(api, request, current);
       if (current()) {
         setState(() => _ack = saved);
       }

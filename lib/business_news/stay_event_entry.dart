@@ -72,6 +72,7 @@ class EventAttendance {
     this.id,
     this.hotel,
     this.title,
+    this.location,
     this.start,
     this.end,
     this.going,
@@ -83,6 +84,10 @@ class EventAttendance {
   final int id;
   final String hotel;
   final String title;
+  final String? location;
+
+  // Put the room first so a long caption cannot hide the door on a phone.
+  String get doorLabel => location == null ? title : '$location · $title';
   final DateTime start;
   final DateTime end;
   final int going;
@@ -119,6 +124,14 @@ class EventAttendance {
       final going = row['attending'];
       final admitted = row['admitted'];
       final caption = row['caption'];
+      final location = row['eventLocation'];
+      if (location != null &&
+          (location is! String ||
+              location.length > 120 ||
+              location.contains(RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]')))) {
+        throw const FormatException('Invalid event location');
+      }
+      final room = (location as String?)?.trim();
       if (id is! int ||
           id <= 0 ||
           !seen.add(id) ||
@@ -145,6 +158,7 @@ class EventAttendance {
           id,
           hotel,
           title.isEmpty ? 'Hotel event' : title,
+          room == null || room.isEmpty ? null : room,
           start,
           end,
           going,

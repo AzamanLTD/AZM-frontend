@@ -52,15 +52,21 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
   Timer? _buzzTimer;
   final Set<String> _busy = {};
 
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _buzzSub = ref
-          .read(floorControllerProvider.notifier)
-          .buzzes
-          .listen(_onBuzz);
+  FloorController? _bound;
+
+  void _bindFloor(FloorController controller) {
+    if (identical(controller, _bound)) return;
+    _buzzSub?.cancel();
+    _buzzTimer?.cancel();
+    _buzz = null;
+    _busy.clear();
+    _bound = controller;
+    _buzzSub = controller.buzzes.listen((buzz) {
+      if (mounted &&
+          identical(controller, _bound) &&
+          identical(controller, ref.read(floorControllerProvider.notifier))) {
+        _onBuzz(buzz);
+      }
     });
   }
 
@@ -82,17 +88,23 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
   }
 
   Future<void> _act(String tabId, Future<FloorTable> Function() action) async {
+    final controller = ref.read(floorControllerProvider.notifier);
+    if (!identical(controller, _bound)) return;
+    bool current() =>
+        mounted &&
+        identical(controller, ref.read(floorControllerProvider.notifier));
     setState(() => _busy.add(tabId));
     try {
       final table = await action();
-      ref.read(floorControllerProvider.notifier).applyTable(table);
+      if (!current()) return;
+      controller.applyTable(table);
       AzamanHaptics.success();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || !current()) return;
       ScaffoldMessenger.of(context).showSnackBar(azMessage(floorErrorText(e)));
       unawaited(ref.read(floorControllerProvider.notifier).refresh());
     } finally {
-      if (mounted) setState(() => _busy.remove(tabId));
+      if (current()) setState(() => _busy.remove(tabId));
     }
   }
 
@@ -143,6 +155,12 @@ class _WaiterFloorScreenState extends ConsumerState<WaiterFloorScreen> {
     final panel = homePanelColors(theme);
     final lower = homeLowerColors(theme);
     final floor = ref.watch(floorControllerProvider);
+    _bindFloor(ref.watch(floorControllerProvider.notifier));
+    if (_buzz != null &&
+        floor.valueOrNull?.byTab(_buzz!.tabId!)?.mine != true) {
+      _buzzTimer?.cancel();
+      _buzz = null;
+    }
     final now = (widget.clock ?? DateTime.now)();
 
     return Scaffold(
