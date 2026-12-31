@@ -18,6 +18,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -42,6 +43,7 @@ Future<void> payBillRequestById(
   WidgetRef ref,
   String requestId,
 ) async {
+  if (ref.read(payDirectOnlyProvider)) return;
   final messenger = ScaffoldMessenger.of(context);
   final theme = ref.read(themeProvider);
   final service = ref.read(sharedBillServiceProvider);
@@ -66,10 +68,16 @@ Future<void> payBillRequestById(
       title: 'Pay ${r.requesterName ?? 'this'} bill',
       actionLabel: 'Pay ${ghs(r.amountGhs)}',
       detail: r.businessName,
-      attempt: (factor) => service.payRequest(r.id, secondFactor: factor),
+      attempt: (factor) async {
+        if (!context.mounted || ref.read(payDirectOnlyProvider)) {
+          throw StateError('Payment from a balance is unavailable.');
+        }
+        return service.payRequest(r.id, secondFactor: factor);
+      },
     );
+    if (!context.mounted) return;
     ref.invalidate(billPayRequestProvider(r.id));
-    if (receipt == null || !context.mounted) return;
+    if (receipt == null) return;
     await showBillReceiptSheet(
       context,
       theme: theme,
@@ -77,9 +85,12 @@ Future<void> payBillRequestById(
       viewerId: ref.read(authProvider).user?.id,
     );
   } catch (e) {
+    if (!context.mounted) return;
     messenger.showSnackBar(
       azMessage(
-        e is ApiException ? e.message : 'Payment failed. Nothing was charged.',
+        e is ApiException
+            ? e.message
+            : 'Payment could not be confirmed. Check the bill before trying again.',
       ),
     );
   }
@@ -108,6 +119,7 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
       BillPayRequest.fromMessageMetadata(widget.message.metadata);
 
   Future<void> _pay(BillPayRequest r) async {
+    if (ref.read(payDirectOnlyProvider)) return;
     final messenger = ScaffoldMessenger.of(context);
     final theme = ref.read(themeProvider);
     final service = ref.read(sharedBillServiceProvider);
@@ -119,10 +131,16 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
         title: 'Pay ${r.requesterName ?? 'this'} bill',
         actionLabel: 'Pay ${ghs(r.amountGhs)}',
         detail: r.businessName,
-        attempt: (factor) => service.payRequest(r.id, secondFactor: factor),
+        attempt: (factor) async {
+          if (!mounted || ref.read(payDirectOnlyProvider)) {
+            throw StateError('Payment from a balance is unavailable.');
+          }
+          return service.payRequest(r.id, secondFactor: factor);
+        },
       );
+      if (!mounted) return;
       ref.invalidate(billPayRequestProvider(r.id));
-      if (receipt == null || !mounted) return;
+      if (receipt == null) return;
       await showBillReceiptSheet(
         context,
         theme: theme,
@@ -130,12 +148,13 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
         viewerId: ref.read(authProvider).user?.id,
       );
     } catch (e) {
+      if (!mounted) return;
       ref.invalidate(billPayRequestProvider(r.id));
       messenger.showSnackBar(
         azMessage(
           e is ApiException
               ? e.message
-              : 'Payment failed. Nothing was charged.',
+              : 'Payment could not be confirmed. Check the bill before trying again.',
         ),
       );
     } finally {
@@ -206,6 +225,7 @@ class _BillPayRequestCardState extends ConsumerState<BillPayRequestCard> {
         busy: _busy,
         // Until the live state arrives, never offer to pay a card the server
         // may already have closed.
+        directOnly: ref.watch(payDirectOnlyProvider),
         canPay: live.hasValue && r.canPay,
         onPay: () => _pay(r),
         onDecline: () => _respond(r, decline: true),
@@ -227,6 +247,7 @@ class BillPayRequestCardBody extends StatelessWidget {
     this.busy = false,
     this.locked = false,
     this.canPay = false,
+    this.directOnly = false,
     this.onPay,
     this.onDecline,
     this.onCancel,
@@ -240,6 +261,7 @@ class BillPayRequestCardBody extends StatelessWidget {
   final bool busy;
   final bool locked;
   final bool canPay;
+  final bool directOnly;
   final VoidCallback? onPay;
   final VoidCallback? onDecline;
   final VoidCallback? onCancel;
@@ -264,6 +286,7 @@ class BillPayRequestCardBody extends StatelessWidget {
       case 'EXPIRED':
         return 'Already paid another way';
       default:
+        if (directOnly) return 'Payment through chat is unavailable.';
         return isMe
             ? 'Waiting for them to pay'
             : 'From your wallet, in $who\'s name';
@@ -297,17 +320,18 @@ class BillPayRequestCardBody extends StatelessWidget {
           label: 'Decline',
           onTap: busy ? null : onDecline,
         ),
-        ChatDocAction(
-          actionKey: const Key('bill-pay-pay'),
-          label: 'Pay',
-          primary: true,
-          // Locked: the tap shows the amount, and the next one pays it.
-          onTap: busy || request.amountGhs.isEmpty || !canPay
-              ? null
-              : locked
-              ? () => askForMoney(context)
-              : onPay,
-        ),
+        if (!directOnly)
+          ChatDocAction(
+            actionKey: const Key('bill-pay-pay'),
+            label: 'Pay',
+            primary: true,
+            // Locked: the tap shows the amount, and the next one pays it.
+            onTap: busy || request.amountGhs.isEmpty || !canPay
+                ? null
+                : locked
+                ? () => askForMoney(context)
+                : onPay,
+          ),
       ],
       if (isMe && request.isPending)
         ChatDocAction(

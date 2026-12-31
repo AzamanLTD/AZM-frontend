@@ -95,6 +95,8 @@ class DineInTab {
   final String? tableId;
   final String? tableLabel;
   final String? locationId;
+  final String? reservationId;
+  bool get isRoomBill => reservationId != null;
   final List<DineInTabItem> items;
 
   /// 'GHS' for a cedi tab (its amounts are the *Ghs columns), 'USDC' for an
@@ -131,6 +133,7 @@ class DineInTab {
     this.tableId,
     this.tableLabel,
     this.locationId,
+    this.reservationId,
     required this.items,
     this.currency = 'USDC',
     this.billRequestedAt,
@@ -154,6 +157,7 @@ class DineInTab {
     tableId: tableId,
     tableLabel: tableLabel,
     locationId: locationId,
+    reservationId: reservationId,
     items: next,
     currency: currency,
     billRequestedAt: billRequestedAt,
@@ -188,6 +192,7 @@ class DineInTab {
       tableId: (json['tableId'] ?? table['id'])?.toString(),
       tableLabel: table['label']?.toString(),
       locationId: (json['locationId'] ?? table['locationId'])?.toString(),
+      reservationId: json['reservationId']?.toString(),
       items:
           (json['items'] as List?)
               ?.whereType<Map>()

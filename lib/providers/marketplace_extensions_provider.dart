@@ -219,7 +219,11 @@ class DineInTabNotifier extends StateNotifier<AsyncValue<DineInTab?>> {
       final res = await _api.get('/dine-in/tabs/$tabId');
       final body = jsonDecode(res.body);
       if (!mounted || generation != _loadGeneration) return;
-      state = AsyncValue.data(DineInTab.fromJson(body['tab']));
+      final tab = DineInTab.fromJson(body['tab']);
+      if (tab.id != tabId) {
+        throw const FormatException('The bill does not match this tab.');
+      }
+      state = AsyncValue.data(tab);
     } catch (e, st) {
       if (!mounted || generation != _loadGeneration) return;
       if (showLoading) state = AsyncValue.error(e, st);

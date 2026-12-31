@@ -316,10 +316,11 @@ List<HubTask> hubTasks({
         title: payDirect == null
             ? 'Pay ${t.money(t.grandTotal)}'
             : 'Bill ready · ${payDirect.tab(t, t.grandTotal)}',
-        detail:
-            '${t.businessName.isEmpty ? 'Your table' : t.businessName}'
-            '${t.tableLabel != null ? ' · table ${t.tableLabel}' : ''}'
-            ' · ${payDirect == null ? 'bill ready' : 'pay at the table'}',
+        detail: t.isRoomBill && payDirect != null
+            ? '${t.businessName.isEmpty ? 'Your hotel' : t.businessName} · review with the front desk'
+            : '${t.businessName.isEmpty ? 'Your table' : t.businessName}'
+                  '${t.tableLabel != null ? ' · table ${t.tableLabel}' : ''}'
+                  ' · ${payDirect == null ? 'bill ready' : 'pay at the table'}',
         tab: HubTab.bills,
         route: AzRoutes.dineInTab(t.id),
         id: t.id,
@@ -1378,7 +1379,14 @@ class _MyBillsViewState extends ConsumerState<MyBillsView> {
             ],
           ],
           if (tabs.isNotEmpty) ...[
-            BillsTitle('At the table', tone: tone),
+            BillsTitle(
+              tabs.every((t) => t.isRoomBill)
+                  ? 'Room bills'
+                  : tabs.any((t) => t.isRoomBill)
+                  ? 'Room and table bills'
+                  : 'At the table',
+              tone: tone,
+            ),
             for (final t in tabs) ...[
               _TableTabTile(tab: t, colors: colors),
               const SizedBox(height: 10),
@@ -1471,7 +1479,10 @@ class _TableTabTile extends ConsumerWidget {
     final ready = tab.status == 'FINALIZED';
     final where = [
       if (tab.businessName.isNotEmpty) tab.businessName,
-      if (tab.tableLabel != null) 'Table ${tab.tableLabel}',
+      if (tab.isRoomBill)
+        'Room bill'
+      else if (tab.tableLabel != null)
+        'Table ${tab.tableLabel}',
     ].join(' · ');
     return Material(
       color: colors.card,
@@ -1485,7 +1496,9 @@ class _TableTabTile extends ConsumerWidget {
           child: Row(
             children: [
               NameFace(
-                name: tab.businessName.isEmpty ? 'Table' : tab.businessName,
+                name: tab.businessName.isEmpty
+                    ? (tab.isRoomBill ? 'Hotel' : 'Table')
+                    : tab.businessName,
                 size: 40,
               ),
               const SizedBox(width: 12),

@@ -1,4 +1,5 @@
 import 'package:azaman/business_stay/desk_bill.dart';
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/screens/worker/hotel/front_desk_screen.dart';
 import 'package:flutter/material.dart';
@@ -118,6 +119,24 @@ Future<void> _record(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a final bill calls for review without a second cash payment', (
+    tester,
+  ) async {
+    final desk = _Desk();
+    desk.data['status'] = 'FINALIZED';
+    await showPage(
+      tester,
+      desk,
+      const FrontDeskOf(businessId: 'b1'),
+      more: [launchEditionServerProvider.overrideWith((ref) => true)],
+    );
+    await tapKey(tester, 'stay-bill-r1');
+    expect(find.textContaining('Check the payment record'), findsOneWidget);
+    expect(find.text('Sent to the guest for payment.'), findsNothing);
+    expect(byKey('desk-cash'), findsNothing);
+    expect(byKey('desk-cash-review'), findsNothing);
+  });
+
   test('only a complete, enabled and matching open bill allows cash', () {
     final stay = FrontDeskStay.fromJson(_stay);
     DeskBill read(Json patch) => DeskBill.read(

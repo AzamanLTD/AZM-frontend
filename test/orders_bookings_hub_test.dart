@@ -206,8 +206,10 @@ DineInTab _tab({
   String id = 'tab1',
   String status = 'FINALIZED',
   String total = '86.50',
+  String? reservationId,
 }) => DineInTab.fromJson({
   'id': id,
+  'reservationId': reservationId,
   'status': status,
   'openedAt': DateTime(2026, 12, 5, 8, 15).toIso8601String(),
   'currency': 'GHS',
@@ -686,6 +688,24 @@ void main() {
   });
 
   group('the hub', () {
+    testWidgets('a room bill opens its own tab from the bills list', (
+      tester,
+    ) async {
+      await _pumpHub(
+        tester,
+        tab: HubTab.bills,
+        tabs: [_tab(id: 'room', reservationId: 'res-1')],
+      );
+      expect(find.text('Room bills'), findsOneWidget);
+      expect(find.text('At the table'), findsNothing);
+      expect(find.text('Chef Abby · Room bill'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('hub-table-tab-room')));
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(find.text('tab room'), findsOneWidget);
+    });
+
     testWidgets('Bills shows table tabs first; one opens its tab', (
       tester,
     ) async {

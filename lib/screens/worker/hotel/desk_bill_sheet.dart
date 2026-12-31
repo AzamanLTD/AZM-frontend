@@ -7,6 +7,7 @@ import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_stay/desk_bill.dart';
 import 'package:azaman/business_stay/desk_data.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/hotel_staff_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/worker/hotel/hotel_work_pieces.dart';
@@ -299,7 +300,10 @@ class _DeskBillSheetState extends ConsumerState<_DeskBillSheet> {
                 bill.enabled
                     ? 'No room bill yet.'
                     : 'Room bills are switched off.',
-              'FINALIZED' => 'Sent to the guest for payment.',
+              'FINALIZED' =>
+                ref.watch(payDirectOnlyProvider)
+                    ? 'Bill ready. Check the payment record with the guest.'
+                    : 'Sent to the guest for payment.',
               'CLOSED' => 'Bill closed.',
               'PAID' => 'Bill settled.',
               _ => bill.lines.isEmpty ? 'No charges yet.' : 'Open bill',

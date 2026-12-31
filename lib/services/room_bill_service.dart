@@ -15,18 +15,22 @@ class RoomBillService {
   RoomBillService(this._api);
   final ApiClient _api;
 
-  static Map<String, dynamic> _data(String raw) {
+  static RoomBill _read(String raw, String reservationId) {
     final decoded = raw.isEmpty ? null : jsonDecode(raw);
-    if (decoded is! Map) return const {};
-    final data = decoded['data'];
-    return data is Map ? Map<String, dynamic>.from(data) : const {};
+    final data = decoded is Map && decoded['success'] == true
+        ? decoded['data']
+        : null;
+    if (data is! Map || data['reservationId'] != reservationId) {
+      throw const FormatException('The room bill does not match this stay.');
+    }
+    return RoomBill.fromJson(data);
   }
 
   Future<RoomBill> bill(String reservationId) async {
     final res = await _api.get(
       '/stays/${Uri.encodeComponent(reservationId)}/bill',
     );
-    return RoomBill.fromJson(_data(res.body));
+    return _read(res.body, reservationId);
   }
 
   /// The guest who booked adds an Azaman friend staying with them.
@@ -35,7 +39,7 @@ class RoomBillService {
       '/stays/${Uri.encodeComponent(reservationId)}/companions',
       {'userId': int.tryParse(userId) ?? userId},
     );
-    return RoomBill.fromJson(_data(res.body));
+    return _read(res.body, reservationId);
   }
 }
 
@@ -48,3 +52,11 @@ final roomBillProvider = FutureProvider.autoDispose.family<RoomBill, String>(
   (ref, reservationId) =>
       ref.watch(roomBillServiceProvider).bill(reservationId),
 );
+
+/// A tab can be entered from Orders or a notification while the Stay page
+/// still holds an earlier response. Always ask for current guest rights.
+final roomTabReviewProvider = FutureProvider.autoDispose
+    .family<RoomBill, String>(
+      (ref, reservationId) =>
+          ref.watch(roomBillServiceProvider).bill(reservationId),
+    );

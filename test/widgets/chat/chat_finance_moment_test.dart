@@ -14,8 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:azaman/data/demo_seed_data.dart';
 import 'package:azaman/launch/launch_edition.dart'
-    show launchEditionServerProvider;
+    show launchEditionServerProvider, lockedFeaturesServerProvider;
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/models/shared_bill_models.dart';
+import 'package:azaman/services/shared_bill_service.dart';
+import 'package:azaman/widgets/shared_bill/bill_pay_request_card.dart';
+import '../../fixtures/shared_bill_fixtures.dart' show payRequestMessageJson;
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/chat/chat_document_card.dart';
@@ -46,10 +50,12 @@ Widget _host(
   bool unlocked = true,
   AzTier tier = AzTier.still,
   bool launch = false,
+  bool releaseCards = false,
 }) => ProviderScope(
   overrides: [
     fixedTier(tier),
     if (unlocked) unlockedMoneyAccess(),
+    if (releaseCards) lockedFeaturesServerProvider.overrideWith((ref) => {}),
     // The full edition unless a test asks for the launch edition.
     launchEditionServerProvider.overrideWith((ref) => launch),
   ],
@@ -680,6 +686,80 @@ void main() {
   });
 
   group('launch edition', () {
+    testWidgets(
+      'a live pay-for-me request cannot offer wallet payment before custody',
+      (tester) async {
+        final message = ChatMessage.fromJson(
+          payRequestMessageJson(),
+          myUserId: '9',
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              fixedTier(AzTier.still),
+              unlockedMoneyAccess(),
+              launchEditionServerProvider.overrideWith((ref) => true),
+              billPayRequestProvider('r-1').overrideWith(
+                (ref) async => BillPayRequest.fromJson({
+                  'id': 'r-1',
+                  'canPay': true,
+                  'status': 'PENDING',
+                  'amountGhs': '120.00',
+                }),
+              ),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: BillPayRequestCard(message: message, isMe: false),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('bill-pay-decline')), findsOneWidget);
+        expect(find.byKey(const Key('bill-pay-pay')), findsNothing);
+        expect(find.textContaining('From your wallet'), findsNothing);
+        expect(
+          find.textContaining('Payment through chat is unavailable'),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('releasing cards does not release wallet payments', (
+      tester,
+    ) async {
+      for (final meta in [
+        {
+          'financeMoment': 'request',
+          'amountGhs': '150.00',
+          'status': 'PENDING',
+          'transferId': 't1',
+        },
+        {
+          'financeMoment': 'split',
+          'amountGhs': '120.00',
+          'people': [
+            {
+              'name': 'Ama',
+              'status': 'PENDING',
+              'amountGhs': '120.00',
+              'you': true,
+              'requestId': 'r1',
+            },
+          ],
+        },
+      ]) {
+        await tester.pumpWidget(
+          _host(_bubble(_finance(meta)), launch: true, releaseCards: true),
+        );
+        expect(find.byKey(const ValueKey('chat-doc-card')), findsOneWidget);
+        expect(find.byKey(const Key('chat-finance-pay')), findsNothing);
+        expect(find.byKey(const Key('chat-share-pay')), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
     testWidgets('a request and a split do not appear, and leave no gap', (
       tester,
     ) async {

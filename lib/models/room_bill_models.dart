@@ -65,6 +65,10 @@ class RoomBillLine {
 }
 
 class RoomBill {
+  final String? reservationId;
+  final String? reservationStatus;
+  final bool isCompanion;
+
   /// False while the room bill is switched off for everyone.
   final bool enabled;
 
@@ -95,6 +99,9 @@ class RoomBill {
   final bool canPay;
 
   const RoomBill({
+    this.reservationId,
+    this.reservationStatus,
+    this.isCompanion = false,
     required this.enabled,
     required this.status,
     required this.tabId,
@@ -122,6 +129,9 @@ class RoomBill {
     // never as a price of 0.
     StayPrice? cedis(Object? v) => StayPrice.of(ghs: v?.toString());
     return RoomBill(
+      reservationId: raw['reservationId']?.toString(),
+      reservationStatus: raw['reservationStatus']?.toString(),
+      isCompanion: viewer['role'] == 'GUEST',
       enabled: raw['enabled'] == true,
       status: raw['status']?.toString() ?? 'NONE',
       tabId: raw['tabId']?.toString(),

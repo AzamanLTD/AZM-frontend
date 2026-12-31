@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/utils/biometric_gate.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/launch/launch_edition.dart';
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart'
@@ -913,6 +914,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
           ref.watch(featureLockedProvider(LaunchFeature.send))) {
         return const SizedBox.shrink();
       }
+      final directOnly = ref.watch(payDirectOnlyProvider);
       return ChatFinanceMomentCard(
         data: finance,
         isMe: _isMe,
@@ -927,16 +929,18 @@ class _State extends ConsumerState<PremiumMessageBubble>
         // Money moves only from a card the server can settle. Paying a
         // request is the same call the transfer card makes; a split's own row
         // pays through its pay-for-me request.
-        onPay: finance.transferId != null && !_isMe
+        onPay: !directOnly && finance.transferId != null && !_isMe
             ? () => _respondToTransferRequest(context, c, msg)
             : null,
         onDecline: finance.transferId != null && !_isMe
             ? () => _declineTransferRequest(context, msg)
             : null,
-        onPayShare: (p) {
-          final id = p.requestId;
-          if (id != null) payBillRequestById(context, ref, id);
-        },
+        onPayShare: directOnly
+            ? null
+            : (p) {
+                final id = p.requestId;
+                if (id != null) payBillRequestById(context, ref, id);
+              },
       );
     }
 
@@ -961,7 +965,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
         skinId: msg.metadata?['cardSkin']?.toString(),
         deliveryKey: 'transfer:${msg.id.isEmpty ? msg.localId : msg.id}',
         onOpen: () => _openTicket(msg),
-        onAccept: msg.kind == MessageKind.transferRequest && !_isMe
+        onAccept:
+            !ref.watch(payDirectOnlyProvider) &&
+                msg.kind == MessageKind.transferRequest &&
+                !_isMe
             ? () => _respondToTransferRequest(context, c, msg)
             : null,
         // Decline declines (it used to open the same Pay sheet as Accept).
