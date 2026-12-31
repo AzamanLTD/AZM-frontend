@@ -63,6 +63,21 @@ class ToneTideHost extends StatefulWidget {
         );
   }
 
+  /// Snapshot the departing sheet before the destination starts loading.
+  static double? departureFraction(BuildContext context) {
+    final host = context.getInheritedWidgetOfExactType<_TideScope>()?.host;
+    final bounds = host?.surfaceBounds;
+    final wave = host?.origin;
+    if (bounds == null ||
+        wave == null ||
+        bounds.height <= 0 ||
+        host?.direction != 1) {
+      return null;
+    }
+    return ((wave.front[TideFrame.segments ~/ 2] - bounds.top) / bounds.height)
+        .clamp(0.0, 1.0);
+  }
+
   static void switchTab(BuildContext context, int direction) {
     final host = context.getInheritedWidgetOfExactType<_TideScope>()?.host;
     if (host == null) return;

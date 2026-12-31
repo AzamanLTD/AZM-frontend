@@ -17,7 +17,7 @@ import '../providers/theme_provider.dart';
 import 'storefront_screen.dart';
 
 import 'package:azaman/utils/plain_error.dart';
-import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -234,7 +234,7 @@ class _StorefrontDiscoveryScreenState
           // Results
           Expanded(
             child: asyncResults.when(
-              loading: () => AzLoadingRows(),
+              loading: () => const AzLoadingRows(),
               error: (err, _) => Center(
                 child: Padding(
                   padding: const EdgeInsets.all(32),
@@ -334,7 +334,7 @@ class _StorefrontDiscoveryScreenState
                           'storefront_view',
                           {'source': 'discovery'},
                         );
-                        pushWithVerticalTransition(
+                        pushStoreEntry(
                           context,
                           StorefrontScreen(
                             external: true,

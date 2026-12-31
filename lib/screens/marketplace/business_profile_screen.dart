@@ -29,6 +29,8 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/storefront/widgets/business_welcome.dart'
+    show OpeningStore;
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/utils/plain_error.dart';
@@ -188,6 +190,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   String? _error;
   BusinessProfile? _business;
   StoreWelcome? _arrival;
+  BusinessProfile? _openingProfile;
   bool _arrived = false;
   bool _showTransition = false;
   bool _logoLeft = false;
@@ -529,6 +532,18 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       if (!mounted) return;
       _arrivalBrowseOnly = false;
       final welcome = _readWelcome(business, experience);
+      // Show the verified identity as soon as its style is known. Outlet
+      // availability can take longer, especially for station directories.
+      unawaited(
+        welcome.then((style) {
+          if (!mounted || !_loading || _arrived || style == null) return;
+          setState(() {
+            _openingProfile = business;
+            _arrival = style;
+            _showTransition = true;
+          });
+        }),
+      );
       // Locations are non-critical — failure shouldn't blank the page.
       List<BusinessLocation> locations = const [];
       _stationsFailed = false;
@@ -560,6 +575,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
       if (!mounted) return;
       setState(() {
+        _openingProfile = null;
         _arrival = _arrived ? null : arrival;
         _logoLeft =
             widget.publishedWelcome?.logoLeft ?? arrival?.logoLeft ?? _logoLeft;
@@ -2405,62 +2421,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final colors = ref.watch(themeProvider).colors;
 
     if (_loading) {
-      final tones = StorefrontTones.of(ref.watch(themeProvider));
-      final safeTop = MediaQuery.paddingOf(context).top;
-      return Scaffold(
-        backgroundColor: tones.upperFill,
-        body: Column(
-          key: const Key('storefront-loading'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(12, safeTop + 4, 12, 16),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SkeletonBlock(
-                    height: 132,
-                    borderRadius: BorderRadius.all(Radius.circular(28)),
-                  ),
-                  SizedBox(height: 14),
-                  Padding(
-                    padding: EdgeInsets.only(left: 92),
-                    child: SkeletonBlock(height: 22, width: 180),
-                  ),
-                  SizedBox(height: 18),
-                  SkeletonBlock(
-                    height: 36,
-                    width: 220,
-                    borderRadius: BorderRadius.all(Radius.circular(18)),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: tones.lowerFill,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                ),
-                // A list, so that a short page cuts it off instead of failing.
-                child: ListView(
-                  physics: const NeverScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  children: const [
-                    SkeletonBlock(height: 120),
-                    SizedBox(height: 16),
-                    SkeletonBlock(height: 76),
-                    SizedBox(height: 10),
-                    SkeletonBlock(height: 76),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+      final opening = _openingProfile;
+      final config = _arrival;
+      if (opening != null && config != null) {
+        return StoreArrival(
+          source: _welcomeSource,
+          config: config,
+          business: opening,
+          stations: const [],
+          preparing: true,
+          onSelect: (_) {},
+        );
+      }
+      return const OpeningStore();
     }
 
     final business = _business;

@@ -58,12 +58,14 @@ class StoreArrival extends ConsumerStatefulWidget {
     required this.config,
     this.source,
     this.browseOnly = false,
+    this.preparing = false,
     required this.business,
     required this.stations,
     required this.onSelect,
   });
   final StoreWelcome config;
   final bool browseOnly;
+  final bool preparing;
   final GlobalKey? source;
   final BusinessProfile business;
   final List<StationDetails> stations;
@@ -128,7 +130,9 @@ class _StoreArrivalState extends ConsumerState<StoreArrival> {
       icon: Icon(icon),
       onTap: onTap ?? (action == null ? null : () => widget.onSelect(action)),
     );
-    switch (widget.browseOnly ? null : b.category.toUpperCase()) {
+    switch (widget.browseOnly || widget.preparing
+        ? null
+        : b.category.toUpperCase()) {
       case 'FOOD_BEVERAGE':
       case 'RESTAURANT':
       case 'RETAIL':
@@ -331,6 +335,7 @@ class _StoreArrivalState extends ConsumerState<StoreArrival> {
       },
       child: BusinessWelcome(
         source: widget.source,
+        preparing: widget.preparing,
         name: b.businessName,
         location: location,
         logoUrl: welcomeLogoDisplayUrl(logo),

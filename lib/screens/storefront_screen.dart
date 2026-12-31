@@ -16,6 +16,9 @@
 //   - Storefront Discovery screen → tap a card
 // =============================================================================
 
+import 'package:azaman/storefront/widgets/store_entry.dart';
+import 'package:azaman/storefront/widgets/business_welcome.dart'
+    show OpeningStore;
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/marketplace/shop/product_stock.dart';
 import 'package:azaman/models/business_models.dart' show BusinessProduct;
@@ -288,6 +291,12 @@ class _StorefrontScreenState extends ConsumerState<StorefrontScreen> {
     );
     // The marketplace page opens AzRoutes.cart, which is wired to
     // CartScreen.external. Shared stores keep their unpaid checkout.
+    if (StoreEntrySurface.of(context) &&
+        !widget.sectionsOnly &&
+        renderAsync.isLoading &&
+        !renderAsync.hasValue) {
+      return const OpeningStore();
+    }
     final rendered = renderAsync.asData?.value;
     final code = rendered?.business.bizId;
     if (!widget.sectionsOnly &&

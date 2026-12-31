@@ -45,6 +45,8 @@ import 'package:azaman/widgets/top_edge_fade.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show StoreWaterline;
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
@@ -1050,7 +1052,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
                               child: ToneTide(
                                 upper: panelFill,
                                 lower: lowerFill,
-                                fromBottom: vertical == null ? -5 : 0,
+                                fromBottom: vertical == null ? -5 : -10,
                                 anchor: true,
                               ),
                             ),
@@ -1493,15 +1495,20 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             ),
           ),
         if (vertical != null)
-          Positioned.fill(
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 20,
             child: ColoredBox(
               color: panel,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: lower,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(32),
-                  ),
+              child: CustomPaint(
+                key: const ValueKey('marketplace-sheet-crest'),
+                painter: StoreWaterline(
+                  front: lower,
+                  rear: Color.lerp(panel, lower, .55)!,
+                  strength: .68,
+                  swell: 0,
                 ),
               ),
             ),
@@ -1510,7 +1517,7 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
           child: ToneTide(
             upper: panel,
             lower: lower,
-            fromTop: vertical == null ? 5 : 0,
+            fromTop: vertical == null ? 5 : 10,
           ),
         ),
         TideArrival(lower: true, child: child),

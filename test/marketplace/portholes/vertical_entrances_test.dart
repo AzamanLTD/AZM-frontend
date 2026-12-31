@@ -118,6 +118,10 @@ void main() {
         final sheet = tester.widget<Material>(
           find.byKey(const ValueKey('marketplace-water-sheet')),
         );
+        expect(
+          find.byKey(const ValueKey('marketplace-sheet-crest')),
+          findsOneWidget,
+        );
         expect(sheet.type, MaterialType.transparency);
         expect(sheet.clipBehavior, Clip.none);
         expect(find.byKey(ValueKey('entrance-hero-${v.name}')), findsOneWidget);
