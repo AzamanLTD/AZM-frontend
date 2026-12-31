@@ -26,6 +26,7 @@ import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/message_input_style.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
+import 'package:azaman/services/chat_drafts.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_message.dart';
 
@@ -36,6 +37,8 @@ class PremiumChatInput extends ConsumerStatefulWidget {
   final ChatMessage? replyTo;
   final VoidCallback? onClearReply;
   final void Function(String text) onSendText;
+  final bool Function()? canSendText;
+  final ChatDraftSlot? draft;
 
   /// Sends a photo, video, voice note or document. It is in the chat at once
   /// and goes up from there, so nothing here waits for it.
@@ -62,6 +65,8 @@ class PremiumChatInput extends ConsumerStatefulWidget {
     this.replyTo,
     this.onClearReply,
     required this.onSendText,
+    this.canSendText,
+    this.draft,
     required this.onSendFile,
     this.onQueueDocument,
     this.onSendSticker,
@@ -98,6 +103,27 @@ class _State extends ConsumerState<PremiumChatInput> {
     _lastText = _ctrl.text;
     _hasText = _lastText.trim().isNotEmpty;
     _ctrl.addListener(_onTextChanged);
+    _restoreDraft();
+  }
+
+  void _restoreDraft() {
+    final slot = widget.draft;
+    if (slot == null) return;
+    // A group controller also drives mentions. Notify its listeners after
+    // build, without sending a typing indicator or replacing a newer edit.
+    final controller = _ctrl;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || slot != widget.draft || controller != _ctrl) return;
+      if (_ctrl.text.isNotEmpty) {
+        slot.store.save(slot.key, _ctrl.value);
+        return;
+      }
+      final saved = slot.store.read(slot.key);
+      if (saved == null) return;
+      _lastText = saved.text;
+      _ctrl.value = saved;
+      setState(() => _hasText = saved.text.trim().isNotEmpty);
+    });
   }
 
   @override
@@ -124,6 +150,8 @@ class _State extends ConsumerState<PremiumChatInput> {
         oldWidget.onTypingChanged(false);
       }
       _attachController();
+    } else if (oldWidget.draft != widget.draft) {
+      _restoreDraft();
     }
     if (widget.focusNode != oldWidget.focusNode) {
       if (oldWidget.focusNode == null) _focus.dispose();
@@ -143,6 +171,8 @@ class _State extends ConsumerState<PremiumChatInput> {
   }
 
   void _onTextChanged() {
+    final slot = widget.draft;
+    slot?.store.save(slot.key, _ctrl.value);
     // Caret movement and IME composing ranges also notify the controller.
     if (_lastText == _ctrl.text) return;
     _lastText = _ctrl.text;
@@ -162,7 +192,7 @@ class _State extends ConsumerState<PremiumChatInput> {
 
   void _handleSend() {
     final t = _ctrl.text.trim();
-    if (t.isEmpty) return;
+    if (t.isEmpty || widget.canSendText?.call() == false) return;
     widget.onSendText(t);
     // clear() synchronously tells _onTextChanged to stop typing.
     _ctrl.clear();

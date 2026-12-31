@@ -18,6 +18,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/direct_history.dart';
@@ -381,6 +382,7 @@ class FriendProvider with ChangeNotifier {
         _ref.read(directHistoryProvider).forgetPeer(user, '$userId');
       }
       _ref.read(recentChatsProvider).forgetPerson('$userId');
+      _ref.read(chatDraftsProvider).forgetFriend(userId);
     }
     final i = friends.indexWhere((row) => _personIdOf(row) == userId);
     if (i < 0) return;

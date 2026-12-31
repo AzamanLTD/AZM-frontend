@@ -16,6 +16,7 @@ import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/services/socket_service.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:go_router/go_router.dart';
@@ -838,6 +839,8 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
     final tone = ChatTone.of(ref.watch(themeProvider));
     final blocked = ref.watch(isBlockedProvider(widget.friendId));
+    final drafts = ref.watch(chatDraftsProvider);
+    if (blocked || privateMode) drafts.forgetFriend(widget.friendId);
     final canReview = !blocked && thread.canReviewEncryption;
 
     final moneyLocked = !ref.watch(moneyAccessProvider).canViewMoney;
@@ -1258,7 +1261,17 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                 )
               else
                 PremiumChatInput(
-                  key: ValueKey((myUserId, widget.friendId)),
+                  key: ValueKey((
+                    myUserId,
+                    widget.friendshipId,
+                    widget.friendId,
+                    drafts,
+                  )),
+                  draft: _ownerId == drafts.owner
+                      ? thread.draftFor(drafts, friend: widget.friendId)
+                      : null,
+                  canSendText: () =>
+                      acceptsOrdinaryMessage() && thread.canQueueText,
                   focusNode: _composerFocus,
                   editBar: editing == null
                       ? null

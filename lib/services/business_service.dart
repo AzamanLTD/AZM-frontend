@@ -205,6 +205,9 @@ class BusinessService {
       final perms = access['permissions'];
       return StaffAccess(
         business: BusinessProfile.fromJson(biz),
+        tillGranted: access.containsKey('canUseTill')
+            ? access['canUseTill'] == true
+            : null,
         permissions: perms is List
             ? perms.map((p) => p.toString()).toSet()
             : const <String>{},
@@ -730,7 +733,13 @@ class BusinessServiceException implements Exception {
 /// Riverpod handle for the marketplace service.
 /// What a staff member may do at their employer's business.
 class StaffAccess {
-  const StaffAccess({required this.business, required this.permissions});
+  const StaffAccess({
+    required this.business,
+    required this.permissions,
+    this.tillGranted,
+  });
+  // An outlet grant opens only the retail till, never all orders or refunds.
+  final bool? tillGranted;
   final BusinessProfile business;
   final Set<String> permissions;
 
@@ -816,7 +825,9 @@ class StaffAccess {
 
   /// Working the phone till: a cash sale goes through POST /business-os/pos/order
   /// (orders.manage). A shop-specific till right is only proposed.
-  bool get canUseTill => can('orders.manage');
+  bool get canUseTill => business.category == 'RETAIL'
+      ? (tillGranted ?? can('orders.manage'))
+      : can('orders.manage');
 
   /// Seeing stock (low-stock list, barcode lookup), and applying a count.
   bool get canViewStock => can('retail.view');

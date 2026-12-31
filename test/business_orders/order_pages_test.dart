@@ -126,6 +126,30 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a configured delivery cannot use early handover instead of dispatch',
+    (tester) async {
+      const own = {'kind': 'IN_HOUSE'};
+      const other = {'kind': 'COURIER', 'name': 'Parcel Desk'};
+      final server = ShopServer(
+        orders: [
+          orderJson('a', {
+            'fulfilment': 'DELIVERY',
+            'canHandOver': true,
+            'dispatchRequired': true,
+            'courier': own,
+            'courierOptions': [own, other],
+          }),
+        ],
+      );
+      await _show(tester, server, order: 'a');
+      expect(byKey('order-handover-now'), findsNothing);
+      expect(byKey('order-handover'), findsNothing);
+      expect(byKey('order-courier-COURIER-Parcel Desk'), findsOneWidget);
+      expect(server.said, isEmpty);
+    },
+  );
+
   testWidgets('delivery can switch to an approved backup without dispatching', (
     tester,
   ) async {

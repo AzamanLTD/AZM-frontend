@@ -13,6 +13,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_chat_peer.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/e2ee/friend_consent.dart';
@@ -318,15 +319,66 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // enable it. A server lock is sticky even on a build without the pilot.
   static const _pilot = bool.fromEnvironment('AZAMAN_FRIEND_TEXT_PILOT');
   bool _modeKnown = false;
+  String? _draftPeer;
+  bool _hasDraftAccess = false;
+
+  bool get canQueueText =>
+      mounted &&
+      _sameSession &&
+      !_denied &&
+      !state.noLongerMember &&
+      !encryptionRequired &&
+      !privateTextPending;
+
+  void _forgetDraft() {
+    if (_params.context != ChatContext.friend &&
+        _params.context != ChatContext.group) {
+      return;
+    }
+    final drafts = _ref.read(chatDraftsProvider);
+    if (drafts.owner == _myUserId) {
+      drafts.forgetRoom(
+        _params.contextId,
+        group: _params.context == ChatContext.group,
+      );
+    }
+  }
+
+  /// A cached message list alone never authorizes reading a previous draft.
+  ChatDraftSlot? draftFor(ChatDrafts drafts, {int? friend}) {
+    final group = _params.context == ChatContext.group;
+    if (drafts.owner != _myUserId ||
+        _myUserId.isEmpty ||
+        !canQueueText ||
+        !_hasDraftAccess ||
+        state.disappearAfterSeconds != null ||
+        (group && friend != null) ||
+        (!group &&
+            (!_direct ||
+                friend == null ||
+                _draftPeer != '$friend' ||
+                !_ordinarySearchConfirmed))) {
+      return null;
+    }
+    return (store: drafts, key: (room: _params.contextId, friend: friend));
+  }
+
   bool _ordinarySearchConfirmed = false;
 
   void _confirmMode(Map<String, dynamic> body) {
     _modeKnown = true;
+    if (_params.context == ChatContext.group) _denied = false;
     // An old history response may predate one or both consent flags. It
     // cannot authorize sending search terms, even on an empty first page.
     _ordinarySearchConfirmed =
         body['encryptionRequired'] == false &&
         body['encryptionPending'] == false;
+    _hasDraftAccess = true;
+    final peer = body['friend'];
+    _draftPeer = peer is Map ? peer['id']?.toString() : null;
+    if (_direct && (!_ordinarySearchConfirmed || _draftPeer == null)) {
+      _forgetDraft();
+    }
   }
 
   FriendSearch get friendSearch {
@@ -459,6 +511,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void _observeMode(bool required) {
     if (!_direct || !required || _privateOnly || !mounted) return;
     _privateOnly = true;
+    _forgetDraft();
     _stopPlainOutbox();
     _typingTimer?.cancel();
     state = state.copyWith();
@@ -735,6 +788,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   void _forgetPictures() {
+    _hasDraftAccess = false;
+    _forgetDraft();
     _recent.forget(_params);
     unawaited(
       ChatPictureIndex.forget(
@@ -1453,8 +1508,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     String? replyToText,
     String? replyToSenderName,
   }) async {
-    if (encryptionRequired) return;
-    if (text.trim().isEmpty) return;
+    if (!canQueueText || text.trim().isEmpty) return;
     final localId = _uuid.v4();
     final disappear = state.disappearAfterSeconds;
     final optimistic = ChatMessage.optimistic(
@@ -1468,6 +1522,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       disappearAfterSeconds: disappear,
     );
     _sendNew(optimistic);
+    _forgetDraft();
 
     // ── Async link preview: detect URLs in text, fetch OG metadata ─────────
     _maybeFetchLinkPreview(localId, text.trim());
@@ -2950,7 +3005,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// The timer new messages carry, as the chat has it.
   void setDisappearTimer(int? seconds) {
     if (state.disappearAfterSeconds == seconds) return;
-    if (seconds != null) _forgetDirect();
+    if (seconds != null) {
+      _forgetDraft();
+      _forgetDirect();
+    }
     state = state.copyWith(
       disappearAfterSeconds: seconds,
       clearDisappear: seconds == null,

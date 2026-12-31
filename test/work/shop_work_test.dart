@@ -27,6 +27,7 @@ import 'package:azaman/work/shop/work_pickups_tab.dart';
 import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/work/shop/work_stock_tab.dart';
 import 'package:azaman/work/shop/work_till_tab.dart';
+import 'package:azaman/work/shop/till_branch.dart';
 import 'package:azaman/work/work_tabs.dart';
 import 'package:azaman/work/work_ui.dart';
 
@@ -86,6 +87,36 @@ StaffAccess _access(Set<String> rights, {String shop = 'b1'}) => StaffAccess(
 );
 
 void main() {
+  test(
+    'cashiers sharing one shop tablet get separate outlets and baskets',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'till_branch_b1': 'unattributed',
+      });
+      final member = _StockMember()..select('1');
+      final scope = ProviderContainer(
+        overrides: [authProvider.overrideWith((_) => member)],
+      );
+      addTearDown(scope.dispose);
+      final branch = tillBranchProvider('b1');
+      final cart = tillCartProvider('b1');
+      scope.listen(branch, (_, _) {});
+      scope.listen(cart, (_, _) {});
+      expect(await scope.read(branch.future), isNull);
+      await rememberTillBranch('b1', 'osu', operatorId: '1');
+      scope.invalidate(branch);
+      expect(await scope.read(branch.future), 'osu');
+      final first = scope.read(cart.notifier);
+      member.select('2');
+      expect(await scope.read(branch.future), isNull);
+      expect(scope.read(cart.notifier), isNot(same(first)));
+      await rememberTillBranch('b1', 'tema', operatorId: '2');
+      member.select('1');
+      expect(await scope.read(branch.future), 'osu');
+      expect(scope.read(cart.notifier), isNot(same(first)));
+    },
+  );
+
   test('reservations are already deducted and unknown holds stay unknown', () {
     StockItem row(int? held, {int? stock = 3}) =>
         StockItem.fromJson({'id': 'a', 'stockQty': stock, 'reservedQty': held});

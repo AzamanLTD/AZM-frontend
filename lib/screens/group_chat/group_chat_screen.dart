@@ -9,6 +9,7 @@ import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/screens/group_chat/group_profile_screen.dart';
 import 'package:azaman/services/open_conversations.dart';
@@ -427,6 +428,19 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     final thread = ref.watch(premiumChatProvider(params).notifier);
     final group = groupAsync.valueOrNull;
     final currentMember = ref.watch(authProvider.select((a) => a.user?.id));
+    final drafts = ref.watch(chatDraftsProvider);
+    void discardInput() {
+      _input.clear();
+      setState(() {
+        _showMentionPicker = false;
+        _replyToMessage = null;
+      });
+    }
+
+    ref.listen(chatDraftsProvider, (_, _) => discardInput());
+    ref.listen(premiumChatProvider(params), (_, next) {
+      if (next.noLongerMember) discardInput();
+    });
     final reactionNames = <int, String>{
       if (currentMember != null &&
           currentMember == _myUserId &&
@@ -903,6 +917,20 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                   return PremiumChatInput(
                     key: ValueKey((currentMember, widget.groupId)),
                     controller: _input,
+                    draft: _myUserId == currentMember
+                        ? thread.draftFor(drafts)
+                        : null,
+                    canSendText: () =>
+                        mounted &&
+                        currentMember != null &&
+                        currentMember == _myUserId &&
+                        currentMember == ref.read(authProvider).user?.id &&
+                        widget.groupId == params.contextId &&
+                        identical(
+                          thread,
+                          ref.read(premiumChatProvider(params).notifier),
+                        ) &&
+                        thread.canQueueText,
                     focusNode: _focusNode,
                     replyTo: _replyToMessage,
                     onClearReply: () => setState(() => _replyToMessage = null),

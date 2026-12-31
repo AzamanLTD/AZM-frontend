@@ -16,8 +16,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/business_kit/business_api.dart'
     show readInt, readMap, readText, readTime;
-import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
-    show shopBranchesProvider;
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart'
     show activeWorkplaceProvider;
@@ -230,6 +228,8 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
 
   /// What the sale is sent with.
   String? get idForSale => _open?.basket.id;
+  String? _completedId;
+  bool completed(String id) => _open == null && _completedId == id;
 
   String? get presenceBranch =>
       _open?.basket.connectedBy == 'PRESENCE' ? _nearbyBranch : null;
@@ -238,6 +238,7 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
   String? get customerName => _open?.basket.name;
 
   void _forget({GoneCustomer? gone}) {
+    _completedId = null;
     _generation++;
     _open?.again?.cancel();
     _expiry?.cancel();
@@ -265,7 +266,11 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
         said.rank < mine.basket.rank) {
       return;
     }
-    if (said.status == 'DONE') return _forget();
+    if (said.status == 'DONE') {
+      _forget();
+      _completedId = said.id;
+      return;
+    }
     if (said.status == 'CLOSED') {
       return _forget(
         gone: said.closedBy == 'SHOP'
@@ -276,6 +281,11 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
                 asked: mine.basket.asking,
               ),
       );
+    }
+    // A sync response cannot move a connected phone to a different till.
+    if (mine.basket.locationId != said.locationId ||
+        mine.basket.connectedBy != said.connectedBy) {
+      return letGo();
     }
     if (mine.basket.connectedBy == 'PRESENCE' &&
         (said.connectedBy != 'PRESENCE' || said.locationId != _nearbyBranch)) {
@@ -406,6 +416,10 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
         _drop(said.id);
         throw ApiException(statusCode: 409, message: _fallback);
       }
+      if (!nearby && branchId != null && said.locationId != branchId) {
+        _drop(said.id);
+        throw _tillChanged();
+      }
       final before = _open?.basket.id;
       if (before != null && before != said.id) _drop(before);
       _forget();
@@ -449,13 +463,17 @@ final customerPhoneProvider = StateNotifierProvider.autoDispose
       final saved = ref.watch(tillBranchProvider(workplaceId));
       final options = workplaceId == null
           ? null
-          : ref.watch(shopBranchesProvider(workplaceId));
-      final branches = options?.asData?.value;
+          : ref.watch(tillAccessProvider(workplaceId));
+      final scope = options?.asData?.value;
+      final branches = scope?.branches;
       final selected = saved.asData?.value;
       String? nearbyBranch;
       if (saved.asData != null && branches != null) {
         final id =
-            selected ?? (branches.length == 1 ? branches.single.id : null);
+            selected ??
+            (scope?.mustChoose != true && branches.length == 1
+                ? branches.single.id
+                : null);
         if (id != null &&
             id.trim().isNotEmpty &&
             id != 'null' &&

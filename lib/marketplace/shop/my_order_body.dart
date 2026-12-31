@@ -15,7 +15,6 @@ import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/picture_row.dart';
 import 'package:azaman/business_kit/step_kit.dart' show say;
 import 'package:azaman/marketplace/shop/my_problem_steps.dart';
-import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/marketplace/shop/shop_order_parts.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
@@ -32,7 +31,13 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class MyOrderBody extends ConsumerStatefulWidget {
-  const MyOrderBody({super.key, required this.order, required this.tone});
+  const MyOrderBody({
+    super.key,
+    required this.order,
+    required this.tone,
+    required this.onMessage,
+  });
+  final VoidCallback onMessage;
   final ShopOrderView order;
   final AzTwoTone tone;
 
@@ -308,17 +313,7 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
           icon: HugeIconsStroke.message01,
           title: 'Message the store',
           subtitle: 'Ask about ${_o.orderRef}',
-          onTap: _busy
-              ? null
-              : () => pushWithHorizontalTransition<void>(
-                  context,
-                  ProductQuestionScreen.support(
-                    businessId: _o.storeId!,
-                    name: _o.storeName!,
-                    canReply: true,
-                    orderId: _o.id,
-                  ),
-                ),
+          onTap: _busy ? null : widget.onMessage,
         ),
       if (_o.mayAskShop)
         SettingsRow(

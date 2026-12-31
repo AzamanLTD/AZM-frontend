@@ -13,6 +13,7 @@ import 'package:azaman/utils/person_name.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -373,6 +374,9 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
     _changes++;
     ref.invalidate(groupDetailProvider(id));
     final groups = state.valueOrNull;
+    if (data['member'] == false) {
+      ref.read(chatDraftsProvider).forgetRoom(id, group: true);
+    }
     if (data['member'] == false && groups != null) {
       state = AsyncValue.data([
         for (final g in groups)
@@ -526,6 +530,7 @@ class GroupActions {
   }
 
   Future<void> leave(String groupId) async {
+    final drafts = ref.read(chatDraftsProvider);
     try {
       await apiClient.post('/group-chats/$groupId/leave', const {});
     } on ApiException catch (e) {
@@ -535,6 +540,7 @@ class GroupActions {
       }
       rethrow;
     }
+    drafts.forgetRoom(groupId, group: true);
     unawaited(ref.read(groupListProvider.notifier).catchUp());
   }
 

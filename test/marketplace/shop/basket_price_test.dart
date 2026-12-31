@@ -23,6 +23,8 @@ class _Shop extends BusinessServer {
   String get kind => 'RETAIL';
 
   bool awaitingShop = false;
+  bool replayed = false;
+  Json receipt = {};
   int percent = 0;
   int left = 99;
   bool down = false;
@@ -128,12 +130,14 @@ class _Shop extends BusinessServer {
       {
         'success': true,
         'data': {
+          if (replayed) 'idempotent': true,
           'order': {
             'awaitingShop': awaitingShop,
             'id': 'ord-1',
             'orderRef': 'AZ-1',
             'currency': 'GHS',
             'amountGhs': body['expectedTotalGhs'],
+            ...receipt,
           },
         },
       },
@@ -395,6 +399,79 @@ void main() {
       expect(shop.orders.single, isNot(contains('promotionCode')));
     },
   );
+
+  for (final scenario in <(String, bool, Json)>[
+    ('wrong total', false, {'amountGhs': '100.00'}),
+    ('fractional pesewa', false, {'amountGhs': 85.001}),
+    ('wrong currency', false, {'currency': 'USD'}),
+    ('unexpected escrow', false, {'paymentMode': 'ESCROW'}),
+    ('replayed regular price', true, {'amountGhs': '100'}),
+    ('replayed without amount', true, {'amountGhs': null}),
+    ('different store', true, {'businessProfileId': 'b2'}),
+  ]) {
+    testWidgets(
+      'a saved cart with ${scenario.$1} cannot be paid or sent twice',
+      (tester) async {
+        final shop = _CartOfferShop()
+          ..replayed = scenario.$2
+          ..receipt = scenario.$3;
+        final root = await _open(tester, shop);
+        await tapKey(tester, 'cart-offer-accept');
+        await _order(tester);
+
+        expect(shop.orders.single['cartOfferId'], 'offer-1');
+        expect(root.read(cartProvider).isEmpty, isTrue);
+        expect(byKey('order-check-price'), findsOneWidget);
+        expect(byKey('order-pay-shop'), findsNothing);
+        expect(byKey('order-outcome-view'), findsNothing);
+        expect(byKey('order-back-to-basket'), findsNothing);
+        expect(byKey('cart-checkout'), findsNothing);
+        expect(
+          find.textContaining('We could not confirm your discount'),
+          findsOneWidget,
+        );
+        if (scenario.$3.containsKey('businessProfileId')) {
+          expect(find.text('Check My orders'), findsOneWidget);
+          expect(find.text('AZ-1'), findsNothing);
+        } else {
+          expect(find.text('Check order'), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets('an exact replay accepts a decimal with omitted trailing zeros', (
+    tester,
+  ) async {
+    final shop = _CartOfferShop()
+      ..replayed = true
+      ..receipt = {
+        'amountGhs': '85',
+        'businessProfileId': 'b1',
+        'awaitingShop': true,
+      };
+    final root = await _open(tester, shop);
+    await tapKey(tester, 'cart-offer-accept');
+    await _order(tester);
+    expect(shop.orders, hasLength(1));
+    expect(root.read(cartProvider).isEmpty, isTrue);
+    expect(byKey('order-check-price'), findsNothing);
+    expect(find.text('Track order'), findsOneWidget);
+  });
+
+  testWidgets('a mismatched automatic discount also stops before payment', (
+    tester,
+  ) async {
+    final shop = _Shop()
+      ..percent = 20
+      ..receipt = {'amountGhs': '100.00'};
+    await _open(tester, shop);
+    await _order(tester);
+    expect(shop.orders.single['expectedTotalGhs'], '80.00');
+    expect(byKey('order-check-price'), findsOneWidget);
+    expect(byKey('order-pay-shop'), findsNothing);
+  });
 
   for (final lost in [false, true]) {
     testWidgets(
