@@ -4,7 +4,8 @@
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart'
     show shopBranchesProvider;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:azaman/work/shop/shop_data.dart' show tillDoorProvider;
+import 'package:azaman/work/shop/shop_data.dart'
+    show tillDoorProvider, TillLine, TillProduct, tillSerialError, saleItems;
 import 'package:azaman/work/shop/till_sales.dart';
 import 'package:azaman/work/shop/work_till_tab.dart';
 import 'package:azaman/work/work_ui.dart';
@@ -56,7 +57,8 @@ class _Shop extends ShopServer {
 }
 
 class _ScopedShop extends _Shop {
-  _ScopedShop(this.assigned) : super(rights: const ['orders.manage']) {
+  _ScopedShop(this.assigned, {super.owner = false})
+    : super(rights: const ['orders.manage']) {
     branches = twoBranches;
   }
 
@@ -69,8 +71,38 @@ class _ScopedShop extends _Shop {
     }
     return (
       answer.$1,
-      {...answer.$2, 'branches': assigned, 'branchRequired': true},
+      {...answer.$2, 'branches': assigned, 'branchRequired': !owner},
     );
+  }
+}
+
+class _SerialShop extends _ScopedShop {
+  _SerialShop({super.owner}) : super([twoBranches.last]) {
+    goods = [
+      {
+        'id': 'watch',
+        'name': 'Watch',
+        'priceGhs': '20.00',
+        'serialRequired': true,
+        'serialSaleReady': true,
+      },
+      {
+        'id': 'soap',
+        'name': 'Soap',
+        'priceGhs': '5.00',
+        'serialRequired': false,
+        'serialSaleReady': true,
+      },
+    ];
+  }
+
+  bool ready = true;
+
+  @override
+  Answer read(String path, Map<String, String> query) {
+    final answer = super.read(path, query);
+    if (path != '/pos/settlement') return answer;
+    return (answer.$1, {...answer.$2, 'serialSaleReady': ready});
   }
 }
 
@@ -106,6 +138,239 @@ Future<FakePhone> _show(
 }
 
 void main() {
+  test(
+    'physical units must match each exact line and stay off the live basket',
+    () {
+      TillLine line(String id, {bool ready = true, bool tracked = true}) =>
+          TillLine(
+            TillProduct(
+              id: id,
+              name: id,
+              pesewas: 2000,
+              soldOut: false,
+              serialRequired: tracked,
+              serialSaleReady: ready,
+            ),
+            1,
+          );
+      final lines = [
+        line('watch'),
+        line('clock'),
+        line('soap', tracked: false),
+      ];
+      final valid = {
+        0: ['A-1'],
+        1: ['B-2'],
+      };
+      expect(tillSerialError(lines, valid), isNull);
+      expect(
+        tillSerialError(lines, {
+          0: ['A-1'],
+        }),
+        isNotNull,
+      );
+      expect(
+        tillSerialError(lines, {
+          ...valid,
+          1: ['a-1'],
+        }),
+        contains('more than once'),
+      );
+      expect(
+        tillSerialError(lines, {
+          ...valid,
+          1: ['B-2', 'C'],
+        }),
+        isNotNull,
+      );
+      expect(
+        tillSerialError(lines, {
+          ...valid,
+          2: ['C'],
+        }),
+        isNotNull,
+      );
+      expect(
+        tillSerialError(lines, {
+          ...valid,
+          4: ['C'],
+        }),
+        isNotNull,
+      );
+      expect(
+        tillSerialError(lines, {
+          ...valid,
+          1: ['B\t2'],
+        }),
+        isNotNull,
+      );
+      expect(
+        tillSerialError(lines, {
+          ...valid,
+          1: ['A' * 65],
+        }),
+        isNotNull,
+      );
+      expect(line('old', ready: false).product.sellable, isFalse);
+      expect(saleItems(lines), [
+        {'productId': 'watch', 'qty': 1},
+        {'productId': 'clock', 'qty': 1},
+        {'productId': 'soap', 'qty': 1},
+      ]);
+    },
+  );
+
+  test('numbered products refuse size counting and more than 50 per line', () {
+    final shirt = TillProduct.fromJson({
+      ..._shirt,
+      'serialRequired': true,
+      'serialSaleReady': true,
+    });
+    expect(shirt.sellable, isFalse);
+    expect(
+      tillSerialError(
+        [TillLine(shirt, 1)],
+        {
+          0: ['A1'],
+        },
+      ),
+      isNotNull,
+    );
+    final watch = TillProduct.fromJson(_SerialShop().goods.first);
+    expect(
+      tillSerialError(
+        [TillLine(watch, 51)],
+        {0: List.generate(51, (i) => 'A$i')},
+      ),
+      isNotNull,
+    );
+  });
+
+  testWidgets('owner with no outlet cannot record a numbered unit', (
+    tester,
+  ) async {
+    final server = _SerialShop(owner: true)..assigned = [];
+    await _show(tester, server);
+    await tapKey(tester, 'till-tile-watch');
+    await tapKey(tester, 'till-charge');
+    expect(find.textContaining('Assign a branch'), findsOneWidget);
+    expect(byKey('tender-cash'), findsNothing);
+    expect(server.said, isEmpty);
+  });
+
+  testWidgets('a legacy shelf cannot bypass fresh numbered-item policy', (
+    tester,
+  ) async {
+    final server = _SerialShop(owner: true);
+    server.goods = [
+      {'id': 'watch', 'name': 'Watch', 'priceGhs': '20.00'},
+    ];
+    await _show(tester, server);
+    await tapKey(tester, 'till-tile-watch');
+    await tapKey(tester, 'till-charge');
+    expect(find.textContaining('Refresh the shelf'), findsOneWidget);
+    expect(byKey('tender-cash'), findsNothing);
+    expect(server.said, isEmpty);
+  });
+
+  testWidgets(
+    'an owner with one unselected outlet sends the matching location',
+    (tester) async {
+      final server = _SerialShop(owner: true);
+      await _show(tester, server);
+      await tapKey(tester, 'till-tile-watch');
+      await tapKey(tester, 'till-charge');
+      await tapKey(tester, 'tender-cash');
+      await tapKey(tester, 'cash-chip-Exact');
+      await typeIn(tester, 'cash-serials-0', 'Watch1');
+      server.answer = {
+        'order': {
+          'id': 's1',
+          'orderRef': 'POS-1',
+          'status': 'COMPLETED',
+          'locationId': 'tema',
+        },
+        'currency': 'GHS',
+        'computedGrand': '20.00',
+        'change': '0.00',
+        'serialUnitCount': 1,
+      };
+      await tapKey(tester, 'cash-confirm');
+      expect(server.last.body['locationId'], 'tema');
+      expect(byKey('receipt-new'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a till without current unit support never asks for private labels',
+    (tester) async {
+      final server = _SerialShop();
+      await _show(tester, server);
+      await tapKey(tester, 'till-branch-tema');
+      await tapKey(tester, 'till-tile-watch');
+      server.ready = false;
+      await tapKey(tester, 'till-charge');
+      expect(
+        find.textContaining('Serial sales are unavailable'),
+        findsOneWidget,
+      );
+      expect(byKey('tender-cash'), findsNothing);
+      expect(byKey('cash-serials-0'), findsNothing);
+      expect(server.said, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'cash requires every serial, a matching count and an identical retry',
+    (tester) async {
+      final server = _SerialShop();
+      await _show(tester, server);
+      await tapKey(tester, 'till-branch-tema');
+      await tapKey(tester, 'till-tile-watch');
+      await tapKey(tester, 'till-tile-watch');
+      await tapKey(tester, 'till-tile-soap');
+      await tapKey(tester, 'till-charge');
+      await tapKey(tester, 'tender-cash');
+      await tapKey(tester, 'cash-chip-Exact');
+      expect(byKey('cash-serials-1'), findsNothing);
+      await typeIn(tester, 'cash-serials-0', 'Case-1\ncase-1');
+      await tapKey(tester, 'cash-confirm');
+      expect(server.said, isEmpty);
+      expect(find.textContaining('more than once'), findsOneWidget);
+      await typeIn(tester, 'cash-serials-0', ' Case-1\nCase-2 ');
+      const paid = {
+        'order': {
+          'id': 's1',
+          'locationId': 'tema',
+          'orderRef': 'POS-1',
+          'status': 'COMPLETED',
+        },
+        'currency': 'GHS',
+        'computedGrand': '45.00',
+        'change': '0.00',
+      };
+      server.answer = {...paid, 'serialUnitCount': 1};
+      await tapKey(tester, 'cash-confirm');
+      expect(byKey('receipt-new'), findsNothing);
+      expect(find.text('Recover receipt'), findsOneWidget);
+      expect(server.last.body['items'], [
+        {
+          'productId': 'watch',
+          'qty': 2,
+          'serialNumbers': ['Case-1', 'Case-2'],
+        },
+        {'productId': 'soap', 'qty': 1},
+      ]);
+      final first = server.last.body;
+      expect(first['idempotencyKey'].toString(), isNot(contains('Case-1')));
+      server.answer = {...paid, 'duplicate': true, 'serialUnitCount': 2};
+      await tapKey(tester, 'cash-confirm');
+      expect(server.last.body, first);
+      expect(byKey('receipt-new'), findsOneWidget);
+      expect(find.textContaining('Case-'), findsNothing);
+    },
+  );
+
   testWidgets('fresh cash terms reject a revoked branch before cash entry', (
     tester,
   ) async {
@@ -280,6 +545,43 @@ void main() {
         },
         {'id': 'o1', 'orderRef': 'ORD-1', 'items': <Json>[]},
       ];
+
+    testWidgets(
+      'undo requires labels from the physical return and the same confirmed count',
+      (tester) async {
+        final server = shop(const ['orders.manage', 'orders.refund']);
+        server.sales.first['serialUnitCount'] = 2;
+        final phone = await _show(
+          tester,
+          server,
+          page: const TillSalesPage(workplaceId: 'b1'),
+        );
+        await tapKey(tester, 'till-sale-s1');
+        await tapKey(tester, 'sale-undo');
+        await tapKey(tester, 'undo-why-Wrong price');
+        await typeIn(tester, 'undo-serials', 'ONE');
+        await tapKey(tester, 'undo-do');
+        expect(server.said, isEmpty);
+        expect(phone.asked, 0);
+        await typeIn(tester, 'undo-serials', 'ONE\nTWO');
+        const undone = {
+          'order': {'id': 's1', 'status': 'CANCELLED'},
+          'giveBackGhs': '240.00',
+        };
+        server.answer = {...undone};
+        await tapKey(tester, 'undo-do');
+        expect(server.last.body, {
+          'reason': 'Wrong price',
+          'returnedSerialNumbers': ['ONE', 'TWO'],
+        });
+        expect(byKey('undo-error'), findsOneWidget);
+        expect(byKey('undo-close'), findsNothing);
+        server.answer = {...undone, 'serialUnitCount': 2};
+        await tapKey(tester, 'undo-do');
+        expect(find.textContaining('240.00 back'), findsOneWidget);
+        expect(find.textContaining('ONE'), findsNothing);
+      },
+    );
 
     testWidgets('is undone with a reason and proof, once', (tester) async {
       final server = shop(const ['orders.manage', 'orders.refund']);

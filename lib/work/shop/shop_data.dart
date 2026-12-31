@@ -29,6 +29,8 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/business_kit/business_api.dart'
     show readCedis, readInt, readList, readMap, readText, readTime;
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/work/shop/stock_transfer_data.dart'
+    show transferSerialError;
 import 'package:azaman/services/workplace_headers.dart';
 import 'package:azaman/marketplace/shop/shop_order_parts.dart' show ShopBranch;
 
@@ -37,6 +39,7 @@ import 'package:azaman/marketplace/shop/shop_order_parts.dart' show ShopBranch;
 typedef TillScope = ({List<ShopBranch> branches, bool mustChoose});
 typedef TillTerms = ({
   bool available,
+  bool serialSaleReady,
   bool testing,
   int? tax,
   TillScope? scope,
@@ -96,6 +99,9 @@ class TillProduct {
     this.groups = const [],
     this.countedGroup,
     this.leftBySize = const [],
+    this.serialRequired = false,
+    this.serialPolicyKnown = false,
+    this.serialSaleReady = false,
   });
   final String id;
   final String name;
@@ -116,7 +122,14 @@ class TillProduct {
   final String? countedGroup;
   final List<SizeLeft> leftBySize;
 
-  bool get sellable => pesewas != null && !soldOut;
+  final bool serialRequired;
+  final bool serialPolicyKnown;
+  final bool serialSaleReady;
+
+  bool get needsSerialReview =>
+      serialRequired &&
+      (!serialSaleReady || countedGroup != null || leftBySize.isNotEmpty);
+  bool get sellable => pesewas != null && !soldOut && !needsSerialReview;
   bool get hasChoices => groups.any((g) => g.choices.isNotEmpty);
 
   /// How many are left of [choice] in [group]; null when that is not counted.
@@ -141,6 +154,9 @@ class TillProduct {
         readInt(j['stockLeft']) ??
         (j['counted'] == true ? readInt(j['stockQty']) : null),
     picture: _httpsUrl(j['imageUrl']),
+    serialRequired: j['serialRequired'] == true,
+    serialPolicyKnown: j['serialRequired'] is bool,
+    serialSaleReady: j['serialSaleReady'] == true,
     groups: [
       ...ChoiceGroup.sizes(j['variants']),
       ...ChoiceGroup.extras(j['modifierGroups']),
@@ -209,6 +225,43 @@ List<Map<String, Object>> saleItems(List<TillLine> lines) => [
     },
 ];
 
+/// Serial numbers exist only in the counter's open cash review. The cart,
+/// customer basket, printout and public receipt always use [saleItems].
+String? tillSerialError(List<TillLine> lines, Map<int, List<String>> byLine) {
+  final all = <String>[];
+  for (final entry in byLine.entries) {
+    if (entry.key < 0 ||
+        entry.key >= lines.length ||
+        !lines[entry.key].product.serialRequired) {
+      return 'The basket changed. Check the items again.';
+    }
+  }
+  for (final (index, line) in lines.indexed) {
+    if (!line.product.serialRequired) continue;
+    if (line.product.needsSerialReview) {
+      return 'Serial sales are unavailable here.';
+    }
+    if (line.qty < 1 || line.qty > 50) {
+      return 'Record 1 to 50 numbered units per item.';
+    }
+    final numbers = byLine[index] ?? const <String>[];
+    final error = transferSerialError(numbers, line.qty);
+    if (error != null) return '${line.product.name}. $error';
+    all.addAll(numbers);
+  }
+  if (all.length > 100) return 'Record up to 100 numbered units per sale.';
+  return all.isEmpty ? null : transferSerialError(all, all.length);
+}
+
+int _serialUnitCount(Map data) {
+  if (!data.containsKey('serialUnitCount')) return 0;
+  final count = data['serialUnitCount'];
+  if (count is! int || count < 0 || count > 100) {
+    throw const FormatException('The unit count could not be verified.');
+  }
+  return count;
+}
+
 /// The receipt that needs no paper: its link, and whether it is on a customer's
 /// phone already.
 typedef PhoneReceipt = ({String url, bool kept});
@@ -250,6 +303,13 @@ class TillCart extends StateNotifier<TillCartState> {
       .fold(0, (n, l) => n + l.qty);
 
   bool _fits(TillLine line) {
+    if (line.product.serialRequired &&
+        state.lines
+                .where((l) => l.product.serialRequired)
+                .fold<int>(0, (n, l) => n + l.qty) >=
+            100) {
+      return false;
+    }
     final left = line.product.leftWith(line.choices);
     return left == null || _have(line) + 1 <= left;
   }
@@ -348,7 +408,10 @@ class TillReceipt {
     this.change,
     this.orderId,
     this.onPhone,
+    this.serialUnitCount = 0,
   });
+
+  final int serialUnitCount;
 
   /// Null when the server gave none.
   final PhoneReceipt? onPhone;
@@ -372,7 +435,10 @@ class TillSale {
     this.amountGhs,
     this.at,
     this.customer,
+    this.serialUnitCount = 0,
   });
+
+  final int serialUnitCount;
 
   final String id;
 
@@ -391,6 +457,7 @@ class TillSale {
       return n == 1 ? name : '$n × $name';
     });
     return TillSale(
+      serialUnitCount: _serialUnitCount(j),
       id: '${j['id']}',
       words: items.isEmpty ? '${j['orderRef']}' : items.join(', '),
       amountGhs: j['currency'] == 'GHS' ? readCedis(j['amountGhs']) : null,
@@ -760,6 +827,8 @@ class TillService {
       for (final row in rows) {
         if (row is! Map<String, dynamic> ||
             row['id'] is! String ||
+            (row.containsKey('serialRequired') &&
+                row['serialRequired'] is! bool) ||
             (row['id'] as String).trim().isEmpty) {
           throw const FormatException('Missing product identifier.');
         }
@@ -805,6 +874,7 @@ class TillService {
     return (
       available: available,
       scope: includeBranches ? _tillScope(data) : null,
+      serialSaleReady: available && data['serialSaleReady'] == true,
       testing: available && data['testing'] == true,
       tax: available ? tillTaxPesewas(subtotal, data['taxRules']) : null,
     );
@@ -932,9 +1002,21 @@ class TillService {
     required String key,
     String? branchId,
     String? liveBasketId,
+    Map<int, List<String>> serialsByLine = const {},
   }) async {
+    final error = tillSerialError(lines, serialsByLine);
+    if (error != null) throw FormatException(error);
+    if (serialsByLine.isNotEmpty && readText(branchId) == null) {
+      throw const FormatException('Select a branch for numbered items.');
+    }
+    final items = saleItems(lines);
+    var serialCount = 0;
+    for (final entry in serialsByLine.entries) {
+      items[entry.key]['serialNumbers'] = List<String>.of(entry.value);
+      serialCount += entry.value.length;
+    }
     final res = await _api.post('/business-os/pos/order', {
-      'items': saleItems(lines),
+      'items': items,
       'paymentMethod': 'CASH',
       'cashGiven': _money(given),
       'locationId': ?branchId,
@@ -949,6 +1031,10 @@ class TillService {
     if (b['success'] != true ||
         b['currency'] != 'GHS' ||
         order['status'] != 'COMPLETED' ||
+        _serialUnitCount(b) != serialCount ||
+        (serialCount > 0 &&
+            (readText(order['id']) == null ||
+                (branchId != null && order['locationId'] != branchId))) ||
         (order['locationId'] != null &&
             branchId != null &&
             order['locationId'] != branchId) ||
@@ -960,6 +1046,7 @@ class TillService {
       throw const FormatException('The till did not confirm the sale.');
     }
     return TillReceipt(
+      serialUnitCount: serialCount,
       orderRef: ref,
       pesewas: total,
       method: 'CASH',
@@ -983,14 +1070,28 @@ class TillService {
 
   /// Takes back a sale made at the till. Somebody else having done it already
   /// gives the same answer.
-  Future<UndoneSale> undo(String orderId, {required String reason}) async {
-    final res = await _api.post(
-      '/business-os/pos/orders/${Uri.encodeComponent(orderId)}/undo',
-      {'reason': reason},
-      headers: _headers,
-    );
+  Future<UndoneSale> undo(
+    String orderId, {
+    required String reason,
+    int serialUnitCount = 0,
+    List<String> returnedSerialNumbers = const [],
+  }) async {
+    if (serialUnitCount != 0 || returnedSerialNumbers.isNotEmpty) {
+      final error = transferSerialError(returnedSerialNumbers, serialUnitCount);
+      if (error != null) throw FormatException(error);
+    }
+    final res = await _api
+        .post('/business-os/pos/orders/${Uri.encodeComponent(orderId)}/undo', {
+          'reason': reason,
+          if (serialUnitCount > 0)
+            'returnedSerialNumbers': List<String>.of(returnedSerialNumbers),
+        }, headers: _headers);
     final b = _map(res.body);
-    if (b['success'] != true || readMap(b['order'])['status'] != 'CANCELLED') {
+    final order = readMap(b['order']);
+    if (b['success'] != true ||
+        order['status'] != 'CANCELLED' ||
+        _serialUnitCount(b) != serialUnitCount ||
+        (serialUnitCount > 0 && order['id'] != orderId)) {
       throw const FormatException('The till did not confirm this.');
     }
     return UndoneSale.fromJson(b);
@@ -1036,6 +1137,9 @@ class TillService {
     String? phone,
     required String key,
   }) async {
+    if (lines.any((line) => line.product.serialRequired)) {
+      throw const FormatException('Record numbered units at the cash counter.');
+    }
     final res = await _api.post('/business-os/pos/payment-intents', {
       'items': saleItems(lines),
       'method': method,
