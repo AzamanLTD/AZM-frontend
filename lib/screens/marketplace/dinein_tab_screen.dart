@@ -24,6 +24,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/models/marketplace_extensions_models.dart';
+import 'package:azaman/models/room_bill_models.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart';
 import 'package:azaman/pay_outside/pay_shop_button.dart';
@@ -32,6 +33,7 @@ import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/marketplace/dinein_restaurant_ordering_screen.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/room_bill_service.dart';
 import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/services/shared_bill_service.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -92,6 +94,8 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
   }
 
   void _refresh() {
+    final stay = _lastTab?.reservationId;
+    if (stay != null) ref.invalidate(roomTabReviewProvider(stay));
     ref.invalidate(dineInTabProvider(widget.tabId));
     ref.invalidate(tableBillProvider(widget.tabId));
   }
@@ -357,7 +361,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
         builder: (_) => DineInRestaurantOrderingScreen(tab: tab),
       ),
     );
-    ref.invalidate(dineInTabProvider(widget.tabId));
+    if (mounted) _refresh();
   }
 
   /// Asks the restaurant for the bill; the waiter's screen shows the table.
@@ -383,14 +387,65 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     child: _page(context),
   );
 
+  // Reading a room tab as a companion does not grant authority to pay the
+  // whole room. The hotel, shared bill and current tab must agree first.
+  bool _roomAllowsActions(DineInTab tab, RoomBill? room, TableBill? shared) {
+    if (room == null ||
+        !room.enabled ||
+        room.settled ||
+        room.reservationId != tab.reservationId ||
+        room.reservationStatus != 'CHECKED_IN' ||
+        room.tabId != widget.tabId ||
+        room.status != tab.status ||
+        (!room.isHost && !room.isCompanion)) {
+      return false;
+    }
+    if (shared != null) {
+      final viewer = shared.viewerId;
+      if (shared.tabId != tab.id ||
+          shared.status != tab.status ||
+          viewer == null ||
+          (shared.totalGhs == null && shared.bill == null)) {
+        return false;
+      }
+      if (room.isHost) {
+        if (!shared.isHost || room.host?.id != viewer) return false;
+      } else if (shared.viewerRole != 'GUEST' ||
+          !room.companions.any((person) => person.id == viewer)) {
+        return false;
+      }
+    }
+    if (tab.status == 'OPEN') return room.canOrder;
+    return room.canPay && (shared != null || room.isHost);
+  }
+
   Widget _page(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final asyncTab = ref.watch(dineInTabProvider(widget.tabId));
     final latestTab = asyncTab.valueOrNull;
     if (latestTab != null) _lastTab = latestTab;
-    final shared = ref.watch(tableBillProvider(widget.tabId)).valueOrNull;
-    final tabForShared = latestTab ?? _lastTab;
-    if (shared != null &&
+    final sharedRead = ref.watch(tableBillProvider(widget.tabId));
+    final shared = sharedRead.valueOrNull;
+    final tabForShared =
+        latestTab ?? (_lastTab?.isRoomBill == true ? null : _lastTab);
+    var readOnlyRoom = false;
+    final stay = latestTab?.reservationId;
+    if (latestTab != null &&
+        stay != null &&
+        (latestTab.status == 'OPEN' || latestTab.status == 'FINALIZED')) {
+      final review = stay.trim().isEmpty
+          ? null
+          : ref.watch(roomTabReviewProvider(stay));
+      readOnlyRoom =
+          review == null ||
+          review.isLoading ||
+          review.hasError ||
+          sharedRead.isLoading ||
+          sharedRead.hasError ||
+          !_roomAllowsActions(latestTab, review.valueOrNull, shared);
+    }
+    if (!readOnlyRoom &&
+        shared != null &&
         tabForShared != null &&
         (shared.totalGhs != null || shared.bill != null)) {
       return _sharedScaffold(tabForShared, shared);
@@ -400,7 +455,10 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
       backgroundColor: colors.background,
       appBar: AppBar(
         backgroundColor: colors.surface,
-        title: Text('Dine-In Tab', style: TextStyle(color: colors.textPrimary)),
+        title: Text(
+          latestTab?.isRoomBill == true ? 'Room bill' : 'Dine-In Tab',
+          style: TextStyle(color: colors.textPrimary),
+        ),
         leading: IconButton(
           tooltip: 'Close',
           icon: Icon(HugeIconsStroke.cancel01, color: colors.textSecondary),
@@ -430,6 +488,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           }
           final tableLabel = tab.tableLabel;
           final money = ref.watch(editionMoneyProvider);
+          final directRoom = tab.isRoomBill && ref.watch(payDirectOnlyProvider);
           return Column(
             children: [
               Container(
@@ -565,7 +624,8 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                 child: SafeArea(
                   child: Column(
                     children: [
-                      if (tab.status == 'OPEN' &&
+                      if (!readOnlyRoom &&
+                          tab.status == 'OPEN' &&
                           tab.businessBizId != null &&
                           tab.businessBizId!.isNotEmpty)
                         SizedBox(
@@ -580,11 +640,14 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                             ),
                           ),
                         ),
-                      if (tab.status == 'OPEN' &&
+                      if (!readOnlyRoom &&
+                          tab.status == 'OPEN' &&
                           tab.businessBizId != null &&
                           tab.businessBizId!.isNotEmpty)
                         const SizedBox(height: 10),
-                      if (tab.status == 'OPEN') ...[
+                      if (!readOnlyRoom &&
+                          tab.status == 'OPEN' &&
+                          !directRoom) ...[
                         SizedBox(
                           width: double.infinity,
                           child: tab.billRequestedAt == null
@@ -638,10 +701,15 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                         ],
                       ),
                       const SizedBox(height: 12),
-                      if (tab.status == 'FINALIZED' &&
+                      if (readOnlyRoom)
+                        const Text('Check with the front desk before paying.')
+                      else if (directRoom && tab.status == 'OPEN')
+                        const Text('Review with the front desk at checkout.')
+                      else if (tab.status == 'FINALIZED' &&
                           ref.watch(payDirectOnlyProvider))
                         _payAtTable(
                           colors,
+                          room: tab.isRoomBill,
                           pay: tab.isGhs
                               ? (BillKind.table, widget.tabId)
                               : null,
@@ -689,27 +757,37 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
 
   /// The app takes no payment from a balance: the shop is paid itself. [pay]
   /// is what this person can pay by MoMo or bank and show for it here.
-  Widget _payAtTable(AzamanColors c, {(BillKind, String)? pay}) =>
-      PayDirectNote(
-        key: const ValueKey('dinein-pay-at-table'),
-        title: 'Pay at the table',
-        text: pay == null
-            ? 'Pay your waiter in cash or by MoMo. Azaman does not take this '
-                  'payment.'
-            : 'Pay your waiter in cash. Or pay the shop from your own MoMo or '
-                  'bank and show them here that you did.',
-        colors: c,
-        action: pay == null
-            ? null
-            : PayShopButton(
-                key: const ValueKey('dinein-pay-shop'),
-                kind: pay.$1,
-                id: pay.$2,
-                label: 'Pay by MoMo or bank',
-                colors: c,
-                onBack: _refresh,
-              ),
-      );
+  Widget _payAtTable(
+    AzamanColors c, {
+    required bool room,
+    (BillKind, String)? pay,
+  }) => PayDirectNote(
+    key: const ValueKey('dinein-pay-at-table'),
+    title: room ? 'Pay the hotel directly' : 'Pay at the table',
+    text: switch ((room, pay == null)) {
+      (true, true) => 'Check your room bill with the front desk before paying.',
+      (true, false) =>
+        'Use your own MoMo or bank. The front desk checks your '
+            'payment before marking the bill paid.',
+      (false, true) =>
+        'Pay your waiter in cash or by MoMo. Azaman does not take this '
+            'payment.',
+      (false, false) =>
+        'Pay your waiter in cash. Or pay the shop from your own MoMo or '
+            'bank and show them here that you did.',
+    },
+    colors: c,
+    action: pay == null
+        ? null
+        : PayShopButton(
+            key: const ValueKey('dinein-pay-shop'),
+            kind: pay.$1,
+            id: pay.$2,
+            label: 'Pay by MoMo or bank',
+            colors: c,
+            onBack: _refresh,
+          ),
+  );
 
   // ── Shared table bill ─────────────────────────────────────────────────────
 
@@ -766,7 +844,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                 ),
                 child: Text(
                   switch (table.status) {
-                    'OPEN' => 'Eating',
+                    'OPEN' => tab.isRoomBill ? 'Open' : 'Eating',
                     'FINALIZED' =>
                       (table.bill?.isPaid ?? false) ? 'Paid' : 'Bill ready',
                     'CLOSED' => 'Paid',
@@ -799,6 +877,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                   ),
                   TableBillView(
                     bill: table,
+                    roomBill: tab.isRoomBill,
                     colors: lower,
                     onRemoveGuest: _removeGuest,
                     onOpenReceipt: (id) => _openReceipt(id, table.viewerId),
@@ -864,6 +943,7 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
     );
 
     if (table.status == 'OPEN') {
+      final directRoom = tab.isRoomBill && ref.watch(payDirectOnlyProvider);
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -878,7 +958,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                 ),
                 const SizedBox(width: 8),
               ],
-              if (tab.billRequestedAt == null)
+              if (directRoom)
+                const Expanded(child: Text('Review at the front desk'))
+              else if (tab.billRequestedAt == null)
                 secondary(
                   'Request bill',
                   HugeIconsStroke.invoice01,
@@ -973,15 +1055,30 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           const SizedBox(height: 12),
           if (mine?.isPaid ?? false)
             note(
-              'Your part is paid. ${ghs(table.restGhs)} left on the table.',
+              tab.isRoomBill
+                  ? 'Your part is paid. ${ghs(table.restGhs)} left on the room bill.'
+                  : 'Your part is paid. ${ghs(table.restGhs)} left on the table.',
               key: const ValueKey('dinein-my-part-paid'),
               ink: c.success,
             )
+          else if (tab.isRoomBill && table.isHost && bill == null)
+            _payAtTable(
+              c,
+              room: true,
+              pay: tab.isGhs ? (BillKind.table, widget.tabId) : null,
+            )
+          else if (tab.isRoomBill &&
+              (mine == null ||
+                  mine.id.trim().isEmpty ||
+                  mine.status != 'UNPAID' ||
+                  bill?.status != 'OPEN'))
+            note('Check with the front desk before paying.')
           else
             // A part of a shared bill is paid as that part. A bill nobody
             // shares yet has no part of its own: it is paid whole.
             _payAtTable(
               c,
+              room: tab.isRoomBill,
               pay: mine == null || !tab.isGhs
                   ? null
                   : mine.id.isEmpty

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/marketplace/experiences/hotel/hotel_experience.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/models/room_bill_models.dart';
@@ -146,6 +147,7 @@ Future<_FakeRoomBills> _pump(
   WidgetTester tester, {
   ReservationSummary? stay,
   Map<String, dynamic>? bill,
+  bool? launch,
 }) async {
   SharedPreferences.setMockInitialValues({});
   await tester.binding.setSurfaceSize(const Size(390, 1800));
@@ -170,6 +172,7 @@ Future<_FakeRoomBills> _pump(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        launchEditionServerProvider.overrideWith((ref) => launch),
         myReservationsProvider.overrideWith((ref) async => [stay ?? _stay()]),
         roomBillServiceProvider.overrideWithValue(fake),
         sharedBillServiceProvider.overrideWithValue(_FakeSharedBills()),
@@ -219,6 +222,7 @@ void main() {
   ) async {
     await _pump(
       tester,
+      launch: false,
       bill: _billJson(
         status: 'FINALIZED',
         canOrder: false,
@@ -230,6 +234,7 @@ void main() {
       ),
     );
     expect(find.text('Ready to pay'), findsOneWidget);
+    expect(find.text('Pay or split the bill'), findsOneWidget);
     expect(find.text('Shared by ama, kofi'), findsOneWidget);
     expect(find.byKey(const Key('room-bill-add-companion')), findsNothing);
     expect(find.byKey(const Key('room-bill-order')), findsNothing);
@@ -239,16 +244,86 @@ void main() {
     expect(find.text('dine-in tab-9'), findsOneWidget);
   });
 
+  testWidgets('a final bill is reviewed without promising a wallet or split', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      launch: true,
+      bill: _billJson(status: 'FINALIZED', canPay: true),
+    );
+    expect(find.text('Bill ready'), findsOneWidget);
+    expect(find.text('Review room bill'), findsOneWidget);
+    expect(find.text('Pay or split the bill'), findsNothing);
+    expect(find.byKey(const Key('room-bill-order')), findsNothing);
+    expect(find.byKey(const Key('room-bill-add-companion')), findsNothing);
+    final review = find.byKey(const Key('room-bill-review'));
+    await tester.ensureVisible(review);
+    await tester.tap(review);
+    await _settle(tester);
+    expect(find.text('dine-in tab-9'), findsOneWidget);
+  });
+
+  for (final status in ['OPEN', 'FINALIZED']) {
+    testWidgets('disabled $status room bill keeps all lines read only', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        launch: true,
+        bill: _billJson(
+          enabled: false,
+          status: status,
+          canPay: status == 'FINALIZED',
+          items: [
+            for (var i = 1; i <= 7; i++)
+              {
+                'id': 'charge-$i',
+                'name': 'Charge $i',
+                'quantity': 1,
+                'lineTotalGhs': '5.00',
+              },
+          ],
+          totals: {'totalGhs': '35.00', 'subtotalGhs': '35.00'},
+        ),
+      );
+      expect(find.text('Charge 7'), findsOneWidget);
+      expect(find.textContaining('view only'), findsOneWidget);
+      for (final key in ['pay', 'review', 'open', 'order', 'add-companion']) {
+        expect(find.byKey(Key('room-bill-$key')), findsNothing);
+      }
+    });
+  }
+
+  testWidgets('a disabled settled bill keeps its receipt', (tester) async {
+    await _pump(
+      tester,
+      launch: true,
+      stay: _stay(status: 'CHECKED_OUT'),
+      bill: _billJson(status: 'PAID', enabled: false),
+    );
+    expect(find.text('See the receipt'), findsOneWidget);
+    expect(find.byKey(const Key('room-bill-add-companion')), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('room-bill-open')));
+    await tester.tap(find.byKey(const Key('room-bill-open')));
+    await _settle(tester);
+    expect(find.text('dine-in tab-9'), findsOneWidget);
+  });
+
   testWidgets('the guest who booked adds who is staying with them', (
     tester,
   ) async {
-    final fake = await _pump(tester);
+    final fake = await _pump(tester, launch: true);
+    expect(find.textContaining('Pay the hotel directly'), findsOneWidget);
+    expect(find.textContaining('split it'), findsNothing);
     await tester.ensureVisible(
       find.byKey(const Key('room-bill-add-companion')),
     );
     await tester.tap(find.byKey(const Key('room-bill-add-companion')));
     await _settle(tester);
     expect(find.text("Who's staying with you?"), findsOneWidget);
+    expect(find.textContaining('front desk confirms payment'), findsOneWidget);
+    expect(find.textContaining('pay their part'), findsNothing);
     await tester.tap(find.byKey(const Key('ask-friend-2')));
     await _settle(tester);
     expect(fake.added, ['2']);

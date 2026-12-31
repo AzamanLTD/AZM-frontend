@@ -8,8 +8,8 @@
 //
 //   • "Order room service": the hotel's menu, on the bill; the kitchen
 //     gets the ticket with the room number;
-//   • "Pay or split the bill": once the desk brings it, the guests pay it
-//     together or split it (by item, evenly or by amount), or ask a friend;
+//   • Guests review a final bill and pay the hotel directly at launch.
+//     A disabled folio retains its lines here without reopening live controls.
 //   • "Add who's staying with you": the guest who booked adds an Azaman
 //     friend, who can then see the bill, order on it and pay their part.
 //
@@ -23,6 +23,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/launch/money_phase.dart';
 import 'package:azaman/models/marketplace_booking_models.dart';
 import 'package:azaman/models/room_bill_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -102,9 +103,11 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
       amountGhs: '0.00',
       businessName: widget.stay.businessName,
       title: "Who's staying with you?",
-      subtitle:
-          'They can see the room bill, order room service on it and pay '
-          'their part at checkout.',
+      subtitle: ref.read(payDirectOnlyProvider)
+          ? 'They can see the room bill and order room service on it. '
+                'The front desk confirms payment.'
+          : 'They can see the room bill, order room service on it and pay '
+                'their part at checkout.',
     );
     if (friend == null || !mounted) return;
     setState(() => _adding = true);
@@ -131,6 +134,7 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(roomBillProvider(widget.stay.id));
+    final direct = ref.watch(payDirectOnlyProvider);
     final tone = widget.tone;
     final c = tone.lower;
     return async.when(
@@ -161,7 +165,10 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
       data: (bill) {
         // No bill yet (switched off, or nothing opened): nothing to show.
         if (!bill.exists) return const SizedBox.shrink();
-        final shown = bill.lines.take(RoomBillSection.visibleLines).toList();
+        final readOnly = !bill.enabled && !bill.settled;
+        final shown = readOnly
+            ? bill.lines
+            : bill.lines.take(RoomBillSection.visibleLines).toList();
         final more = bill.lines.length - shown.length;
         final people = [?bill.host, ...bill.companions];
         return Padding(
@@ -196,7 +203,9 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
                         ),
                       ),
                       child: Text(
-                        bill.statusLabel,
+                        bill.status == 'FINALIZED' && (direct || readOnly)
+                            ? 'Bill ready'
+                            : bill.statusLabel,
                         style: AzText.label.copyWith(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w800,
@@ -218,8 +227,10 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
                 const SizedBox(height: AzSpace.sm),
                 if (bill.lines.isEmpty)
                   Text(
-                    'Nothing on the bill yet. Room service you order, and '
-                    'what the hotel adds, shows here.',
+                    readOnly
+                        ? 'No charges on this bill.'
+                        : 'Nothing on the bill yet. Room service you order, and '
+                              'what the hotel adds, shows here.',
                     key: const Key('room-bill-empty'),
                     style: AzText.bodyS.copyWith(color: tone.lowerSecondaryInk),
                   ),
@@ -256,15 +267,27 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
                   ),
                 ],
                 const SizedBox(height: AzSpace.md),
-                if (bill.canPay)
+                if (readOnly)
+                  Text(
+                    'This bill is view only. Ask the front desk about charges '
+                    'or payment.',
+                    style: AzText.caption.copyWith(
+                      color: tone.lowerSecondaryInk,
+                    ),
+                  )
+                else if (bill.enabled &&
+                    bill.canPay &&
+                    bill.status == 'FINALIZED')
                   _Primary(
-                    key: const Key('room-bill-pay'),
-                    label: 'Pay or split the bill',
+                    key: Key(direct ? 'room-bill-review' : 'room-bill-pay'),
+                    label: direct
+                        ? 'Review room bill'
+                        : 'Pay or split the bill',
                     icon: HugeIconsStroke.invoice01,
                     tone: tone,
                     onTap: () => _openBill(bill),
                   )
-                else if (bill.canOrder)
+                else if (bill.enabled && bill.canOrder && bill.status == 'OPEN')
                   _Primary(
                     key: const Key('room-bill-order'),
                     label: 'Order room service',
@@ -280,7 +303,9 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
                     tone: tone,
                     onTap: () => _openBill(bill),
                   ),
-                if (bill.canAddCompanion) ...[
+                if (bill.enabled &&
+                    bill.canAddCompanion &&
+                    bill.status == 'OPEN') ...[
                   const SizedBox(height: AzSpace.xs),
                   _Secondary(
                     key: const Key('room-bill-add-companion'),
@@ -290,11 +315,13 @@ class _RoomBillSectionState extends ConsumerState<RoomBillSection> {
                     onTap: _adding ? null : () => _addCompanion(bill),
                   ),
                 ],
-                if (bill.status == 'OPEN') ...[
+                if (bill.enabled && bill.status == 'OPEN') ...[
                   const SizedBox(height: AzSpace.xs),
                   Text(
-                    'The front desk brings the bill at checkout. You can '
-                    'then pay it together or split it.',
+                    direct
+                        ? 'Pay the hotel directly at checkout.'
+                        : 'The front desk brings the bill at checkout. You can '
+                              'then pay it together or split it.',
                     style: AzText.caption.copyWith(
                       color: tone.lowerSecondaryInk,
                     ),

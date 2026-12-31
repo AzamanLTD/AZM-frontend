@@ -124,22 +124,52 @@ Future<void> _opens(WidgetTester tester, String key, String address) async {
   expect(find.text(address), findsOneWidget);
 }
 
-Override _server(Map<String, dynamic> tab, {Map<String, dynamic>? shared}) =>
-    apiClientProvider.overrideWithValue(
-      ApiClient(
-        client: MockClient(
-          (request) async => request.url.path.contains('shared-bills')
-              ? shared == null
-                    ? http.Response('{"code":"SHARED_BILLS_DISABLED"}', 404)
-                    : http.Response(jsonEncode(shared), 200)
-              : http.Response(
-                  jsonEncode({'tab': tab}),
-                  200,
-                  headers: {'content-type': 'application/json; charset=utf-8'},
-                ),
-        ),
-      ),
-    );
+Map<String, dynamic> _folio({
+  String role = 'HOST',
+  String status = 'FINALIZED',
+}) => {
+  'enabled': true,
+  'reservationId': 'res-1',
+  'reservationStatus': 'CHECKED_IN',
+  'tabId': 't-1',
+  'status': status,
+  'settled': false,
+  'host': {'id': 7, 'username': 'ama'},
+  'companions': [
+    {'id': 9, 'username': 'kofi'},
+  ],
+  'viewer': {
+    'role': role,
+    'canPay': status == 'FINALIZED',
+    'canOrder': status == 'OPEN',
+  },
+};
+
+Override _server(
+  Map<String, dynamic> tab, {
+  Map<String, dynamic>? shared,
+  Map<String, dynamic>? room,
+  bool sharedError = false,
+}) => apiClientProvider.overrideWithValue(
+  ApiClient(
+    client: MockClient((request) async {
+      if (request.url.path.endsWith('/stays/res-1/bill')) {
+        return http.Response(jsonEncode({'success': true, 'data': room}), 200);
+      }
+      if (request.url.path.contains('shared-bills')) {
+        if (sharedError) return http.Response('{"code":"UNAVAILABLE"}', 503);
+        return shared == null
+            ? http.Response('{"code":"SHARED_BILLS_DISABLED"}', 403)
+            : http.Response(jsonEncode(shared), 200);
+      }
+      return http.Response(
+        jsonEncode({'tab': tab}),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    }),
+  ),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -177,6 +207,161 @@ void main() {
       overrides: [_server(_tab())],
     );
     await _opens(tester, 'dinein-pay-shop', '/pay-outside/table/t-1');
+  });
+
+  for (final shared in [false, true]) {
+    testWidgets('the hotel checks direct room payment, shared $shared', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        const DineInTabScreen(tabId: 't-1'),
+        overrides: [
+          _server(
+            {..._tab(), 'reservationId': 'res-1'},
+            room: _folio(role: shared ? 'GUEST' : 'HOST'),
+            shared: shared
+                ? tableBillJson(
+                    stage: 'ready',
+                    viewerId: 9,
+                    viewerRole: 'GUEST',
+                  )
+                : null,
+          ),
+        ],
+      );
+      expect(find.text('Pay the hotel directly'), findsOneWidget);
+      expect(find.textContaining('front desk checks'), findsOneWidget);
+      expect(find.textContaining('waiter'), findsNothing);
+      expect(find.text('Confirm & Pay'), findsNothing);
+      await _opens(
+        tester,
+        'dinein-pay-shop',
+        shared ? '/pay-outside/table_share/s-kofi' : '/pay-outside/table/t-1',
+      );
+    });
+  }
+
+  testWidgets('an open room bill waits for review at checkout', (tester) async {
+    await _pump(
+      tester,
+      const DineInTabScreen(tabId: 't-1'),
+      overrides: [
+        _server({
+          ..._tab(),
+          'reservationId': 'res-1',
+          'status': 'OPEN',
+        }, room: _folio(status: 'OPEN')),
+      ],
+    );
+    expect(find.text('Room bill'), findsOneWidget);
+    expect(
+      find.text('Review with the front desk at checkout.'),
+      findsOneWidget,
+    );
+    expect(find.text('Request bill'), findsNothing);
+    expect(find.byType(PayShopButton), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final scenario in <String, Map<String, dynamic>>{
+    'unshared companion': _folio(role: 'GUEST'),
+    'unknown viewer': _folio(role: 'VISITOR'),
+    'stale reservation': {..._folio(), 'reservationId': 'res-2'},
+    'different room bill': {..._folio(), 'tabId': 't-2'},
+    'stale status': _folio(status: 'OPEN'),
+    'settled bill': {..._folio(), 'settled': true},
+    'guest checked out': {..._folio(), 'reservationStatus': 'CHECKED_OUT'},
+    'disabled folio': {..._folio(), 'enabled': false},
+    'no pay permission': {
+      ..._folio(),
+      'viewer': {'role': 'HOST', 'canPay': false},
+    },
+  }.entries) {
+    testWidgets('no whole-room payment for ${scenario.key}', (tester) async {
+      await _pump(
+        tester,
+        const DineInTabScreen(tabId: 't-1'),
+        overrides: [
+          _server({..._tab(), 'reservationId': 'res-1'}, room: scenario.value),
+        ],
+      );
+      expect(
+        find.text('Check with the front desk before paying.'),
+        findsOneWidget,
+      );
+      expect(find.byType(PayShopButton), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('a failed split read cannot fall back to a whole room payment', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const DineInTabScreen(tabId: 't-1'),
+      overrides: [
+        _server(
+          {..._tab(), 'reservationId': 'res-1'},
+          room: _folio(),
+          sharedError: true,
+        ),
+      ],
+    );
+    expect(find.byType(PayShopButton), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a mismatched companion cannot open someone else’s share', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      const DineInTabScreen(tabId: 't-1'),
+      overrides: [
+        _server(
+          {..._tab(), 'reservationId': 'res-1'},
+          room: _folio(role: 'GUEST'),
+          shared: tableBillJson(
+            stage: 'ready',
+            viewerId: 12,
+            viewerRole: 'GUEST',
+          ),
+        ),
+      ],
+    );
+    expect(find.byType(PayShopButton), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a disabled room hides ordering when a live tab refreshes', (
+    tester,
+  ) async {
+    final room = _folio(status: 'OPEN');
+    await _pump(
+      tester,
+      const DineInTabScreen(tabId: 't-1'),
+      overrides: [
+        _server({
+          ..._tab(),
+          'reservationId': 'res-1',
+          'status': 'OPEN',
+        }, room: room),
+      ],
+    );
+    expect(find.text('Browse menu'), findsOneWidget);
+    room['enabled'] = false;
+    await tester.pump(const Duration(seconds: 10));
+    for (var i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('Browse menu'), findsNothing);
+    expect(
+      find.text('Check with the front desk before paying.'),
+      findsOneWidget,
+    );
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('at a shared table each person pays their own part', (

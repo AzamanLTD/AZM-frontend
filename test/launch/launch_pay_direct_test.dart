@@ -153,6 +153,22 @@ void main() {
     expect(tasks.where((t) => t.title.startsWith('Pay')), isEmpty);
   });
 
+  test('the hub keeps room bills distinct after a kitchen update', () {
+    final room = DineInTab.fromJson({
+      ..._tabJson(),
+      'reservationId': 'stay-1',
+      'businessProfile': {'businessName': 'Keta Hotel'},
+    }).withItems([]);
+    final tasks = hubTasks(
+      now: DateTime(2026, 12, 24, 12),
+      tabs: [room],
+      invoices: [],
+      payDirect: const EditionMoney(cediOnly: true),
+    );
+    expect(room.reservationId, 'stay-1');
+    expect(tasks.single.detail, 'Keta Hotel · review with the front desk');
+  });
+
   testWidgets('an invoice says to pay the business, in cedis', (tester) async {
     for (final cedi in [true, false]) {
       await _pump(

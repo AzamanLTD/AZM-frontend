@@ -41,11 +41,14 @@ class TableBillView extends StatelessWidget {
     this.onOpenReceipt,
     this.onLineTap,
     this.onChangeSplit,
+    this.roomBill = false,
     this.kitchenByLine,
     this.now,
   });
 
   final TableBill bill;
+
+  final bool roomBill;
 
   /// The clock for "In kitchen for N min" (tests pass a fixed one).
   final DateTime? now;
@@ -91,6 +94,7 @@ class TableBillView extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       children: [
         _PeopleStrip(
+          roomBill: roomBill,
           bill: bill,
           colors: colors,
           nameOf: _nameOf,
@@ -119,6 +123,7 @@ class TableBillView extends StatelessWidget {
         ],
         for (final group in bill.linesByPerson) ...[
           _LinesCard(
+            roomBill: roomBill,
             person: group.$1,
             lines: group.$2,
             colors: colors,
@@ -127,7 +132,7 @@ class TableBillView extends StatelessWidget {
             kitchen: showKitchen ? resolved : null,
             now: now,
             title: group.$1 == null
-                ? 'Added by the waiter'
+                ? (roomBill ? 'Added by the hotel' : 'Added by the waiter')
                 : '${_nameOf(group.$1)} ordered',
           ),
           const SizedBox(height: 10),
@@ -170,7 +175,9 @@ class _Card extends StatelessWidget {
 }
 
 class _PeopleStrip extends StatelessWidget {
+  final bool roomBill;
   const _PeopleStrip({
+    required this.roomBill,
     required this.bill,
     required this.colors,
     required this.nameOf,
@@ -205,8 +212,10 @@ class _PeopleStrip extends StatelessWidget {
               Expanded(
                 child: Text(
                   bill.people.length == 1
-                      ? 'Just you at this table'
-                      : '${bill.people.length} at this table',
+                      ? (roomBill ? 'Your room bill' : 'Just you at this table')
+                      : (roomBill
+                            ? '${bill.people.length} on this bill'
+                            : '${bill.people.length} at this table'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -667,7 +676,9 @@ class _ShareRowState extends State<_ShareRow> {
 }
 
 class _LinesCard extends StatelessWidget {
+  final bool roomBill;
   const _LinesCard({
+    required this.roomBill,
     required this.person,
     required this.lines,
     required this.colors,
@@ -691,7 +702,9 @@ class _LinesCard extends StatelessWidget {
 
   /// Who pays for a line, when that is not simply the person who ordered it.
   String? _payingFor(BillLine l) {
-    if (l.sharedByTable) return 'Shared by the table';
+    if (l.sharedByTable) {
+      return roomBill ? 'Shared by the guests' : 'Shared by the table';
+    }
     if (l.paidForBy.isEmpty) return null;
     if (l.paidForBy.length == 1 && l.paidForBy.first.id == l.orderedBy?.id) {
       return null;
@@ -744,7 +757,9 @@ class _LinesCard extends StatelessWidget {
               BillAvatar(person: person, size: 22)
             else
               Icon(
-                HugeIconsStroke.restaurant01,
+                roomBill
+                    ? HugeIconsStroke.hotel01
+                    : HugeIconsStroke.restaurant01,
                 size: 18,
                 color: colors.textSecondary,
               ),
