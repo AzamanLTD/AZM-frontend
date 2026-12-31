@@ -22,6 +22,10 @@ import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/work/shop/customer_phone.dart' show ReceiptForPhone;
 import 'package:azaman/work/shop/shop_data.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/work/shop/stock_transfer_data.dart'
+    show transferSerialLines, transferSerialError;
+import 'package:azaman/work/shop/till_serial_field.dart';
 
 class TillSalesPage extends ConsumerStatefulWidget {
   const TillSalesPage({super.key, required this.workplaceId});
@@ -236,6 +240,11 @@ class UndoSaleSteps extends ConsumerStatefulWidget {
 
 class _UndoSaleStepsState extends ConsumerState<UndoSaleSteps> {
   final _why = TextEditingController();
+  final _serials = TextEditingController();
+  int get _count => widget.sale.serialUnitCount;
+  List<String> get _returned => transferSerialLines(_serials.text);
+  String? get _serialError =>
+      _count == 0 ? null : transferSerialError(_returned, _count);
   bool _busy = false;
   String? _error;
   UndoneSale? _done;
@@ -244,12 +253,18 @@ class _UndoSaleStepsState extends ConsumerState<UndoSaleSteps> {
 
   @override
   void dispose() {
+    _serials.dispose();
     _why.dispose();
     super.dispose();
   }
 
   Future<void> _undo() async {
-    if (_busy) return;
+    if (_busy || _serialError != null) return;
+    final sale = widget.sale;
+    final account = ref.read(authProvider).user?.id;
+    final store = widget.workplaceId;
+    final reason = _reason;
+    final numbers = _returned;
     setState(() {
       _busy = true;
       _error = null;
@@ -261,11 +276,36 @@ class _UndoSaleStepsState extends ConsumerState<UndoSaleSteps> {
     );
     if (!mounted) return;
     if (!sure) return setState(() => _busy = false);
+    bool current() =>
+        identical(widget.sale, sale) &&
+        widget.workplaceId == store &&
+        ref.read(authProvider).user?.id == account;
+    if (!current() || reason != _reason) {
+      setState(() {
+        _busy = false;
+        _error = 'Check the original sale and reason before continuing.';
+      });
+      return;
+    }
     try {
       final done = await ref
-          .read(tillServiceProvider(widget.workplaceId))
-          .undo(widget.sale.id, reason: _reason);
+          .read(tillServiceProvider(store))
+          .undo(
+            sale.id,
+            reason: reason,
+            serialUnitCount: sale.serialUnitCount,
+            returnedSerialNumbers: numbers,
+          );
       if (!mounted) return;
+      _serials.clear();
+      if (!current()) {
+        setState(() {
+          _busy = false;
+          _error =
+              'The till changed. Check the original sale before continuing.';
+        });
+        return;
+      }
       AzamanHaptics.confirm();
       setState(() {
         _busy = false;
@@ -276,7 +316,9 @@ class _UndoSaleStepsState extends ConsumerState<UndoSaleSteps> {
       AzamanHaptics.warn();
       setState(() {
         _busy = false;
-        _error = plainError(e);
+        _error = _count > 0
+            ? 'Return not confirmed. Check the original sale and every returned unit before trying again.'
+            : plainError(e);
       });
     }
   }
@@ -324,12 +366,30 @@ class _UndoSaleStepsState extends ConsumerState<UndoSaleSteps> {
                     lines: 3,
                     onChanged: () => setState(() => _error = null),
                   ),
+                  if (_count > 0) ...[
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Only return items received in saleable condition. Check every label and enter one serial number per line.',
+                    ),
+                    TillSerialField(
+                      key: const ValueKey('undo-serials'),
+                      controller: _serials,
+                      readOnly: _busy,
+                      label: 'Returned serial numbers · $_count',
+                      onChanged: () => setState(() => _error = null),
+                    ),
+                    if (_serials.text.isNotEmpty && _serialError != null)
+                      Semantics(liveRegion: true, child: Text(_serialError!)),
+                  ],
                   StepButtons(
                     nextKey: const ValueKey('undo-do'),
                     look: look,
                     label: 'Undo the sale',
                     busy: _busy,
-                    onNext: _reason.isEmpty || _reason.length > 300
+                    onNext:
+                        _reason.isEmpty ||
+                            _reason.length > 300 ||
+                            _serialError != null
                         ? null
                         : _undo,
                   ),

@@ -35,6 +35,9 @@ import 'package:azaman/work/shop/live_basket.dart';
 import 'package:azaman/work/shop/shop_data.dart';
 import 'package:azaman/work/shop/till_branch.dart';
 import 'package:azaman/work/shop/till_sales.dart';
+import 'package:azaman/work/shop/stock_transfer_data.dart'
+    show transferSerialLines;
+import 'package:azaman/work/shop/till_serial_field.dart';
 import 'package:azaman/work/shop/till_scan_page.dart';
 import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/work/work_ui.dart';
@@ -135,6 +138,8 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
       _say(null);
     } else if (p.soldOut) {
       _say('${p.name} is sold out.');
+    } else if (p.needsSerialReview) {
+      _say('Serial sales are unavailable. Check this item with the manager.');
     } else if (p.pesewas == null) {
       _say('${p.name} has no cedi price yet, so it cannot be sold here.');
     } else {
@@ -270,6 +275,17 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
     final branch = ref.read(tillBranchProvider(store)).asData?.value;
     final phone = _phone;
     final nearbyBranch = phone?.presenceBranch;
+    final tracked = cart.lines.any((line) => line.product.serialRequired);
+    final accessAtReview = tracked && store != null && !widget.demo
+        ? ref.read(tillAccessProvider(store)).asData?.value
+        : null;
+    final soleOutlet =
+        accessAtReview != null &&
+            !accessAtReview.mustChoose &&
+            accessAtReview.branches.length == 1
+        ? accessAtReview.branches.single.id
+        : null;
+    final saleBranch = branch ?? nearbyBranch ?? soleOutlet;
     final basketId = phone?.idForSale;
     final account = ref.read(authProvider).user?.id;
     final authorised = ref.read(staffAccessProvider).asData?.value;
@@ -302,6 +318,9 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         return false;
       }
       if (!identical(phone, _phone)) return false;
+      if (tracked && !branches.any((b) => b.id == saleBranch)) {
+        return false;
+      }
       if (nearbyBranch != null && !branches.any((b) => b.id == nearbyBranch)) {
         return false;
       }
@@ -319,7 +338,7 @@ class _WorkTillTabState extends ConsumerState<WorkTillTab> {
         service: service,
         cart: cart,
         poll: widget.poll,
-        branchId: branch ?? nearbyBranch,
+        branchId: saleBranch,
         stillCurrent: stillCurrent,
         mayUndo: _mayUndo,
         phone: phone,
@@ -679,6 +698,8 @@ class _Tile extends ConsumerWidget {
     // a button.
     final status = p.soldOut
         ? 'sold out'
+        : p.needsSerialReview
+        ? 'serial sales unavailable'
         : p.pesewas == null
         ? 'no cedi price yet'
         : ghsText(p.pesewas);
@@ -742,7 +763,11 @@ class _Tile extends ConsumerWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    p.soldOut ? 'Sold out' : ghsText(p.pesewas),
+                    p.soldOut
+                        ? 'Sold out'
+                        : p.needsSerialReview
+                        ? 'Unavailable'
+                        : ghsText(p.pesewas),
                     style: TextStyle(color: colors.textSecondary, fontSize: 12),
                   ),
                 ],
@@ -965,6 +990,18 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   Timer? _timer;
 
   late final String _saleKey = widget.cart.saleKey;
+
+  // Staff-only and tied to this exact, immutable basket review. These
+  // controllers must never be part of a basket push to a customer's phone.
+  late final _serials = <int, TextEditingController>{
+    for (final (i, line) in widget.cart.lines.indexed)
+      if (line.product.serialRequired) i: TextEditingController(),
+  };
+  Map<int, List<String>> get _byLine => {
+    for (final entry in _serials.entries)
+      entry.key: transferSerialLines(entry.value.text),
+  };
+  bool _recoveringSerialSale = false;
   int? _tax;
   int get _total =>
       _receipt?.pesewas ??
@@ -973,6 +1010,9 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   @override
   void dispose() {
     _timer?.cancel();
+    for (final field in _serials.values) {
+      field.dispose();
+    }
     _given.dispose();
     _phone.dispose();
     super.dispose();
@@ -999,7 +1039,13 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
   }
 
   Future<void> _cash() async {
-    if (!_canSubmit()) return;
+    if (_busy || !_canSubmit()) return;
+    final byLine = _byLine;
+    final error = tillSerialError(widget.cart.lines, byLine);
+    if (error != null) {
+      setState(() => _problem = error);
+      return;
+    }
     final given = _givenPesewas;
     if (given == null) {
       setState(
@@ -1023,10 +1069,14 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         key: '$_saleKey-cash',
         branchId: widget.branchId,
         liveBasketId: widget.basketId,
+        serialsByLine: byLine,
       );
       if (!mounted) return;
       final phone = widget.phone;
       final expected = widget.basketId;
+      for (final field in _serials.values) {
+        field.clear();
+      }
       // The server can retire this exact basket via socket before HTTP
       // returns. A different connection must never receive this receipt.
       if (!widget.stillCurrent() ||
@@ -1055,11 +1105,14 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
             e.statusCode >= 400 &&
             e.statusCode < 500 &&
             e.statusCode != 408;
-        setState(
-          () => _problem = refused
-              ? tillErrorText(e)
-              : 'Sale not confirmed. Check the sales record before taking cash again. Retry this basket to recover the receipt.',
-        );
+        setState(() {
+          if (_serials.isNotEmpty && !refused) _recoveringSerialSale = true;
+          _problem = !refused || _recoveringSerialSale
+              ? 'Sale not confirmed. Check the sales record before taking cash again. Retry this basket to recover the receipt.'
+              : _serials.isNotEmpty
+              ? 'Check the branch and serial numbers against the items before trying again.'
+              : tillErrorText(e);
+        });
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -1074,6 +1127,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
         workplaceId: widget.service.workplaceId,
         sale: TillSale(
           id: r.orderId!,
+          serialUnitCount: r.serialUnitCount,
           words: [
             for (final l in r.lines)
               l.qty == 1 ? l.product.name : '${l.qty} × ${l.product.name}',
@@ -1259,6 +1313,28 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                   ),
                 );
               }
+              if (state.data?.serialSaleReady == true &&
+                  widget.cart.lines.any(
+                    (line) => !line.product.serialPolicyKnown,
+                  )) {
+                return const Text(
+                  'Refresh the shelf and rebuild this basket to check numbered items.',
+                );
+              }
+              if (_serials.isNotEmpty &&
+                  state.data?.serialSaleReady == true &&
+                  (scope == null || widget.branchId == null)) {
+                return const Text(
+                  'Assign a branch before selling numbered items.',
+                );
+              }
+              if (_serials.isNotEmpty &&
+                  state.data?.available == true &&
+                  state.data?.serialSaleReady != true) {
+                return const Text(
+                  'Serial sales are unavailable. Refresh the till before taking cash.',
+                );
+              }
               if (state.data?.available != true) {
                 return Column(
                   children: [
@@ -1341,6 +1417,8 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
       case _Stage.cash:
         final given = _givenPesewas;
         final change = given == null ? null : given - _total;
+        final error = tillSerialError(widget.cart.lines, _byLine);
+        final frozen = _busy || _recoveringSerialSale;
         final chips = <(String, int)>[
           if (widget.demo || _tax != null) ('Exact', _total),
           for (final n in const [10, 20, 50, 100, 200])
@@ -1358,8 +1436,30 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                       : 'Subtotal ${ghsText(widget.cart.pesewas)} plus tax ${ghsText(_tax)}. The receipt confirms the final amount.',
                 ),
               ),
+            if (_serials.isNotEmpty) ...[
+              const Text(
+                'Check the physical items. Enter one serial number per line.',
+              ),
+              for (final entry in _serials.entries) ...[
+                TillSerialField(
+                  key: ValueKey('cash-serials-${entry.key}'),
+                  controller: entry.value,
+                  label:
+                      '${widget.cart.lines[entry.key].product.name} × ${widget.cart.lines[entry.key].qty}',
+                  readOnly: frozen,
+                  onChanged: () => setState(() => _problem = null),
+                ),
+                if (widget.cart.lines[entry.key].words case final words?)
+                  Text(words),
+              ],
+              if (error != null &&
+                  _serials.values.any((field) => field.text.isNotEmpty))
+                Semantics(liveRegion: true, child: Text(error)),
+              const SizedBox(height: 12),
+            ],
             TextField(
               key: const ValueKey('cash-given'),
+              readOnly: frozen,
               controller: _given,
               keyboardType: const TextInputType.numberWithOptions(
                 decimal: true,
@@ -1388,10 +1488,12 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                   ActionChip(
                     key: ValueKey('cash-chip-${c.$1}'),
                     label: Text(c.$1),
-                    onPressed: () => setState(() {
-                      _given.text = (c.$2 / 100).toStringAsFixed(2);
-                      _problem = null;
-                    }),
+                    onPressed: frozen
+                        ? null
+                        : () => setState(() {
+                            _given.text = (c.$2 / 100).toStringAsFixed(2);
+                            _problem = null;
+                          }),
                   ),
               ],
             ),
@@ -1412,9 +1514,13 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
             const SizedBox(height: 14),
             WorkButton(
               key: const ValueKey('cash-confirm'),
-              label: _busy ? 'Recording…' : 'Record cash sale',
+              label: _busy
+                  ? 'Recording…'
+                  : _recoveringSerialSale
+                  ? 'Recover receipt'
+                  : 'Record cash sale',
               tone: tone,
-              onTap: _busy ? null : _cash,
+              onTap: _busy || error != null ? null : _cash,
             ),
           ],
         );
@@ -1675,7 +1781,7 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
     };
 
     return PopScope(
-      canPop: _stage != _Stage.waiting,
+      canPop: _stage != _Stage.waiting && !_busy,
       child: Container(
         decoration: BoxDecoration(
           color: colors.background,
@@ -1700,16 +1806,18 @@ class _TenderSheetState extends ConsumerState<_TenderSheet> {
                       tooltip: _stage == _Stage.choose
                           ? 'Close, keep the basket'
                           : 'Back to payment methods',
-                      onPressed: () {
-                        if (_stage == _Stage.choose) {
-                          Navigator.of(context).pop(false);
-                        } else {
-                          setState(() {
-                            _stage = _Stage.choose;
-                            _problem = null;
-                          });
-                        }
-                      },
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              if (_stage == _Stage.choose) {
+                                Navigator.of(context).pop(false);
+                              } else {
+                                setState(() {
+                                  _stage = _Stage.choose;
+                                  _problem = null;
+                                });
+                              }
+                            },
                       icon: Icon(
                         _stage == _Stage.choose
                             ? HugeIconsStroke.cancel01
