@@ -45,6 +45,32 @@ void _assistiveNavigation(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('one money trigger dispatches the chosen action exactly once', (
+    tester,
+  ) async {
+    final picked = <InboxAction>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: InboxActionPills.money(
+              tone: InboxTone.of(ThemeProvider()),
+              onAction: picked.add,
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final action in [InboxAction.send, InboxAction.request]) {
+      await tester.tap(find.byKey(const ValueKey('inbox_money_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(action.label));
+      await tester.pumpAndSettle();
+      expect(find.text(action.label), findsNothing);
+    }
+    expect(picked, [InboxAction.send, InboxAction.request]);
+  });
+
   testWidgets('Send and Request fit the narrowest chat header', (t) async {
     await _pump(t, width: 110, inHeader: true);
     for (final action in ['send', 'request']) {

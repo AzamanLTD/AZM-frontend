@@ -541,35 +541,6 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
     _tier = azTierOf(context, ref);
     _liveCards = cards.where((c) => c.id != _terminalId).toList();
 
-    // PLACEHOLDER PASS — the slot is never blank (owner direction,
-    // 2026-10-05): with no signal and no demo seeds the deck renders
-    // the honest static placeholder at the same geometry, never a
-    // collapse-to-nothing and never fabricated content. Nothing drags,
-    // nothing shuffles — a new user has nothing to shuffle yet.
-    if (cards.isEmpty) {
-      final colors = homeColors(context, ref);
-      return Semantics.fromProperties(
-        properties: const SemanticsProperties(label: 'Reminders'),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            HomeDeckSeparator(colors: colors),
-            SizedBox(
-              key: const ValueKey('reminder-deck-placeholder'),
-              height: _bandH,
-              child: _PlaceholderDeck(
-                susuWaits: ref.watch(featureLockedProvider(LaunchFeature.susu)),
-                colors: colors,
-                cardVariant: ref.watch(themeProvider).cardVariant,
-                cardH: _cardH,
-                fan: _fan,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
     // Keep the front index honest across data changes — and reconcile
     // the viewed set against the CURRENT provider ids: a card that no
     // longer exists cannot stay "viewed", and a changed set starts a
@@ -628,14 +599,31 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
               ExcludeSemantics(
                 child: HomeDeckSeparator(colors: homeColors(context, ref)),
               ),
-              SizedBox(
-                height: _bandH,
-                child: AnimatedBuilder(
-                  animation: _travel,
-                  builder: (context, _) =>
-                      _buildStack(context, cards, swipable, _travel.value),
+              // The heading works even before a first reminder arrives.
+              // Keep the empty ticket out of the shuffle and the dot count.
+              if (cards.isEmpty)
+                SizedBox(
+                  key: const ValueKey('reminder-deck-placeholder'),
+                  height: _bandH,
+                  child: _PlaceholderDeck(
+                    susuWaits: ref.watch(
+                      featureLockedProvider(LaunchFeature.susu),
+                    ),
+                    colors: homeColors(context, ref),
+                    cardVariant: ref.watch(themeProvider).cardVariant,
+                    cardH: _cardH,
+                    fan: _fan,
+                  ),
+                )
+              else
+                SizedBox(
+                  height: _bandH,
+                  child: AnimatedBuilder(
+                    animation: _travel,
+                    builder: (context, _) =>
+                        _buildStack(context, cards, swipable, _travel.value),
+                  ),
                 ),
-              ),
             ],
           ),
           // Keep the existing band geometry and stay below the Home controls.
@@ -650,7 +638,8 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
                 child: GestureDetector(
                   key: const ValueKey('reminder-spread-open'),
                   behavior: HitTestBehavior.opaque,
-                  onTap: () => _inspect(cards[_front].id),
+                  onTap: () =>
+                      _inspect(cards.isEmpty ? null : cards[_front].id),
                   child: const SizedBox(width: 114, height: 48),
                 ),
               ),
@@ -678,7 +667,7 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
     return Opacity(opacity: _inspecting ? 0 : 1, child: deck);
   }
 
-  Future<void> _inspect(String frontId) async {
+  Future<void> _inspect(String? frontId) async {
     if (_inspecting || _travel.isAnimating) return;
     final box = context.findRenderObject() as RenderBox;
     final navigator = Navigator.of(context);
@@ -1050,7 +1039,7 @@ class _ReminderSpread extends ConsumerWidget {
     required this.cardHeight,
   });
 
-  final String frontId;
+  final String? frontId;
   final Animation<double> animation;
   final AzamanColors colors;
   final AzTier tier;
@@ -1062,7 +1051,18 @@ class _ReminderSpread extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final live = homeReminderCards(ref, context);
     final first = math.max(0, live.indexWhere((c) => c.id == frontId));
-    final cards = [...live.skip(first), ...live.take(first)];
+    final cards = [
+      if (live.isEmpty)
+        const HomeReminderCardData(
+          id: 'empty',
+          eyebrow: 'REMINDERS',
+          title: 'No reminders right now',
+          subtitle: 'Look here for unfinished carts and places to revisit.',
+          icon: HugeIconsStroke.notification01,
+        ),
+      ...live.skip(first),
+      ...live.take(first),
+    ];
     final variant = ref.watch(themeProvider.select((t) => t.cardVariant));
     final insets = MediaQuery.paddingOf(context);
     final screen = MediaQuery.sizeOf(context);
@@ -1121,11 +1121,6 @@ class _ReminderSpread extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  if (cards.isEmpty)
-                    const Text(
-                      'No reminders right now',
-                      style: TextStyle(color: Colors.white),
-                    ),
                   Expanded(
                     child: ListView.builder(
                       key: const ValueKey('reminder-spread-list'),
@@ -1178,7 +1173,7 @@ class _ReminderSpread extends ConsumerWidget {
                               height: height,
                               toneIndex: homeTicketToneIndex(
                                 id: card.id,
-                                allIds: live.map((c) => c.id),
+                                allIds: cards.map((c) => c.id),
                               ),
                               cardVariant: variant,
                             ),

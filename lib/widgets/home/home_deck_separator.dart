@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart' show AzamanColors;
 import 'package:azaman/widgets/home/home_fit.dart';
@@ -56,16 +57,26 @@ class HomeDeckSeparator extends StatelessWidget {
                 // The band keeps its height, so large text steps down to fit.
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      // Deliberately quiet: small gray text, never a heading.
-                      color: c.textTertiary,
-                      letterSpacing: 0.4,
-                      decoration: TextDecoration.none,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: c.textSecondary,
+                          letterSpacing: 0.4,
+                          decoration: TextDecoration.none,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        HugeIconsStroke.arrowUp01,
+                        size: 14,
+                        color: c.textSecondary,
+                      ),
+                    ],
                   ),
                 ),
               ),

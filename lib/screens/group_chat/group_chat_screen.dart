@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/widgets/friends/open_person.dart';
+import 'package:azaman/screens/profile_screen.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/widgets/chat/chat_edit_bar.dart';
@@ -513,7 +514,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     void openMention(int id, String name) {
       if (!mounted ||
           currentMember == null ||
-          id.toString() == currentMember ||
           currentMember != ref.read(authProvider).user?.id ||
           ref.read(premiumChatProvider(params)).noLongerMember ||
           !byId.containsKey(id)) {
@@ -521,6 +521,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       }
       final contacts = ref.read(mentionContactsProvider);
       if (contacts.containsKey(id) && contacts[id] == null) return;
+      if (id.toString() == currentMember) {
+        pushWithVerticalTransition<void>(context, const ProfileScreen());
+        return;
+      }
       openPerson(context, userId: id, name: name);
     }
 
@@ -582,6 +586,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                   ? const SizedBox(width: 40, height: 40)
                   : ChatAvatar(
                       imageUrl: group.avatarUrl,
+                      circular: true,
                       name: group.name,
                       size: 40,
                     ),
