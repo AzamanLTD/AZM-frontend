@@ -75,6 +75,8 @@ class _VisitState extends ConsumerState<EatVisit> {
   final scroll = ScrollController();
   final lines = <_Line>[];
   PresenceSession? presence;
+  bool resumeVisit = true;
+  Timer? expiry;
   DineInTab? tab;
   bool manual = false, busy = false, menu = false, uncertain = false;
   int index = 0, furthest = 0, guests = 1;
@@ -98,6 +100,7 @@ class _VisitState extends ConsumerState<EatVisit> {
   @override
   void dispose() {
     flash?.cancel();
+    expiry?.cancel();
     number.dispose();
     scroll.dispose();
     super.dispose();
@@ -153,6 +156,8 @@ class _VisitState extends ConsumerState<EatVisit> {
   }
 
   void resetSeat() {
+    expiry?.cancel();
+    resumeVisit = false;
     setState(() {
       index = 0;
       furthest = 0;
@@ -207,6 +212,10 @@ class _VisitState extends ConsumerState<EatVisit> {
       ref.invalidate(myDineInTabsProvider);
       reward('Your table is confirmed');
     } on ApiException catch (e) {
+      if (current && e.code == "PRESENCE_REQUIRED") {
+        resetSeat();
+        return;
+      }
       if (current) {
         report(
           scan
@@ -232,72 +241,6 @@ class _VisitState extends ConsumerState<EatVisit> {
           child: child,
         ),
       );
-
-  Widget browse(AzamanColors colors) {
-    final section = courses.firstOrNull;
-    final dish = section?.items
-        .where((i) => section.unavailableReason(i) == null)
-        .firstOrNull;
-    return Material(
-      color: const Color(0xfff2ecdf),
-      borderRadius: BorderRadius.circular(22),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: busy ? null : toggleMenu,
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              if (dish != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(14),
-                  child: SizedBox(
-                    width: 68,
-                    height: 64,
-                    child: EatDishPicture(
-                      product: dish.product,
-                      icon: section!.icon,
-                      colors: colors,
-                      height: 64,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (dish != null) ...[
-                      const Text(
-                        'From the kitchen',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      Text(
-                        dish.product.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'DMSerifDisplay',
-                          fontSize: 19,
-                          color: lowerInk,
-                        ),
-                      ),
-                    ],
-                    const Text(
-                      'Browse the menu',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget seatAction(
     String label,
@@ -358,6 +301,7 @@ class _VisitState extends ConsumerState<EatVisit> {
         children: [
           heading("Welcome to the table"),
           EatPresenceGate(
+            resume: resumeVisit,
             ink: lowerInk,
             businessId: widget.page.business.id,
             locationId: widget.locationId,
@@ -371,6 +315,15 @@ class _VisitState extends ConsumerState<EatVisit> {
                 return;
               }
               setState(() => presence = s);
+              expiry?.cancel();
+              expiry = Timer(s.expiresAt!.difference(DateTime.now()), () {
+                if (current &&
+                    !busy &&
+                    index == 0 &&
+                    !menu &&
+                    identical(presence, s))
+                  resetSeat();
+              });
               AzamanHaptics.confirm();
             },
           ),
@@ -937,7 +890,11 @@ class _VisitState extends ConsumerState<EatVisit> {
                                 seat(),
                                 if (!ready && !manual) ...[
                                   const SizedBox(height: 25),
-                                  browse(c),
+                                  visitAction(
+                                    'Browse the menu',
+                                    HugeIconsStroke.menuRestaurant,
+                                    busy ? null : toggleMenu,
+                                  ),
                                 ],
                               ],
                             )

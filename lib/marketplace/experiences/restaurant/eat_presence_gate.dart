@@ -6,6 +6,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
 import 'package:azaman/services/presence/presence_session.dart';
+import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'eat_beacon_plate.dart';
 
@@ -22,7 +23,61 @@ bool eatPresenceMatches(
     (locationId == null || locationId == session.locationId) &&
     session.expiresAt!.isAfter(DateTime.now());
 
-/// Each visit gets a fresh check. Never reuse a Home or a previous table scan.
+/// Read the signed-in member's live visit once per entry. This never starts a
+/// scanner, requests permissions or writes a preference. A stale Home badge
+/// by itself cannot authorize a table. The server rechecks the visit at join.
+final _existingVisit = FutureProvider.autoDispose
+    .family<
+      PresenceSession?,
+      ({Object key, String business, String? location})
+    >((ref, scope) async {
+      final auth = ref.watch(
+        authProvider.select(
+          (a) => (a.user?.id, a.isAuthenticated, a.sessionUnconfirmed),
+        ),
+      );
+      final unlocked = ref.watch(
+        moneyAccessProvider.select((a) => a.canViewMoney),
+      );
+      final gateway = ref.watch(presenceApiGatewayProvider);
+      if (!unlocked ||
+          auth.$1 == null ||
+          !auth.$2 ||
+          auth.$3 ||
+          !gateway.isAvailable ||
+          !AppConfig.presenceApiEnabled)
+        return null;
+      var active = true;
+      ref.onDispose(() => active = false);
+      try {
+        final current = await gateway.fetchMe().timeout(
+          const Duration(seconds: 3),
+        );
+        final session = current.session;
+        if (!active ||
+            !current.enabled ||
+            session == null ||
+            !eatPresenceMatches(session, scope.business, scope.location))
+          return null;
+        final status = await gateway.fetchStatus().timeout(
+          const Duration(seconds: 3),
+        );
+        if (!active || !status.enabled) return null;
+        final prefs = await gateway.fetchPreferences().timeout(
+          const Duration(seconds: 3),
+        );
+        return active &&
+                prefs.allowsDiscovery(status.consentVersion) &&
+                eatPresenceMatches(session, scope.business, scope.location)
+            ? session
+            : null;
+      } catch (_) {
+        // A failed lookup leaves the regular consent and scan path available.
+        return null;
+      }
+    });
+
+/// A deliberate new scan is isolated from the Home discovery controller.
 final _visitProvider = StateNotifierProvider.autoDispose
     .family<PresenceSessionController, PresenceSessionState, Object>((ref, _) {
       ref.watch(
@@ -38,6 +93,7 @@ class EatPresenceGate extends ConsumerStatefulWidget {
   const EatPresenceGate({
     super.key,
     required String this.businessId,
+    this.resume = true,
     this.ink = const Color(0xff222959),
     required this.locationId,
     required this.onVerified,
@@ -46,11 +102,13 @@ class EatPresenceGate extends ConsumerStatefulWidget {
   /// A printed code contains only a token. The join endpoint must compare it
   /// to the detected session, including both business and branch.
   const EatPresenceGate.forTableCode({super.key, required this.onVerified})
-    : ink = const Color(0xff222959),
+    : resume = false,
+      ink = const Color(0xff222959),
       businessId = null,
       locationId = null;
 
   final Color ink;
+  final bool resume;
   final String? businessId;
   final String? locationId;
   final ValueChanged<PresenceSession> onVerified;
@@ -104,6 +162,33 @@ class _EatPresenceGateState extends ConsumerState<EatPresenceGate> {
       );
     }
     final visit = _visit;
+    final business = widget.businessId;
+    if (widget.resume && business != null) {
+      final existing = _existingVisit((
+        key: visit,
+        business: business,
+        location: widget.locationId,
+      ));
+      ref.listen(existing, (_, next) {
+        final session = next.asData?.value;
+        if (session != null &&
+            mounted &&
+            visit == _visit &&
+            (ModalRoute.of(context)?.isCurrent ?? true) &&
+            eatPresenceMatches(session, business, widget.locationId)) {
+          widget.onVerified(session);
+        }
+      });
+      if (ref.watch(existing).isLoading) {
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 32),
+          child: Semantics(
+            liveRegion: true,
+            child: const Text('Checking your visit…'),
+          ),
+        );
+      }
+    }
     final provider = _visitProvider(visit);
     ref.listen(provider, (_, state) {
       if (state is PresenceSessionPlaced &&

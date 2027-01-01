@@ -41,6 +41,21 @@ PresenceSession _session({
       : DateTime.now().add(const Duration(minutes: 2)),
 );
 
+class _VisitGateway extends FakePresenceGateway {
+  _VisitGateway() : super(session: _session(), enforceConsent: true);
+  bool updatedTerms = false;
+  @override
+  Future<PresenceStatus> fetchStatus() async {
+    final status = await super.fetchStatus();
+    return updatedTerms
+        ? PresenceStatus(
+            enabled: true,
+            consentVersion: status.consentVersion + 1,
+          )
+        : status;
+  }
+}
+
 void main() {
   test(
     'only a current customer beacon at this restaurant and branch qualifies',
@@ -60,7 +75,7 @@ void main() {
   );
 
   late FakePresenceScanner scanner;
-  late FakePresenceGateway gateway;
+  late _VisitGateway gateway;
   late FakePresenceLocationSource location;
   late ProviderContainer container;
   final verified = <PresenceSession>[];
@@ -68,7 +83,7 @@ void main() {
     verified.clear();
     AppConfig.setPresenceOverrideForTest(true);
     SharedPreferences.setMockInitialValues({});
-    gateway = FakePresenceGateway(session: _session(), enforceConsent: true);
+    gateway = _VisitGateway();
     scanner = FakePresenceScanner();
     location = FakePresenceLocationSource();
     container = ProviderContainer(
@@ -109,6 +124,55 @@ void main() {
     await t.tap(find.text(label));
     await t.pumpAndSettle();
   }
+
+  Future<void> establish(WidgetTester t) async {
+    await show(t);
+    await tap(t, 'Scan');
+    await tap(t, 'Turn on and scan');
+    expect(verified.single.id, 'session-1');
+    verified.clear();
+    await t.pumpWidget(const SizedBox());
+    await t.pump();
+  }
+
+  testWidgets(
+    'returning to the same branch reuses a current visit without scanning',
+    (t) async {
+      await establish(t);
+      await show(t);
+      expect(verified.single.id, 'session-1');
+      expect(scanner.scanCount, 1);
+      expect(gateway.resolveCalls, 1);
+      expect(gateway.meCalls, 2);
+      expect(location.calls, isEmpty);
+    },
+  );
+  testWidgets('another branch still needs a new scan', (t) async {
+    await establish(t);
+    await show(t, 'branch-b');
+    expect(verified, isEmpty);
+    expect(find.text('Scan'), findsOneWidget);
+    expect(scanner.scanCount, 1);
+  });
+  testWidgets('a higher consent requirement blocks the previous visit', (
+    t,
+  ) async {
+    await establish(t);
+    gateway.updatedTerms = true;
+    await show(t);
+    expect(verified, isEmpty);
+    expect(find.text('Scan'), findsOneWidget);
+    expect(scanner.scanCount, 1);
+  });
+  testWidgets('a server-ended visit cannot be restored from a prior screen', (
+    t,
+  ) async {
+    await establish(t);
+    await gateway.endPresence();
+    await show(t);
+    expect(verified, isEmpty);
+    expect(find.text('Scan'), findsOneWidget);
+  });
 
   testWidgets('verification starts only after consent and never reads GPS', (
     t,
