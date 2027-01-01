@@ -3,6 +3,8 @@
 // said before the tap, a refusal stays on the page in words, a tap sends once,
 // and nothing is offered without the right to it.
 
+import 'dart:async';
+
 import 'package:azaman/business_people/people_data.dart' show handsProvider;
 import 'package:azaman/business_ride/passengers_screen.dart';
 import 'package:azaman/business_ride/trip_data.dart'
@@ -55,6 +57,38 @@ class _MissingReport extends RideServer {
   @override
   Answer read(String path, Map<String, String> query) =>
       path.endsWith('/report') ? RideServer.yes({}) : super.read(path, query);
+}
+
+class _WrongPaidReceipt extends RideServer {
+  @override
+  Answer act(String method, String path, Json body) {
+    if (path.endsWith('/confirm')) {
+      return RideServer.yes({
+        'payment': 'PAID_DIRECT',
+        'paymentRecorded': true,
+        'booking': {
+          'tripId': 'another',
+          'id': 'u1',
+          'bookingRef': 'RIDE-u1',
+          'status': 'CONFIRMED',
+        },
+      });
+    }
+    return super.act(method, path, body);
+  }
+}
+
+class _UnchangedSeats extends RideServer {
+  @override
+  Answer act(String method, String path, Json body) {
+    final answer = super.act(method, path, body);
+    if (path.endsWith('/release')) {
+      answer.$2['released'] = false;
+    } else if (path.endsWith('/confirm')) {
+      answer.$2['confirmed'] = false;
+    }
+    return answer;
+  }
 }
 
 class _CounterMember extends AuthProvider {
@@ -735,6 +769,27 @@ void main() {
   group('seats not paid yet', () {
     const page = UnpaidSeatsScreen(businessId: 'b1');
 
+    for (final balance in ['80.00', null, '0.00', '999.00']) {
+      testWidgets(
+        'a different or unknown balance ($balance) cannot record the full fare or release the seat',
+        (tester) async {
+          final server = RideServer()
+            ..unpaid = [
+              {...unpaidSeat('u1'), 'owedGhs': balance},
+            ];
+          await showRide(tester, server, page);
+          expect(byKey('reconcile-u1'), findsOneWidget);
+          expect(byKey('paid-u1'), findsNothing);
+          expect(byKey('let-go-u1'), findsNothing);
+          if (balance == '80.00') {
+            expect(find.textContaining('80.00'), findsOneWidget);
+          }
+          expect(find.textContaining('120.00'), findsNothing);
+          expect(server.said, isEmpty);
+        },
+      );
+    }
+
     testWidgets('paid here asks how, then who is asking, and sends once', (
       tester,
     ) async {
@@ -750,6 +805,192 @@ void main() {
       expect(server.last.path, '/transit/reservations/u1/confirm');
       expect(server.last.body, {'paid': true, 'method': 'MOMO'});
     });
+
+    for (final change in <String, List<Json>>{
+      'cancelled': [],
+      'repriced': [
+        {...unpaidSeat('u1'), 'amountGhs': '140.00', 'owedGhs': '140.00'},
+      ],
+      'partial payment': [
+        {...unpaidSeat('u1'), 'owedGhs': '80.00'},
+      ],
+      'new proof': [unpaidSeat('u1', toCheck: true)],
+      'unknown proof state': [unpaidSeat('u1')..remove('paymentToCheck')],
+      'already paid': [
+        {...unpaidSeat('u1'), 'payment': 'PAID_DIRECT'},
+      ],
+      'different seat': [
+        {
+          ...unpaidSeat('u1'),
+          'seats': [
+            {'seatId': '3C'},
+          ],
+        },
+      ],
+      'expired': [
+        {...unpaidSeat('u1'), 'overdue': true},
+      ],
+      'rights removed': [unpaidSeat('u1')],
+    }.entries) {
+      testWidgets('paid here checks again after unlock for ${change.key}', (
+        tester,
+      ) async {
+        final rights = ['transit.counter.sell', 'transit.manifests.view'];
+        final server = RideServer(owner: false, rights: rights)
+          ..unpaid = [unpaidSeat('u1')];
+        final phone = await showRide(tester, server, page);
+        await tapKey(tester, 'paid-u1');
+        await tapKey(tester, 'way-MOMO');
+        final pending = Completer<bool>();
+        phone.sheet = pending;
+        await tapKey(tester, 'paid-confirm');
+        expect(phone.asked, 1);
+        server.unpaid = change.value;
+        if (change.key == 'rights removed') {
+          rights.remove('transit.counter.sell');
+        }
+        pending.complete(true);
+        await settle(tester);
+        expect(server.said, isEmpty);
+        expect(byKey('paid-error'), findsOneWidget);
+      });
+    }
+
+    testWidgets('paid here stays unrecorded on cancelled device approval', (
+      tester,
+    ) async {
+      final server = RideServer()..unpaid = [unpaidSeat('u1')];
+      final phone = await showRide(tester, server, page, proves: false);
+      await tapKey(tester, 'paid-u1');
+      await tapKey(tester, 'way-CASH');
+      await tapKey(tester, 'paid-confirm');
+      expect(phone.asked, 1);
+      expect(server.said, isEmpty);
+    });
+
+    testWidgets('a new seller cannot confirm from the previous review', (
+      tester,
+    ) async {
+      final account = _CounterMember();
+      final server = RideServer()..unpaid = [unpaidSeat('u1')];
+      await showPage(
+        tester,
+        server,
+        page,
+        more: [authProvider.overrideWith((_) => account)],
+      );
+      await tapKey(tester, 'paid-u1');
+      await tapKey(tester, 'way-CASH');
+      account.changeSeller();
+      await settle(tester);
+      expect(
+        find.textContaining('Your account or workplace changed'),
+        findsOneWidget,
+      );
+      expect(byKey('paid-confirm'), findsNothing);
+      expect(server.said, isEmpty);
+    });
+
+    testWidgets(
+      'a payment receipt for another departure never confirms this one',
+      (tester) async {
+        final server = _WrongPaidReceipt()..unpaid = [unpaidSeat('u1')];
+        await showRide(tester, server, page);
+        await tapKey(tester, 'paid-u1');
+        await tapKey(tester, 'way-CASH');
+        await tapKey(tester, 'paid-confirm');
+        expect(server.said, hasLength(1));
+        expect(byKey('paid-error'), findsOneWidget);
+        expect(find.text('Payment recorded.'), findsNothing);
+      },
+    );
+
+    for (final keep in [true, false]) {
+      testWidgets(
+        '${keep ? 'Keep' : 'Let go'} refuses a new payment proof during confirmation',
+        (tester) async {
+          final server = RideServer()..unpaid = [unpaidSeat('u1')];
+          await showRide(tester, server, page);
+          if (keep) {
+            await tapKey(tester, 'paid-u1');
+            await tapKey(tester, 'way-LATER');
+          } else {
+            await tapKey(tester, 'let-go-u1');
+          }
+          server.unpaid = [unpaidSeat('u1', toCheck: true)];
+          await tapKey(tester, keep ? 'paid-confirm' : 'let-go-yes');
+          expect(server.said, isEmpty);
+          expect(byKey(keep ? 'paid-error' : 'check-u1'), findsOneWidget);
+        },
+      );
+    }
+
+    testWidgets('Let go stops after the operator changes with the sheet open', (
+      tester,
+    ) async {
+      final account = _CounterMember();
+      final server = RideServer()..unpaid = [unpaidSeat('u1')];
+      await showPage(
+        tester,
+        server,
+        page,
+        more: [authProvider.overrideWith((_) => account)],
+      );
+      await tapKey(tester, 'let-go-u1');
+      account.changeSeller();
+      await settle(tester);
+      await tapKey(tester, 'let-go-yes');
+      expect(server.said, isEmpty);
+      expect(byKey('let-go-u1'), findsNothing);
+    });
+
+    testWidgets(
+      'boarded passengers can have a payment recorded but cannot lose their seat',
+      (tester) async {
+        final server = RideServer()
+          ..unpaid = [
+            {
+              ...unpaidSeat('u1', state: 'KEPT'),
+              'status': 'IN_PROGRESS',
+              'heldUntil': null,
+            },
+          ];
+        await showRide(tester, server, page);
+        expect(byKey('let-go-u1'), findsNothing);
+        await tapKey(tester, 'paid-u1');
+        expect(byKey('way-LATER'), findsNothing);
+        await tapKey(tester, 'way-CASH');
+        await tapKey(tester, 'paid-confirm');
+        expect(server.said, hasLength(1));
+        expect(byKey('paid-confirm'), findsNothing);
+      },
+    );
+
+    for (final keep in [true, false]) {
+      testWidgets(
+        '${keep ? 'Keep' : 'Let go'} needs a confirmed change from the server',
+        (tester) async {
+          final server = _UnchangedSeats()..unpaid = [unpaidSeat('u1')];
+          await showRide(tester, server, page);
+          if (keep) {
+            await tapKey(tester, 'paid-u1');
+            await tapKey(tester, 'way-LATER');
+          } else {
+            await tapKey(tester, 'let-go-u1');
+          }
+          await tapKey(tester, keep ? 'paid-confirm' : 'let-go-yes');
+          expect(server.said, hasLength(1));
+          expect(
+            find.textContaining(
+              keep
+                  ? 'Check whether the seats were kept'
+                  : 'Check whether the seats were released',
+            ),
+            findsOneWidget,
+          );
+        },
+      );
+    }
 
     testWidgets('kept until later, or let go after a question', (tester) async {
       final server = RideServer()..unpaid = [unpaidSeat('u1')];

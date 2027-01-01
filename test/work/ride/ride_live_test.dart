@@ -4,6 +4,7 @@
 // server has said so.
 import 'dart:convert';
 import 'package:go_router/go_router.dart';
+import 'package:azaman/business_ride/trip_data.dart' show TripApi;
 import 'package:azaman/marketplace/experiences/transit/ride_crew_models.dart';
 
 import 'package:flutter/material.dart';
@@ -60,6 +61,11 @@ class _Server {
   String? firstSeat = 'AVAILABLE';
   String seatFare = '150.00';
   Object? counterCash = '300.00';
+  String reportId = 'trip-1';
+  bool legacyReport = false;
+  String currency = 'GHS';
+  int notBoarded = 3;
+  List<Map<String, dynamic>> reservations = [];
 
   late final api = ApiClient(client: MockClient(_answer));
   late final service = RideLiveService(api, workplaceId: 'biz-2');
@@ -216,19 +222,44 @@ class _Server {
         ],
       });
     }
+    if (path.endsWith('/transit/reservations')) {
+      return _json(200, {
+        'success': true,
+        'currency': 'GHS',
+        'reservations': reservations,
+      });
+    }
     if (path.endsWith('/report')) {
       return _json(200, {
         'success': true,
         'report': {
+          'trip': {
+            'id': reportId,
+            'status': 'DEPARTED',
+            'departureAt': '2026-12-24T06:00:00Z',
+            'departedAt': '2026-12-24T06:15:00Z',
+          },
+          'bookings': {'noShow': 1},
+          'direct': {
+            'currency': currency,
+            'paid': '150.00',
+            'toCollect': legacyReport ? '120.00' : '80.00',
+            if (!legacyReport) 'partialReceived': '40.00',
+          },
           'seats': {
             'capacity': 5,
             'sold': 4,
             'app': 2,
             'counter': 2,
             'boarded': 1,
-            'notBoarded': 3,
+            'notBoarded': notBoarded,
+            'cancelled': 2,
           },
           'money': {
+            'currency': 'GHS',
+            'sold': counterCash == null ? null : '570.00',
+            'held': '0.00',
+            'released': '0.00',
             'counterCash': counterCash,
             'amountUnknown': counterCash == null ? 1 : 0,
           },
@@ -822,6 +853,83 @@ void main() {
       expect(find.byKey(const ValueKey('live-cash')), findsNothing);
     });
 
+    test(
+      'the summary refuses a different trip, currency, or contradictory boarding count',
+      () async {
+        server.reportId = 'trip-2';
+        await expectLater(
+          server.service.report('trip-1'),
+          throwsFormatException,
+        );
+        server.reportId = 'trip-1';
+        server.currency = 'USD';
+        await expectLater(
+          server.service.report('trip-1'),
+          throwsFormatException,
+        );
+        server.currency = 'GHS';
+        server.notBoarded = 4;
+        await expectLater(
+          server.service.report('trip-1'),
+          throwsFormatException,
+        );
+      },
+    );
+
+    test('a departure review rejects a mixed reservation list', () async {
+      server.reservations = [
+        {
+          'id': 'r1',
+          'trip': {'id': 'trip-1'},
+        },
+        {
+          'id': 'r2',
+          'trip': {'id': 'trip-2'},
+        },
+      ];
+      await expectLater(
+        TripApi(server.api, 'b1').unpaid(tripId: 'trip-1'),
+        throwsFormatException,
+      );
+    });
+
+    testWidgets(
+      'the clerk reviews direct totals and only this departure’s unpaid reservations',
+      (tester) async {
+        await pump(tester, _both);
+        await tap(tester, 'live-view-summary');
+        expect(text(tester, 'live-report-direct'), contains('150.00'));
+        expect(text(tester, 'live-report-outstanding'), contains('80.00'));
+        expect(text(tester, 'live-report-partial'), contains('40.00'));
+        expect(find.text('Remaining fare balance'), findsOneWidget);
+        expect(find.text('Partial receipts'), findsOneWidget);
+        expect(find.text('Still to collect'), findsNothing);
+        expect(text(tester, 'live-report-cash'), contains('300.00'));
+        await tap(tester, 'live-report-unpaid');
+        await settle(tester);
+        final read = server.to('/transit/reservations').single;
+        expect(read.url.queryParameters, {
+          'unpaid': 'true',
+          'tripId': 'trip-1',
+        });
+        expect(read.headers['x-azaman-business'], 'b1');
+        expect(find.textContaining('No unpaid reservations'), findsOneWidget);
+        expect(find.textContaining('Every seat is paid'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'a legacy report cannot label the full fare as a remaining balance',
+      (tester) async {
+        server.legacyReport = true;
+        await pump(tester, _both);
+        await tap(tester, 'live-view-summary');
+        expect(text(tester, 'live-report-outstanding'), '—');
+        expect(text(tester, 'live-report-partial'), '—');
+        expect(text(tester, 'live-report-direct'), contains('150.00'));
+      },
+    );
+
     testWidgets('summary: the server’s counts, and unknown cash is a dash', (
       tester,
     ) async {
@@ -830,6 +938,16 @@ void main() {
       await tap(tester, 'live-view-summary');
       expect(text(tester, 'live-report-sold'), '4 of 5');
       expect(text(tester, 'live-report-boarded'), '1');
+      expect(text(tester, 'live-report-cancelled'), '2');
+      expect(text(tester, 'live-report-no-shows'), '1');
+      expect(text(tester, 'live-report-departed'), contains('06:15'));
+      expect(text(tester, 'live-report-arrived'), '—');
+      expect(find.byKey(const ValueKey('live-report-direct')), findsNothing);
+      expect(find.byKey(const ValueKey('live-report-partial')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('live-report-outstanding')),
+        findsNothing,
+      );
       expect(text(tester, 'live-report-cash'), '—');
       expect(find.byKey(const ValueKey('live-report-unknown')), findsOneWidget);
     });

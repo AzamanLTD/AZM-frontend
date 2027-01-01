@@ -1008,6 +1008,18 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
   final _note = TextEditingController();
   File? _photo;
   String? _uploaded;
+  // The final check is local too. Only the explicit Finish action may put
+  // this room back on sale, together with its current photo and note.
+  late final _checks = [
+    for (final item in widget.task.checklist)
+      !widget.task.needsRework && item.done == true,
+  ];
+  bool get _review => widget.task.checklistVersion != null;
+  bool get _canFinish =>
+      !_review ||
+      (widget.task.room?.id.isNotEmpty == true &&
+          _checks.isNotEmpty &&
+          _checks.every((done) => done));
   bool _mustReopen = false;
   bool _busy = false;
   String? _error;
@@ -1044,11 +1056,12 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
         latest.needsRework == task.needsRework &&
         latest.inspectionReason == task.inspectionReason &&
         latest.description == task.description &&
+        latest.checklistVersion == task.checklistVersion &&
         listEquals(latest.checklist, task.checklist);
   }
 
   Future<void> _finish() async {
-    if (_busy || _mustReopen) return;
+    if (_busy || _mustReopen || !_canFinish) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -1077,7 +1090,7 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
       }
       // The sheet may have outlived a reassignment, or an inspector may
       // have issued different instructions while the camera was open.
-      if (_photo != null || task.needsRework) {
+      if (_review || _photo != null || task.needsRework) {
         final current = await job.service.myRooms();
         if (!ready()) return;
         if (!current.mine.any(_unchanged)) {
@@ -1094,12 +1107,23 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
       submitted = true;
       final saved = await job.service.finish(
         task.id,
+        checklistReview: !_review
+            ? null
+            : {
+                'version': task.checklistVersion,
+                'roomId': task.room!.id,
+                'items': [
+                  for (final (index, item) in task.checklist.indexed)
+                    {'task': item.task, 'done': _checks[index]},
+                ],
+              },
         note: _note.text,
         photoUrl: _uploaded,
       );
       // Also when the sheet was closed meanwhile: the list must say so.
       job.reload();
-      if (!_confirmedTask(task, saved, 'COMPLETED')) {
+      if (!_confirmedTask(task, saved, 'COMPLETED') ||
+          !saved.confirmsReview(task)) {
         if (mounted) {
           setState(() {
             _busy = false;
@@ -1169,15 +1193,29 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
           ],
           if (widget.task.checklist.isNotEmpty) ...[
             const Text('Check before finishing', style: AzText.bodyL),
-            for (final item in widget.task.checklist)
-              Padding(
-                padding: const EdgeInsets.only(top: AzSpace.xs),
-                child: Text(switch (item.done) {
-                  true => '${item.task} · Marked done',
-                  false => '${item.task} · Not checked',
-                  null => '${item.task} · —',
-                }, style: AzText.body),
-              ),
+            if (_review)
+              for (final (index, item) in widget.task.checklist.indexed)
+                CheckboxListTile(
+                  key: ValueKey('room-check-$index'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: Text(item.task, style: AzText.body),
+                  value: _checks[index],
+                  onChanged: _busy || _mustReopen
+                      ? null
+                      : (value) =>
+                            setState(() => _checks[index] = value == true),
+                )
+            else
+              for (final item in widget.task.checklist)
+                Padding(
+                  padding: const EdgeInsets.only(top: AzSpace.xs),
+                  child: Text(switch (item.done) {
+                    true => '${item.task} · Marked done',
+                    false => '${item.task} · Not checked',
+                    null => '${item.task} · —',
+                  }, style: AzText.body),
+                ),
             const SizedBox(height: AzSpace.sm),
           ],
           TextField(
@@ -1241,7 +1279,9 @@ class _DoneSheetState extends ConsumerState<_DoneSheet> {
                 ? null
                 : _mustReopen
                 ? () => closeStaffSheet(context, false)
-                : _finish,
+                : _canFinish
+                ? _finish
+                : null,
             child: Text(
               _busy
                   ? 'Saving…'

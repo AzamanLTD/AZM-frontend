@@ -66,6 +66,12 @@ class PendingDeepLink {
       return;
     }
     if (isDeepLinkable(path)) {
+      if (path.startsWith('/business/') &&
+          uri.queryParametersAll.containsKey('collection') &&
+          collectionTarget(uri) == null) {
+        _location = null;
+        return;
+      }
       _location = uri.hasQuery ? '$path?${uri.query}' : path;
     }
   }
@@ -90,11 +96,49 @@ class PendingDeepLink {
 bool validDepartureId(String id) =>
     RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id);
 
+final _businessCode = RegExp(r'^BIZ-[a-zA-Z0-9_-]+$');
+final _collectionId = RegExp(r'^[a-zA-Z0-9_-]{1,128}$');
+
+/// Stable published tile identity only. A collection is never an order.
+String? collectionLocation(String bizId, String id) {
+  if (!_businessCode.hasMatch(bizId) || !_collectionId.hasMatch(id)) {
+    return null;
+  }
+  return '/business/$bizId?collection=$id&v=1';
+}
+
+/// The OS router receives a relative address. Chat also verifies the host.
+/// A mixed or unsupported target must never resolve to the default shelf.
+String? collectionTarget(Uri uri) {
+  if ((uri.hasAuthority || uri.hasScheme) && !isAzamanWebLink(uri)) return null;
+  final parts = uri.pathSegments;
+  final query = uri.queryParametersAll;
+  final ids = query['collection'];
+  final versions = query['v'];
+  if (uri.hasFragment ||
+      !uri.path.startsWith('/business/') ||
+      parts.length != 2 ||
+      query.length != 2 ||
+      ids == null ||
+      ids.length != 1 ||
+      versions == null ||
+      versions.length != 1 ||
+      versions.single != '1' ||
+      collectionLocation(parts.last, ids.single) == null) {
+    return null;
+  }
+  return ids.single;
+}
+
 /// Only public Marketplace pages from our verified domain open inside chat.
 /// Reconstruct the location from public identifiers, dropping unrelated data.
 String? marketplaceLocation(Uri uri) {
   if (!isAzamanWebLink(uri)) return null;
   final parts = uri.pathSegments;
+  if (uri.queryParametersAll.containsKey('collection')) {
+    final id = collectionTarget(uri);
+    return id == null ? null : collectionLocation(parts.last, id);
+  }
   if (parts.length == 2 &&
       parts.first == 'ride' &&
       validDepartureId(parts.last)) {
@@ -102,7 +146,7 @@ String? marketplaceLocation(Uri uri) {
   }
   if (parts.length != 2 ||
       parts.first != 'business' ||
-      !RegExp(r'^BIZ-[a-zA-Z0-9_-]+$').hasMatch(parts.last)) {
+      !_businessCode.hasMatch(parts.last)) {
     return null;
   }
   final targets = ['product', 'room'].where(uri.queryParametersAll.containsKey);

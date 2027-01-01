@@ -9,6 +9,7 @@ import 'package:azaman/work/shop/work_shop_tab.dart';
 import 'package:azaman/work/ride/ride_live_section.dart';
 
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -123,6 +124,8 @@ Future<_Server> _pump(
   String? station,
   Set<String>? hotelRights,
   WorkSchedule schedule = WorkSchedule.unknown,
+  Future<WorkToday> Function()? loadToday,
+  GoRouter? router,
 }) async {
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1.0;
@@ -218,10 +221,12 @@ Future<_Server> _pump(
         myShiftsProvider.overrideWith((ref) async => <Shift>[]),
         workScheduleProvider.overrideWith((ref) async => schedule),
         workTodayProvider.overrideWith(
-          (ref) async => const WorkToday(
-            metrics: [('Tables', '5'), ('Orders', '14'), ('Tips', null)],
-            target: WorkTarget(label: 'Drinks upsell', done: 6, of: 10),
-          ),
+          (ref) async => loadToday != null
+              ? await loadToday()
+              : const WorkToday(
+                  metrics: [('Tables', '5'), ('Orders', '14'), ('Tips', null)],
+                  target: WorkTarget(label: 'Drinks upsell', done: 6, of: 10),
+                ),
         ),
         workOpenItemsProvider.overrideWith(
           (ref) async => const WorkOpenItems(
@@ -233,20 +238,22 @@ Future<_Server> _pump(
           ),
         ),
       ],
-      child: MaterialApp(
-        builder: withTide
-            ? (context, child) => MediaQuery(
-                data: MediaQuery.of(
-                  context,
-                ).copyWith(disableAnimations: reduceMotion),
-                child: ToneTideHost(
-                  enabled: tier == AzTier.full,
-                  child: child!,
-                ),
-              )
-            : null,
-        home: const WorkShellScreen(),
-      ),
+      child: router != null
+          ? MaterialApp.router(routerConfig: router)
+          : MaterialApp(
+              builder: withTide
+                  ? (context, child) => MediaQuery(
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(disableAnimations: reduceMotion),
+                      child: ToneTideHost(
+                        enabled: tier == AzTier.full,
+                        child: child!,
+                      ),
+                    )
+                  : null,
+              home: const WorkShellScreen(),
+            ),
     ),
   );
   for (var i = 0; i < 8; i++) {
@@ -262,6 +269,74 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'Today can retry a failed brief, shows the fourth metric and opens the current schedule',
+    (tester) async {
+      var available = false;
+      final router = GoRouter(
+        routes: [
+          GoRoute(path: '/', builder: (_, __) => const WorkShellScreen()),
+          GoRoute(
+            path: '/worker/shifts',
+            builder: (_, __) => const Scaffold(body: Text('Personal roster')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await _pump(
+        tester,
+        gm: false,
+        router: router,
+        loadToday: () async => !available
+            ? WorkToday.none
+            : const WorkToday(
+                metrics: [
+                  ('Later today', '0'),
+                  ('Cover requests', '1'),
+                  ('Waiting at station', '7'),
+                  ('You acknowledged', '3'),
+                ],
+                scheduleLink: (business: 'eat', shift: 'shift1'),
+              ),
+      );
+      tester.view.physicalSize = const Size(390, 2000);
+      final c = ProviderScope.containerOf(
+        tester.element(find.byType(WorkShellScreen)),
+        listen: false,
+      );
+      c
+          .read(workSessionProvider.notifier)
+          .hydrate(
+            _job(gm: false),
+            Shift.fromJson({
+              'id': 'shift1',
+              'businessProfileId': 'eat',
+              'status': 'CLOCKED_IN',
+              'clockedInAt': '2026-12-16T08:02:00.000',
+            }),
+          );
+      await _settle(tester);
+      final retry = find.byKey(const ValueKey('work-brief-retry'));
+      expect(
+        find.text('Your shift totals could not be checked.'),
+        findsOneWidget,
+      );
+      available = true;
+      await tester.ensureVisible(retry);
+      await tester.tap(retry);
+      await _settle(tester);
+      expect(find.text('You acknowledged'), findsOneWidget);
+      expect(find.text('Waiting at station'), findsOneWidget);
+      expect(retry, findsNothing);
+      final open = find.byKey(const ValueKey('work-brief-schedule'));
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await _settle(tester);
+      expect(find.text('Personal roster'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
   for (final station in ['Shop', 'Ride']) {
     testWidgets(
       '$station staff can jump to a second permitted station from Today',

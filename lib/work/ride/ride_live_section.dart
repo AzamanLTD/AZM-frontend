@@ -33,7 +33,13 @@ import 'package:azaman/services/ride_crew_service.dart'
     show rideWorkplaceProvider, RideCrewService;
 import 'package:azaman/work/ride/ride_live_data.dart';
 import 'repair_journal.dart';
-import 'package:azaman/work/shop/shop_data.dart' show ghsText;
+import 'package:azaman/work/shop/shop_data.dart' show ghsText, pesewasOf;
+import 'package:azaman/business_ride/trip_bits.dart'
+    show answerSeats, seeUnpaid;
+import 'package:azaman/business_ride/trip_data.dart' show dayAndClock;
+import 'package:azaman/business_ride/unpaid_seats_screen.dart';
+import 'package:azaman/widgets/nav_transitions.dart'
+    show pushWithVerticalTransition;
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -349,12 +355,15 @@ Widget _figure(AzamanColors colors, String label, String value, String key) =>
             child: Text(label, style: TextStyle(color: colors.textSecondary)),
           ),
           const SizedBox(width: 12),
-          Text(
-            value,
-            key: ValueKey(key),
-            style: TextStyle(
-              color: colors.textPrimary,
-              fontWeight: FontWeight.w800,
+          Flexible(
+            child: Text(
+              value,
+              key: ValueKey(key),
+              textAlign: TextAlign.end,
+              style: TextStyle(
+                color: colors.textPrimary,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
         ],
@@ -1664,14 +1673,55 @@ class _SummaryView extends ConsumerWidget {
                 rideLiveError(e, 'The trip summary'),
                 reload,
               ),
-              data: (r) => _report(r, colors, reload),
+              skipLoadingOnRefresh: false,
+              data: (r) => _report(ref, trip.id, r, colors, reload),
             ),
       ],
     );
   }
 
-  Widget _report(RideTripReport r, AzamanColors colors, VoidCallback reload) {
-    final unknown = r.amountUnknown ?? 0;
+  Future<void> _reviewSeats(WidgetRef ref, String id) async {
+    final business = access.business.id;
+    if (!access.canAny(seeUnpaid) ||
+        ref.read(rideWorkplaceProvider) != business) {
+      return;
+    }
+    final service = ref.read(rideLiveServiceProvider);
+    final context = ref.context;
+    await pushWithVerticalTransition<Object?>(
+      context,
+      Consumer(
+        builder: (context, scope, _) {
+          if (!identical(scope.watch(rideLiveServiceProvider), service)) {
+            return const Scaffold(
+              body: SafeArea(
+                child: Column(
+                  children: [
+                    BackButton(),
+                    Text('Your workplace changed. Reopen your trip.'),
+                  ],
+                ),
+              ),
+            );
+          }
+          return UnpaidSeatsScreen(businessId: business, tripId: id);
+        },
+      ),
+    );
+    if (context.mounted &&
+        identical(ref.read(rideLiveServiceProvider), service)) {
+      ref.invalidate(rideReportProvider(id));
+    }
+  }
+
+  Widget _report(
+    WidgetRef ref,
+    String id,
+    RideTripReport r,
+    AzamanColors colors,
+    VoidCallback reload,
+  ) {
+    final unknown = r.amountUnknown;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1700,6 +1750,39 @@ class _SummaryView extends ConsumerWidget {
                 _n(r.notBoarded),
                 'live-report-waiting',
               ),
+              _figure(
+                colors,
+                'Cancelled seats',
+                _n(r.cancelled),
+                'live-report-cancelled',
+              ),
+              _figure(
+                colors,
+                'No-show bookings',
+                _n(r.noShows),
+                'live-report-no-shows',
+              ),
+              if (r.departed != null ||
+                  r.arrived != null ||
+                  const {
+                    'DEPARTED',
+                    'ARRIVED',
+                    'COMPLETED',
+                  }.contains(r.money.status)) ...[
+                const Divider(height: 20),
+                _figure(
+                  colors,
+                  'Departed',
+                  dayAndClock(r.departed?.toUtc()),
+                  'live-report-departed',
+                ),
+                _figure(
+                  colors,
+                  'Arrived',
+                  dayAndClock(r.arrived?.toUtc()),
+                  'live-report-arrived',
+                ),
+              ],
               const Divider(height: 20),
               _figure(
                 colors,
@@ -1707,6 +1790,26 @@ class _SummaryView extends ConsumerWidget {
                 ghsText(r.counterCash),
                 'live-report-cash',
               ),
+              if (access.canAny(answerSeats)) ...[
+                _figure(
+                  colors,
+                  'Direct payments confirmed',
+                  ghsText(pesewasOf(r.money.direct)),
+                  'live-report-direct',
+                ),
+                _figure(
+                  colors,
+                  'Partial receipts',
+                  ghsText(r.partialReceived),
+                  'live-report-partial',
+                ),
+                _figure(
+                  colors,
+                  'Remaining fare balance',
+                  ghsText(r.remaining),
+                  'live-report-outstanding',
+                ),
+              ],
             ],
           ),
         ),
@@ -1719,9 +1822,20 @@ class _SummaryView extends ConsumerWidget {
         ],
         _info(
           'live-report-help',
-          'This is the cash recorded for the whole trip, not only yours. Hand cash in the way your company asks; the counter cannot be closed from this phone.',
+          access.canAny(answerSeats)
+              ? 'Cash covers all sellers. Direct payments and partial receipts are shown separately. The reservation list also includes temporary holds.'
+              : 'Cash covers all sellers on this trip. Follow your company’s handover process.',
         ),
         const SizedBox(height: 10),
+        if (access.canAny(seeUnpaid)) ...[
+          WorkButton(
+            key: const ValueKey('live-report-unpaid'),
+            label: 'Review unpaid reservations',
+            kind: WorkButtonKind.quiet,
+            onTap: () => _reviewSeats(ref, id),
+          ),
+          const SizedBox(height: 10),
+        ],
         WorkButton(
           key: const ValueKey('live-report-refresh'),
           label: 'Refresh',

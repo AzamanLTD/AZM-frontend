@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/work/handover_review.dart';
 import 'package:azaman/work/eat/service_place.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +18,7 @@ typedef TableOffer = ({
 });
 typedef TableTransfers = ({
   List<TableOffer> offers,
-  Map<String, int> review,
+  Map<String, ({int waiter, String? reason})> review,
   Map<String, List<HandoffPeer>> eligible,
 });
 
@@ -80,7 +81,12 @@ class FloorHandoverService {
         review: {
           for (final row in ((body['review'] as List?) ?? const []).cast<Map>())
             if (row['waiterUserId'] is int && (row['waiterUserId'] as int) > 0)
-              _id(row['tabId']): row['waiterUserId'] as int,
+              _id(row['tabId']): (
+                waiter: row['waiterUserId'] as int,
+                reason: row['reason'] is String
+                    ? row['reason'] as String
+                    : null,
+              ),
         },
         eligible: {
           for (final row in (body['eligible'] as List).cast<Map>())
@@ -234,9 +240,9 @@ class _HandoverState extends ConsumerState<_HandoverActions> {
       if (floor.canAssign && data != null)
         for (final row in data.review.entries)
           if (floor.byTab(row.key) case final t?)
-            if (t.waiter?.id == row.value &&
+            if (t.waiter?.id == row.value.waiter &&
                 const {'OPEN', 'FINALIZED'}.contains(t.status))
-              t.title,
+              handoverReviewLabel(t.title, row.value.reason),
     ];
     if (offers.isEmpty &&
         mine.isEmpty &&

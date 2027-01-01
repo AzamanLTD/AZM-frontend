@@ -14,6 +14,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/work/work_session.dart';
 
 class _Call {
@@ -25,8 +26,19 @@ class _Call {
 /// A scripted employer: each post takes the next step, which may answer, fail
 /// with a refusal, or throw as a dead network does.
 class _BriefEmployer extends _Employer {
-  _BriefEmployer() : super([]);
+  _BriefEmployer() : super([]) {
+    // The socket can update this fake from a scheduled Riverpod callback.
+    // Keep test assertions in the test zone and verify every request.
+    addTearDown(
+      () => expect(
+        briefPaths,
+        everyElement('/business-os/employees/work/brief?shiftId=s1'),
+      ),
+    );
+  }
   final headersSeen = <String?>[];
+  final briefPaths = <String>[];
+  Completer<http.Response>? deferred;
   final payload = <String, dynamic>{
     'success': true,
     'businessProfileId': 'eat',
@@ -45,8 +57,11 @@ class _BriefEmployer extends _Employer {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
-    expect(endpoint, '/business-os/employees/work/brief?shiftId=s1');
+    briefPaths.add(endpoint);
     headersSeen.add(headers?['x-azaman-business']);
+    final pending = deferred;
+    deferred = null;
+    if (pending != null) return pending.future;
     return _ok(payload);
   }
 }
@@ -136,6 +151,8 @@ ProviderContainer _container(_Employer e) {
   final c = ProviderContainer(
     overrides: [
       apiClientProvider.overrideWithValue(e),
+      if (e is _BriefEmployer)
+        authProvider.overrideWith((_) => _Member()..select('1')),
       workSessionProvider.overrideWith(
         (ref) => WorkSessionNotifier(
           ref,
@@ -168,21 +185,97 @@ class _Member extends AuthProvider {
 }
 
 void main() {
-  ProviderContainer working(_BriefEmployer client) {
+  ProviderContainer working(_BriefEmployer client, {Workplace job = _eat}) {
     final c = _container(client);
     c
         .read(workSessionProvider.notifier)
         .hydrate(
-          _eat,
+          job,
           Shift.fromJson(
             _row(
               's1',
+              business: job.id,
               status: 'CLOCKED_IN',
               clockIn: DateTime.now().toIso8601String(),
             ),
           ),
         );
     return c;
+  }
+
+  for (final (vertical, kind) in [('Shop', 'STOCK'), ('Stay', 'ROOM')]) {
+    testWidgets(
+      'only current $vertical handovers refresh Today and the open clock-out sheet',
+      (tester) async {
+        final job = Workplace(
+          id: 'east',
+          businessName: 'East',
+          vertical: vertical,
+          roleLabel: 'Staff',
+        );
+        final client = _BriefEmployer();
+        client.payload['businessProfileId'] = 'east';
+        final pending = Completer<http.Response>();
+        client.deferred = pending;
+        final c = working(client, job: job);
+        final today = c.listen(workTodayProvider, (_, __) {});
+        final exit = c.listen(workOpenItemsProvider, (_, __) {});
+        await tester.pump();
+        expect(client.headersSeen, ['east', 'east']);
+        void update(String business, String duty) {
+          SocketService.instance.dispatchTestEvent('duty_handover_changed', {
+            'businessProfileId': business,
+            'kind': duty,
+          });
+        }
+
+        update('west', kind);
+        update('east', kind == 'ROOM' ? 'STOCK' : 'ROOM');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(client.headersSeen, hasLength(2));
+        update('east', kind);
+        update('east', kind);
+        await tester.pump();
+        pending.complete(_ok(client.payload));
+        await tester.pump();
+        expect(c.read(workTodayProvider).requireValue.known, isFalse);
+        client.payload['metrics'] = [
+          {'label': 'My assignments', 'value': 1},
+        ];
+        client.payload['items'] = [
+          {'text': 'One duty'},
+        ];
+        await tester.pump(const Duration(milliseconds: 199));
+        expect(client.headersSeen, hasLength(2));
+        await tester.pump(const Duration(milliseconds: 2));
+        // Allow the standalone container's scheduled rebuild to run.
+        await tester.pump(const Duration(milliseconds: 10));
+        expect(client.deferred, isNull);
+        expect(c.read(workSessionProvider).shiftId, 's1');
+        expect(
+          client.briefPaths,
+          List.filled(4, '/business-os/employees/work/brief?shiftId=s1'),
+        );
+        expect(client.headersSeen, ['east', 'east', 'east', 'east']);
+        expect(c.read(workTodayProvider).requireValue.metrics.single, (
+          'My assignments',
+          '1',
+        ));
+        expect(c.read(workOpenItemsProvider).requireValue.items, ['One duty']);
+        update('east', kind);
+        await tester.pump();
+        c.read(activeWorkplaceProvider.notifier).state = 'west';
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(client.headersSeen, hasLength(4));
+        expect(c.read(workTodayProvider).requireValue.known, isFalse);
+        expect(c.read(workOpenItemsProvider).requireValue.known, isFalse);
+        today.close();
+        exit.close();
+        await tester.pump(const Duration(milliseconds: 1));
+      },
+    );
   }
 
   test('end-shift reads current duties independently of Today', () async {
@@ -199,6 +292,10 @@ void main() {
     expect(open.items, isEmpty);
     expect(open.handOver, isEmpty);
     expect(client.headersSeen, ['eat', 'eat']);
+    expect(
+      client.briefPaths,
+      List.filled(2, '/business-os/employees/work/brief?shiftId=s1'),
+    );
   });
 
   for (final change in [
@@ -212,6 +309,57 @@ void main() {
       expect((await c.read(workOpenItemsProvider.future)).known, isFalse);
     });
   }
+
+  for (final source in ['COVER_REQUESTS', 'LATER_TODAY']) {
+    test(
+      'only a verified positive $source count can link to the personal schedule',
+      () async {
+        final client = _BriefEmployer();
+        client.payload['metrics'] = [
+          {'label': 'Localised title', 'value': 3, 'source': source},
+        ];
+        final c = working(client);
+        final today = await c.read(workTodayProvider.future);
+        expect(today.scheduleLink, (business: 'eat', shift: 's1'));
+        expect(today.known, isTrue);
+      },
+    );
+  }
+
+  test(
+    'labels, unknown IDs, zero and missing counts cannot invent a schedule link',
+    () async {
+      final client = _BriefEmployer();
+      client.payload['metrics'] = [
+        {'label': 'Cover requests', 'value': 2},
+        {'label': 'Other', 'source': 'https://example.test', 'value': 5},
+        {'label': 'Later today', 'source': 'LATER_TODAY', 'value': 0},
+        {'label': 'Personal', 'source': 'COVER_REQUESTS', 'value': -1},
+      ];
+      final c = working(client);
+      final today = await c.read(workTodayProvider.future);
+      expect(today.metrics, [
+        ('Cover requests', '2'),
+        ('Other', '5'),
+        ('Later today', '0'),
+        ('Personal', null),
+      ]);
+      expect(today.scheduleLink, isNull);
+    },
+  );
+
+  test(
+    'one malformed metric cannot silently shorten the shift summary',
+    () async {
+      final client = _BriefEmployer()
+        ..payload['metrics'] = [
+          {'label': 'Open tables', 'value': 4},
+          {},
+        ];
+      final c = working(client);
+      expect((await c.read(workTodayProvider.future)).known, isFalse);
+    },
+  );
 
   test('a malformed task never means nothing is open', () async {
     final c = working(_BriefEmployer()..payload['items'] = [{}]);

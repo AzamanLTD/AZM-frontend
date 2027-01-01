@@ -5,6 +5,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/services/workplace_headers.dart';
+import 'package:azaman/work/handover_review.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -104,7 +105,8 @@ class _Service {
       eligible: jobs,
       review: [
         for (final row in (data['review'] as List).cast<Map>())
-          if (jobId == null || row['jobId'] == jobId) _label(row['label']),
+          if (jobId == null || row['jobId'] == jobId)
+            handoverReviewLabel(_label(row['label']), row['reason']),
       ],
     );
   }

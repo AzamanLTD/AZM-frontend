@@ -154,6 +154,24 @@ Future<_Stores> _open(
 }
 
 void main() {
+  for (final pasted in [false, true]) {
+    testWidgets(
+      'collection opens exactly and returns to chat, pasted $pasted',
+      (t) async {
+        const path = '$store?collection=tile_7&v=1';
+        final stores = await _open(t, path, pasted: pasted);
+        expect(stores.reads, 0);
+        expect(find.text('Open store'), findsNothing);
+        expect(find.text(path), findsOneWidget);
+        await t.binding.handlePopRoute();
+        await t.pumpAndSettle();
+        expect(
+          find.text(pasted ? 'Preview collection' : 'Shared listing'),
+          findsOneWidget,
+        );
+      },
+    );
+  }
   test('sentence punctuation stays outside the listing URL', () {
     expect(
       extractUrl('See https://azaman.me/ride/late.'),

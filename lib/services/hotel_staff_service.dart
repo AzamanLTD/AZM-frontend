@@ -142,12 +142,14 @@ class HotelStaffService {
 
   Future<HousekeepingTask> finish(
     String taskId, {
+    Map<String, dynamic>? checklistReview,
     String? note,
     String? photoUrl,
   }) async {
     final res = await _api.post(
       '/business-os/hotel/housekeeping/${Uri.encodeComponent(taskId)}/done',
       {
+        'checklistReview': ?checklistReview,
         if (note != null && note.trim().isNotEmpty) 'note': note.trim(),
         'photoUrl': ?photoUrl,
       },

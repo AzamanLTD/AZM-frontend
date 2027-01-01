@@ -5,6 +5,7 @@ import 'basket_price.dart';
 import 'chat_fulfilment.dart';
 import 'my_problem_steps.dart';
 import 'shop_fulfilment.dart';
+import 'shop_order_screen.dart';
 
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -106,7 +107,30 @@ class ProductQuestionScreen extends ConsumerStatefulWidget {
   ConsumerState<ProductQuestionScreen> createState() => _Questions();
 }
 
-typedef _Message = ({String id, String text, bool mine, DateTime at});
+typedef _CartOrder = ({String id, String reference, String store});
+typedef _Message = ({
+  String id,
+  String text,
+  bool mine,
+  DateTime at,
+  _CartOrder? order,
+});
+
+// Only an explicit, scoped relationship from the private conversation API
+// can link a message to a purchase. Text that resembles a receipt is inert.
+_CartOrder? _cartOrder(dynamic value) {
+  if (value case {
+    'orderId': String id,
+    'orderRef': String reference,
+    'businessProfileId': String store,
+  }) {
+    if (RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id) &&
+        RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$').hasMatch(reference)) {
+      return (id: id, reference: reference, store: store);
+    }
+  }
+  return null;
+}
 
 _Message _read(dynamic json) {
   if (json
@@ -123,6 +147,7 @@ _Message _read(dynamic json) {
       id: id,
       text: text,
       mine: role == 'user',
+      order: role == 'user' ? _cartOrder(json['cartOrder']) : null,
       at: DateTime.parse(date).toLocal(),
     );
   }
@@ -620,6 +645,11 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       );
     }
     final history = _history;
+    final canOpenPurchase =
+        _stopped == null &&
+        ref.watch(
+          authProvider.select((a) => a.user != null && !a.sessionUnconfirmed),
+        );
     final orderState = widget.orderId == null
         ? null
         : ref.watch(myShopOrderProvider(widget.orderId!));
@@ -986,6 +1016,43 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                                         fontSize: 16,
                                       ),
                                     ),
+                                    if (m.order case final purchase?
+                                        when canOpenPurchase &&
+                                            purchase.store == _businessId)
+                                      TextButton(
+                                        key: ValueKey('cart-order-${m.id}'),
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(48, 48),
+                                          foregroundColor: c.textPrimary,
+                                        ),
+                                        onPressed: () {
+                                          final auth = ref.read(authProvider);
+                                          if (!_active ||
+                                              !_onTop ||
+                                              auth.user == null ||
+                                              auth.sessionUnconfirmed ||
+                                              purchase.store != _businessId ||
+                                              _history?.contains(m) != true) {
+                                            return;
+                                          }
+                                          FocusScope.of(context).unfocus();
+                                          unawaited(
+                                            pushWithHorizontalTransition<void>(
+                                              context,
+                                              ShopOrderScreen(
+                                                orderId: purchase.id,
+                                                expectedPurchase: (
+                                                  store: purchase.store,
+                                                  reference: purchase.reference,
+                                                ),
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                        child: Text(
+                                          'View order ${purchase.reference}',
+                                        ),
+                                      ),
                                     const SizedBox(height: 6),
                                     Text(
                                       '${date.formatShortDate(m.at)}  ${TimeOfDay.fromDateTime(m.at).format(context)}',

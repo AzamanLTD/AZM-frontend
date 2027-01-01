@@ -995,9 +995,10 @@ class WorkTodayTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = ref.watch(themeProvider).colors;
     final session = ref.watch(workSessionProvider);
-    final today = session.workplace?.id == workplace.id
-        ? ref.watch(workTodayProvider).asData?.value ?? WorkToday.none
-        : WorkToday.none;
+    final brief = session.workplace?.id == workplace.id
+        ? ref.watch(workTodayProvider)
+        : null;
+    final today = brief?.asData?.value ?? WorkToday.none;
     final employee =
         !AppConfig.demoMode && workplace.vertical.toLowerCase() == 'ride'
         ? ref.watch(workerDashboardProvider).asData?.value?.employee
@@ -1120,34 +1121,11 @@ class WorkTodayTab extends ConsumerWidget {
             ),
           ],
         ),
-        if (session.isOnShift && today.metrics.isNotEmpty) ...[
+        if (session.isOnShift &&
+            brief != null &&
+            (!AppConfig.demoMode || today.metrics.isNotEmpty)) ...[
           const SizedBox(height: 12),
-          _Plain(
-            colors: colors,
-            child: Row(
-              children: [
-                for (final m in today.metrics.take(3))
-                  Expanded(
-                    child: Column(
-                      children: [
-                        Text(
-                          m.$2 ?? '\u2014',
-                          style: TextStyle(
-                            color: colors.textPrimary,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 19,
-                          ),
-                        ),
-                        Text(
-                          m.$1,
-                          style: TextStyle(color: colors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          _ShiftBrief(colors: colors, today: today, loading: brief.isLoading),
         ],
         if (today.announcement != null) ...[
           _Section('Manager announcement', colors: colors),
@@ -1282,6 +1260,125 @@ class WorkTodayTab extends ConsumerWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// A shared queue and a worker's own activity can both be present. Keep all
+/// figures visible and let them wrap instead of clipping later duties.
+class _ShiftBrief extends ConsumerWidget {
+  const _ShiftBrief({
+    required this.colors,
+    required this.today,
+    required this.loading,
+  });
+  final AzamanColors colors;
+  final WorkToday today;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final link = today.scheduleLink;
+    bool sameShift(WorkSession session, String? business) =>
+        link != null &&
+        session.isOnShift &&
+        session.shiftId == link.shift &&
+        session.workplace?.id == link.business &&
+        business == link.business;
+    final review =
+        !loading &&
+        today.known &&
+        link != null &&
+        sameShift(
+          ref.watch(workSessionProvider),
+          ref.watch(scheduleBusinessIdProvider),
+        );
+    return _Plain(
+      colors: colors,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (loading)
+            Text(
+              'Checking your shift...',
+              style: TextStyle(color: colors.textSecondary),
+            )
+          else if (!today.known || today.metrics.isEmpty)
+            Text(
+              today.known
+                  ? 'No shift totals were reported.'
+                  : 'Your shift totals could not be checked.',
+              style: TextStyle(color: colors.textSecondary),
+            )
+          else
+            LayoutBuilder(
+              builder: (context, size) {
+                final unit = MediaQuery.textScalerOf(context).scale(14);
+                final columns = (size.maxWidth / (unit * 6.5)).floor().clamp(
+                  1,
+                  3,
+                );
+                return Wrap(
+                  runSpacing: 12,
+                  children: [
+                    for (final (label, value) in today.metrics)
+                      SizedBox(
+                        width: size.maxWidth / columns,
+                        child: Column(
+                          children: [
+                            Text(
+                              value ?? '—',
+                              style: TextStyle(
+                                color: colors.textPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 19,
+                              ),
+                            ),
+                            Text(
+                              label,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: colors.textSecondary),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          if (!loading &&
+              (!today.known || today.metrics.any((m) => m.$2 == null)) &&
+              !AppConfig.demoMode)
+            TextButton(
+              key: const ValueKey('work-brief-retry'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () => ref.invalidate(workTodayProvider),
+              child: const Text('Check again'),
+            ),
+          if (review)
+            TextButton(
+              key: const ValueKey('work-brief-schedule'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () async {
+                if (!sameShift(
+                  ref.read(workSessionProvider),
+                  ref.read(scheduleBusinessIdProvider),
+                )) {
+                  return;
+                }
+                await context.push(AzRoutes.workerShifts);
+                if (context.mounted &&
+                    sameShift(
+                      ref.read(workSessionProvider),
+                      ref.read(scheduleBusinessIdProvider),
+                    )) {
+                  ref.invalidate(workTodayProvider);
+                }
+              },
+              child: const Text('Review my shifts'),
+            ),
+        ],
+      ),
     );
   }
 }

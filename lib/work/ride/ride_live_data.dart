@@ -28,6 +28,8 @@
 
 import 'dart:convert';
 import 'package:azaman/services/receipt_request.dart';
+import 'package:azaman/business_ride/trip_data.dart' show TripMoney;
+import 'package:azaman/business_kit/business_api.dart' show readCedis;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -290,37 +292,71 @@ class CounterTicket {
   }
 }
 
-/// Seats, boarding and counter cash for one trip, as the server counts them.
+/// The same validated cedi figures and trip identity as the operator's
+/// departure review. Cancelled seats and absent bookings are different units.
 class RideTripReport {
   const RideTripReport({
+    required this.money,
+    this.partialReceived,
     this.capacity,
-    this.sold,
     this.app,
-    this.counter,
     this.boarded,
     this.notBoarded,
-    this.counterCash,
-    this.amountUnknown,
+    this.cancelled,
+    this.noShows,
+    this.departed,
+    this.arrived,
   });
 
-  final int? capacity, sold, app, counter, boarded, notBoarded;
+  final TripMoney money;
+  final int? partialReceived;
+  // Older reports returned the whole fare as toCollect, even after a partial
+  // payment. Only present a net balance when the server counts those receipts.
+  int? get remaining =>
+      partialReceived == null ? null : pesewasOf(money.toCollect);
+  final int? capacity, app, boarded, notBoarded, cancelled, noShows;
+  final DateTime? departed, arrived;
+  int get sold => money.sold;
+  int get counter => money.counterSeats;
+  int? get counterCash => pesewasOf(money.cash);
+  int get amountUnknown => money.unknown;
 
-  /// Pesewas; null when any counter ticket has no recorded amount.
-  final int? counterCash;
-  final int? amountUnknown;
-
-  factory RideTripReport.fromJson(Map<String, dynamic> j) {
-    final s = j['seats'] is Map ? j['seats'] as Map : const {};
-    final m = j['money'] is Map ? j['money'] as Map : const {};
+  factory RideTripReport.fromJson(
+    Map<String, dynamic> j, {
+    required String tripId,
+  }) {
+    final money = TripMoney.fromJson(j, tripId: tripId);
+    final direct = j['direct'] as Map;
+    final partial = pesewasOf(readCedis(direct['partialReceived']));
+    final seats = j['seats'] as Map;
+    final trip = j['trip'] as Map;
+    final bookings = j['bookings'] is Map ? j['bookings'] as Map : const {};
+    int? count(Object? n) => n is int && n >= 0 ? n : null;
+    final app = count(seats['app']);
+    final boarded = count(seats['boarded']);
+    final waiting = count(seats['notBoarded']);
+    final noShows = count(bookings['noShow']);
+    if ((app != null && app + money.counterSeats != money.sold) ||
+        (boarded ?? 0) + (waiting ?? 0) > money.sold ||
+        (boarded != null &&
+            waiting != null &&
+            boarded + waiting != money.sold) ||
+        (noShows != null && noShows > (waiting ?? money.sold))) {
+      throw const FormatException(
+        'The departure totals disagree. Refresh this trip.',
+      );
+    }
     return RideTripReport(
-      capacity: _int(s['capacity']),
-      sold: _int(s['sold']),
-      app: _int(s['app']),
-      counter: _int(s['counter']),
-      boarded: _int(s['boarded']),
-      notBoarded: _int(s['notBoarded']),
-      counterCash: pesewasOf(m['counterCash']?.toString()),
-      amountUnknown: _int(m['amountUnknown']),
+      money: money,
+      partialReceived: partial,
+      capacity: count(seats['capacity']),
+      app: app,
+      boarded: boarded,
+      notBoarded: waiting,
+      cancelled: count(seats['cancelled']),
+      noShows: noShows,
+      departed: _when(trip['departedAt']),
+      arrived: _when(trip['arrivedAt']),
     );
   }
 }
@@ -499,7 +535,7 @@ class RideLiveService {
 
   Future<RideTripReport> report(String tripId) async {
     final b = await _get('/business-os/transit/trips/${_id(tripId)}/report');
-    return RideTripReport.fromJson(_part(b, 'report'));
+    return RideTripReport.fromJson(_part(b, 'report'), tripId: tripId);
   }
 
   Future<void> reportMaintenance(String vehicleId, String reason) async {
