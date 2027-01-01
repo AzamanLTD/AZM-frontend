@@ -22,6 +22,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 
@@ -180,6 +181,47 @@ const _ama = ShareRecipient(id: 'f1', name: 'ama', isGroup: false);
 const _team = ShareRecipient(id: 'g1', name: 'Market Team', isGroup: true);
 
 void main() {
+  test('chat buttons cannot change the store, product or external share', () {
+    final item = MarketplaceShare.product(_store(), _product())!;
+    final store = MarketplaceShare.store(_store())!;
+    for (final original in [item, store]) {
+      for (final enabled in [
+        ListingShortcut.none,
+        if (original.isProduct) ...[
+          ListingShortcut.store,
+          ListingShortcut.save,
+        ] else
+          ListingShortcut.chat,
+      ]) {
+        final share = original.forChat(shortcut: enabled);
+        final card = ListingCard.parse(
+          mediaUrl: share.link,
+          content: share.link,
+          previewUrl: share.preview.url,
+        )!;
+        expect(card.url, original.link);
+        expect(card.shortcut, enabled);
+        expect(card.bizId, 'BIZ-SHOP01');
+        expect(card.product, original.isProduct);
+      }
+      expect(original.text, isNot(contains('azCard')));
+    }
+    for (final bad in [
+      '$_link?azCard=store',
+      '$_productLink&azCard=plain',
+      '$_productLink&azCard=store&azCard=store',
+      '$_link?azCard=plain#other',
+      '$_link?room=3',
+      '$_link?product=p1&next=other',
+      'https://azaman.tech.example/business/BIZ-FAKE',
+    ]) {
+      expect(ListingCard.parse(content: bad), isNull, reason: bad);
+    }
+    expect(ListingCard.parse(content: _link, mediaUrl: _productLink), isNull);
+    expect(ListingCard.parse(content: _link, previewUrl: _productLink), isNull);
+    expect(ListingCard.parse(previewUrl: _link), isNull);
+  });
+
   test('only a consistent plain store link grants chat card actions', () {
     final share = MarketplaceShare.store(_store())!;
     expect(
@@ -222,6 +264,66 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
+  for (final switched in [true, false]) {
+    testWidgets(
+      'saving from a product card waits for confirmation, switched $switched',
+      (t) async {
+        final client = _Client();
+        final member = _Member()..signIn('42');
+        final answer = Completer<http.Response>();
+        client.onSend = () => answer.future;
+        const url = '$_productLink&azCard=save';
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [
+              apiClientProvider.overrideWithValue(client),
+              businessServiceProvider.overrideWithValue(_SharedStore()),
+              authProvider.overrideWith((_) => member),
+            ],
+            child: const MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: ChatMediaBubble(
+                    isMe: false,
+                    payload: ChatMediaPayload(
+                      type: 'LINK',
+                      url: url,
+                      caption: url,
+                      linkPreview: LinkPreview(
+                        url: url,
+                        title: 'Studio headphones',
+                        description:
+                            'GH₵ 25.50 when shared · Sold by Mr. Price',
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('GH₵ 25.50'), findsOneWidget);
+        expect(find.text('Mr. Price'), findsOneWidget);
+        expect(find.text(url), findsNothing);
+        expect(client.posts, isEmpty);
+        await t.tap(find.text('Save'));
+        await t.pump();
+        expect(client.posts.single.$1, '/bookmarks/products');
+        expect(client.posts.single.$2, {'productId': 'p1'});
+        expect(find.text('Saving…'), findsOneWidget);
+        expect(find.text('Saved to your products'), findsNothing);
+        if (switched) member.signIn('53');
+        answer.complete(_json({'success': true, 'saved': true}));
+        await t.pumpAndSettle();
+        expect(
+          find.text('Saved to your products'),
+          switched ? findsNothing : findsOneWidget,
+        );
+        expect(find.text('Remove'), switched ? findsNothing : findsOneWidget);
+      },
+    );
+  }
   testWidgets(
     'store chat checks the live identity and never sends a first message',
     (t) async {
@@ -496,6 +598,39 @@ void main() {
       expect(loaded.chats.map((c) => c.name), ['Market Team']);
     });
 
+    test(
+      'receipts must confirm the exact button choice for friends and groups',
+      () async {
+        for (final who in [_team, _ama]) {
+          for (final original in [share, MarketplaceShare.store(_store())!]) {
+            final customized = original.forChat(
+              shortcut: original.isProduct
+                  ? ListingShortcut.store
+                  : ListingShortcut.none,
+            );
+            final api = _Client();
+            final service = MarketplaceShareService(api);
+            final ids = <String>[];
+            Future<ShareSendResult> send(String returned) {
+              api.onSend = () async =>
+                  _receipt(who, patch: {'content': returned});
+              return service.send(
+                customized,
+                who,
+                senderId: '42',
+                onConfirmed: ids.add,
+              );
+            }
+
+            expect(await send(original.link), ShareSendResult.unconfirmed);
+            expect(ids, isEmpty);
+            expect(await send(customized.link), ShareSendResult.sent);
+            expect(ids, ['stored']);
+          }
+        }
+      },
+    );
+
     test('a friend and a group each get a link card', () async {
       final client = _Client();
       final service = MarketplaceShareService(client);
@@ -722,6 +857,27 @@ void main() {
 
     final send = find.byKey(const Key('market-share-send'));
     final ama = find.byKey(const ValueKey('market-share-to-friend-f1'));
+
+    testWidgets('a sender adds a store button to a product for one chat', (
+      t,
+    ) async {
+      await pump(t);
+      await open(t);
+      await t.ensureVisible(ama);
+      await t.tap(ama);
+      await t.pumpAndSettle();
+      final button = find.byKey(const Key('market-share-shortcut'));
+      await t.ensureVisible(button);
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(client.posts, isEmpty);
+      await t.tap(send);
+      await t.pumpAndSettle();
+      final payload = client.posts.single.$2;
+      expect(payload['content'], '$_productLink&azCard=store');
+      expect(payload['mediaUrl'], payload['content']);
+      expect(payload['linkPreview']['url'], payload['content']);
+    });
 
     for (final archived in [false, true]) {
       for (final chat in [_ama, _team]) {

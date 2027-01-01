@@ -294,7 +294,11 @@ class StoryActions {
           ? await _api.post('/bookmarks/products', {'productId': productId})
           : await _api.delete('/bookmarks/products/$productId');
       final body = jsonDecode(res.body);
-      if (body is Map && body['success'] == true && body['saved'] == save) {
+      if (res.statusCode >= 200 &&
+          res.statusCode < 300 &&
+          body is Map &&
+          body['success'] == true &&
+          body['saved'] == save) {
         return;
       }
     } on ApiException catch (e) {

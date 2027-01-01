@@ -26,6 +26,7 @@ import 'package:azaman/services/second_factor_gate.dart';
 import 'package:azaman/models/chat_ticket_detail.dart';
 import 'package:azaman/screens/chat/ticket_detail_screen.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
+import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/widgets/chat/chat_upload_ring.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
 import 'package:azaman/widgets/chat_money_card.dart';
@@ -863,7 +864,18 @@ class _State extends ConsumerState<PremiumMessageBubble>
         _participantsFor == null &&
         msg.reactions.values.first.length < 100 &&
         MediaQuery.textScalerOf(context).scale(13) <= 16;
+    final forwardCap =
+        !bareMedia && msg.forwardedFromUser != null && !msg.isDeleted;
+    final pastedListing =
+        !msg.hasMedia &&
+        !msg.isEncrypted &&
+        !msg.isDeleted &&
+        msg.kind == MessageKind.text &&
+        msg.storyReply == null &&
+        msg.text.trimLeft().startsWith('https://') &&
+        ListingCard.parse(content: msg.text) != null;
     final splitLink =
+        !pastedListing &&
         !msg.hasMedia &&
         !msg.isEncrypted &&
         !msg.isDeleted &&
@@ -1091,6 +1103,43 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                 text: msg.text,
                                 isMe: _isMe,
                                 joined: true,
+                                tone: tone,
+                                runRadius: bubbleRadius,
+                                forwarded: forwardCap,
+                              ),
+                            )
+                          else if (forwardCap)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Container(
+                                key: const ValueKey('chat_forward_cap'),
+                                constraints: BoxConstraints(
+                                  maxWidth: bubbleMaxWidth,
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _isMe
+                                      ? tone.outgoingQuoteFill
+                                      : tone.incomingQuoteFill,
+                                  borderRadius: BorderRadius.only(
+                                    topLeft: bubbleRadius.topLeft,
+                                    topRight: bubbleRadius.topRight,
+                                    bottomLeft: Radius.circular(
+                                      _isMe ? 14 : kChatRunCorner,
+                                    ),
+                                    bottomRight: Radius.circular(
+                                      _isMe ? kChatRunCorner : 14,
+                                    ),
+                                  ),
+                                ),
+                                child: ForwardedLabel(
+                                  ink: _isMe
+                                      ? tone.outgoingInk
+                                      : tone.incomingInk,
+                                ),
                               ),
                             ),
                           // Bubble body: fully rounded (a pill for one line),
@@ -1124,9 +1173,26 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         ? tone.outgoingFill
                                         : tone.incomingFill),
                               borderRadius: splitLink
-                                  ? BorderRadius.vertical(
-                                      top: const Radius.circular(6),
-                                      bottom: bubbleRadius.bottomLeft,
+                                  ? bubbleRadius.copyWith(
+                                      topLeft: const Radius.circular(
+                                        kChatRunCorner,
+                                      ),
+                                      topRight: const Radius.circular(
+                                        kChatRunCorner,
+                                      ),
+                                    )
+                                  : forwardCap
+                                  ? bubbleRadius.copyWith(
+                                      topLeft: _isMe
+                                          ? bubbleRadius.topLeft
+                                          : const Radius.circular(
+                                              kChatRunCorner,
+                                            ),
+                                      topRight: _isMe
+                                          ? const Radius.circular(
+                                              kChatRunCorner,
+                                            )
+                                          : bubbleRadius.topRight,
                                     )
                                   : bubbleRadius,
                               boxShadow: bareMedia ? mediaShadow : null,
@@ -1156,24 +1222,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                           CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        if (!bareMedia &&
-                                            msg.forwardedFromUser != null &&
-                                            !msg.isDeleted)
-                                          Padding(
-                                            padding: const EdgeInsets.only(
-                                              bottom: 4,
-                                            ),
-                                            child: Text(
-                                              'Forwarded',
-                                              style: TextStyle(
-                                                fontStyle: FontStyle.italic,
-                                                fontSize: 12,
-                                                color: _isMe
-                                                    ? tone.outgoingInk
-                                                    : tone.incomingInk,
-                                              ),
-                                            ),
-                                          ),
                                         if (msg.kind == MessageKind.sticker &&
                                             (msg.mediaUrl ?? '').isEmpty &&
                                             !msg.isDeleted)
@@ -1223,7 +1271,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         // Media bubble
                                         if (bareMedia)
                                           _bareMedia(c, tone, bubbleMaxWidth)
-                                        else if (msg.hasMedia) ...[
+                                        else if (msg.hasMedia ||
+                                            pastedListing) ...[
                                           _overItsTime(
                                             time: _captionOf(msg) == null
                                                 ? _meta(c, tone)
@@ -1243,17 +1292,24 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                     ? msg.localId
                                                     : msg.id,
                                                 uploadId: msg.localId,
-                                                type: switch (msg.kind) {
-                                                  MessageKind.image => 'IMAGE',
-                                                  MessageKind.video => 'VIDEO',
-                                                  MessageKind.audio => 'AUDIO',
-                                                  MessageKind.document =>
-                                                    'DOCUMENT',
-                                                  MessageKind.link => 'LINK',
-                                                  _ =>
-                                                    (msg.mediaType ?? 'IMAGE')
-                                                        .toUpperCase(),
-                                                },
+                                                type: pastedListing
+                                                    ? 'LINK'
+                                                    : switch (msg.kind) {
+                                                        MessageKind.image =>
+                                                          'IMAGE',
+                                                        MessageKind.video =>
+                                                          'VIDEO',
+                                                        MessageKind.audio =>
+                                                          'AUDIO',
+                                                        MessageKind.document =>
+                                                          'DOCUMENT',
+                                                        MessageKind.link =>
+                                                          'LINK',
+                                                        _ =>
+                                                          (msg.mediaType ??
+                                                                  'IMAGE')
+                                                              .toUpperCase(),
+                                                      },
                                                 size: msg.mediaSize,
                                                 width:
                                                     msg.mediaDimensions?.width,
@@ -1304,7 +1360,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         ],
                                         // Text with the time tucked in at the
                                         // end of the last line when it fits.
-                                        if (!msg.hasMedia && !compactReaction)
+                                        if (!msg.hasMedia &&
+                                            !compactReaction &&
+                                            !pastedListing)
                                           _textAndTime(
                                             standalone: emojiSize != null,
                                             children: [
@@ -1386,6 +1444,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                   : tone.incomingInk,
                                             ),
                                         if (!splitLink &&
+                                            !pastedListing &&
                                             !msg.isEncrypted &&
                                             msg.text.isNotEmpty &&
                                             !msg.hasMedia)
@@ -1432,7 +1491,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
   /// The words under a photo or a file, and none where they are its title.
   static String? _captionOf(ChatMessage msg) =>
-      msg.text.trim().isEmpty ||
+      !msg.hasMedia ||
+          msg.text.trim().isEmpty ||
           msg.kind == MessageKind.link ||
           msg.kind == MessageKind.document && documentName(msg.text) != null
       ? null

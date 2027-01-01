@@ -19,10 +19,79 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/store_price.dart' show cediPesewas;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/router/pending_deep_link.dart'
-    show collectionLocation, kAzamanLinkBase, storefrontLink, validDepartureId;
+    show
+        collectionLocation,
+        kAzamanLinkBase,
+        marketplaceLocation,
+        storefrontLink,
+        validDepartureId;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/utils/az_money.dart';
+
+enum ListingShortcut { none, store, save, chat }
+
+/// A chat shortcut selects a known route on the same listing. The chat
+/// transport already preserves the URL in sent messages and receipts.
+/// No external target, price, arbitrary label or executable action travels.
+class ListingCard {
+  const ListingCard._(this.bizId, this.product, this.shortcut, this.url);
+
+  final String bizId;
+  final bool product;
+  final ListingShortcut shortcut;
+  final String url;
+
+  String withShortcut(ListingShortcut choice) {
+    if (!product) {
+      return choice == ListingShortcut.none ? '$url?azCard=plain' : url;
+    }
+    return switch (choice) {
+      ListingShortcut.store => '$url&azCard=store',
+      ListingShortcut.save => '$url&azCard=save',
+      _ => url,
+    };
+  }
+
+  static ListingCard? parse({
+    String? mediaUrl,
+    String? content,
+    String? previewUrl,
+  }) {
+    final raw = (mediaUrl ?? content)?.trim();
+    if (raw == null ||
+        raw.isEmpty ||
+        (content != null &&
+            content.trim().isNotEmpty &&
+            content.trim() != raw) ||
+        (previewUrl != null && previewUrl.trim() != raw)) {
+      return null;
+    }
+    final uri = Uri.tryParse(raw);
+    if (uri == null || uri.hasFragment) return null;
+    final path = marketplaceLocation(uri);
+    if (path == null || !path.startsWith('/business/')) return null;
+    final target = Uri.parse(path);
+    if (target.hasQuery && !target.queryParameters.containsKey('product')) {
+      return null;
+    }
+    final canonical = 'https://${uri.host}$path';
+    final item = target.hasQuery;
+    final shortcut = switch (uri.queryParameters['azCard']) {
+      'store' => ListingShortcut.store,
+      'save' => ListingShortcut.save,
+      'plain' => ListingShortcut.none,
+      _ => item ? ListingShortcut.none : ListingShortcut.chat,
+    };
+    final card = ListingCard._(
+      target.pathSegments.last,
+      item,
+      shortcut,
+      canonical,
+    );
+    return raw == card.withShortcut(shortcut) ? card : null;
+  }
+}
 
 /// One public thing from the Marketplace, ready to share.
 ///
@@ -236,6 +305,22 @@ class MarketplaceShare {
       : isStore
       ? 'Store on Azaman'
       : [?detail, 'Sold by $storeName'].join(' · ');
+
+  /// Only the in-app send receives this preference. Copy, external share
+  /// and story publishing continue to use the original public listing.
+  MarketplaceShare forChat({required ListingShortcut shortcut}) {
+    final card = ListingCard.parse(content: link);
+    if (card == null || (!isStore && !isProduct)) return this;
+    return MarketplaceShare._(
+      title: title,
+      storeName: storeName,
+      link: card.withShortcut(shortcut),
+      detail: detail,
+      imageUrl: imageUrl,
+      localArtwork: localArtwork,
+      isStore: isStore,
+    );
+  }
 
   /// The same share as plain text, for other apps.
   String get text => [title, summary, link].join('\n');

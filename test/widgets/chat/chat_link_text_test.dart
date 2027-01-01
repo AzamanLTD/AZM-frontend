@@ -18,6 +18,9 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/data_use_provider.dart';
+import 'package:azaman/services/picture_cache.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/link_previews.dart';
@@ -33,6 +36,7 @@ ChatMessage _msg(
   bool me = false,
   MessageKind kind = MessageKind.text,
   String? mediaUrl,
+  String? forwardedFrom,
 }) => ChatMessage(
   id: id,
   localId: id,
@@ -44,6 +48,7 @@ ChatMessage _msg(
   timestamp: DateTime(2026, 12, 1, 10),
   status: MessageStatus.sent,
   mediaUrl: mediaUrl,
+  forwardedFromUser: forwardedFrom,
 );
 
 class _Socket extends Fake implements io.Socket {
@@ -157,6 +162,7 @@ void main() {
     bool group = false,
     TextDirection direction = TextDirection.ltr,
     double textScale = 1,
+    bool noPictures = false,
   }) async {
     final router = GoRouter(
       routes: [
@@ -197,7 +203,13 @@ void main() {
     addTearDown(router.dispose);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [fixedTier(AzTier.still)],
+        overrides: [
+          fixedTier(AzTier.still),
+          if (noPictures) ...[
+            chatPicturesLoadProvider.overrideWithValue(false),
+            cachedChatPictureProvider.overrideWith((ref, url) async => null),
+          ],
+        ],
         child: MaterialApp.router(routerConfig: router),
       ),
     );
@@ -307,6 +319,114 @@ void main() {
       isNull,
     );
   });
+
+  for (final me in [false, true]) {
+    linkTest(
+      'a forwarded message has one joined attribution on the ${me ? "right" : "left"}',
+      (tester) async {
+        await show(tester, [
+          _msg('Meet by the station', me: me, forwardedFrom: 'Original author'),
+        ], group: true);
+        final cap = find.byKey(const ValueKey('chat_forward_cap'));
+        final body = find.byKey(const ValueKey('message_bubble_body'));
+        expect(
+          find.descendant(of: cap, matching: find.text('Forwarded')),
+          findsOneWidget,
+        );
+        expect(find.text('Original author'), findsNothing);
+        expect(
+          find.descendant(of: body, matching: find.text('Forwarded')),
+          findsNothing,
+        );
+        final top = tester.getRect(cap);
+        final bottom = tester.getRect(body);
+        expect(bottom.top - top.bottom, closeTo(2, 0.1));
+        expect(
+          me ? top.right : top.left,
+          closeTo(me ? bottom.right : bottom.left, 0.1),
+        );
+        expect(
+          (tester.widget<Container>(cap).decoration! as BoxDecoration).border,
+          isNull,
+        );
+      },
+    );
+  }
+
+  for (final native in [true, false]) {
+    linkTest(
+      'shared items replace the raw address in a narrow conversation, native $native',
+      (tester) async {
+        tester.view.physicalSize = const Size(960, 2700);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        const url =
+            'https://azaman.tech/business/BIZ-SHOP01?product=p1&azCard=save';
+        await show(
+          tester,
+          [
+            _msg(
+              url,
+              kind: native ? MessageKind.link : MessageKind.text,
+              mediaUrl: native ? url : null,
+              forwardedFrom: 'Ama',
+            ),
+          ],
+          group: true,
+          textScale: 1.6,
+          noPictures: true,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text('Forwarded'), findsOneWidget);
+        expect(find.text('View item'), findsOneWidget);
+        expect(find.text('Save'), findsOneWidget);
+        expect(find.text(url, findRichText: true), findsNothing);
+      },
+    );
+  }
+  linkTest(
+    'a forwarded link keeps two pieces even with larger text and pictures off',
+    (tester) async {
+      tester.view.physicalSize = const Size(960, 2700);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      const url = 'https://example.com/menu';
+      preview.complete({
+        'url': url,
+        'title': 'Weekend menu',
+        'image': 'https://example.com/photo.jpg',
+        'status': 'OK',
+      });
+      await show(
+        tester,
+        [_msg(url, forwardedFrom: 'Original author')],
+        group: true,
+        textScale: 1.6,
+        noPictures: true,
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        find.descendant(of: card, matching: find.text('Forwarded')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('chat_forward_cap')), findsNothing);
+      expect(
+        find.descendant(of: card, matching: find.byType(AzamanNetworkImage)),
+        findsNothing,
+      );
+      expect(find.text('Weekend menu'), findsOneWidget);
+      expect(find.text('example.com'), findsOneWidget);
+      final body = find.byKey(const ValueKey('message_bubble_body'));
+      expect(
+        tester.getRect(card).width,
+        closeTo(tester.getRect(body).width, 1),
+      );
+      expect(tester.getRect(card).bottom, closeTo(tester.getRect(body).top, 2));
+      await tester.tap(card);
+      await tester.pumpAndSettle();
+      expect(opened, [url]);
+    },
+  );
 
   linkTest('a single red heart uses large native emoji type in chat', (
     tester,
