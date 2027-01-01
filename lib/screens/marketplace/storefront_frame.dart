@@ -46,6 +46,7 @@ import 'package:azaman/providers/server_social_proof_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/balance_card_brand.dart';
@@ -355,6 +356,7 @@ class _Header extends ConsumerWidget {
     required this.onOpenInfo,
     this.scroll = 0,
     this.progress = 0,
+    this.travel = 0,
     this.full = false,
   });
 
@@ -364,18 +366,23 @@ class _Header extends ConsumerWidget {
 
   final double scroll;
   final double progress;
+  final double travel;
+
+  static const actionHeight = 48.0;
+  static const sheetHeight = 34.0;
   final bool full;
 
   double bannerHeight(double width) => (width * .62).clamp(226.0, 274.0);
   double logoSize(double width) =>
       frame.designed ? 56 : (width * .2).clamp(64.0, 78.0);
 
-  _Header at(double dy, double t, bool animate) => _Header(
+  _Header at(double dy, double t, double tide, bool animate) => _Header(
     frame: frame,
     tones: tones,
     onOpenInfo: onOpenInfo,
     scroll: dy,
     progress: t,
+    travel: tide,
     full: animate,
   );
 
@@ -546,7 +553,7 @@ class _Header extends ConsumerWidget {
             const SizedBox(height: AzSpace.sm),
           ],
           SizedBox(
-            height: 48,
+            height: actionHeight,
             child: ListView.separated(
               key: const Key('storefront-actions'),
               scrollDirection: Axis.horizontal,
@@ -561,13 +568,14 @@ class _Header extends ConsumerWidget {
           // Keep both crests inside the header as it collapses into the pill.
           SizedBox(
             key: BusinessTide.sheetKeyOf(context),
-            height: frame.designed ? 10 : 34,
+            height: frame.designed ? 10 : sheetHeight,
             child: CustomPaint(
               key: const Key('storefront-sheet-water'),
               painter: StoreWaterline(
                 front: tones.lowerFill,
                 rear: Color.lerp(tones.upperFill, tones.lowerFill, .55)!,
-                swell: full ? math.sin(progress * math.pi) : 0,
+                swell: full ? math.sin(travel * math.pi) : 0,
+                travel: travel,
                 strength: frame.designed ? .21 : .68,
               ),
             ),
@@ -611,6 +619,7 @@ class _Header extends ConsumerWidget {
         .24,
       )!,
       swell: full ? math.sin(progress * math.pi) : 0,
+      travel: travel,
       strength: strength,
     ),
   );
@@ -873,9 +882,10 @@ class StoreWaterline extends CustomPainter {
     required this.rear,
     required this.swell,
     this.strength = 1,
+    this.travel = 0,
   });
   final Color front, rear;
-  final double swell, strength;
+  final double swell, strength, travel;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -898,8 +908,10 @@ class StoreWaterline extends CustomPainter {
       canvas.drawPath(path, Paint()..color = color);
     }
 
-    band(rear, 1.6, 7);
-    band(front, -.3, 0);
+    // Move at different speeds. Reversing the drag retraces the same
+    // contour without a looping ticker or a jump on release.
+    band(rear, 1.6 + travel * 3.8, 7);
+    band(front, -.3 - travel * 2.6, 0);
   }
 
   @override
@@ -907,6 +919,7 @@ class StoreWaterline extends CustomPainter {
       old.front != front ||
       old.rear != rear ||
       old.swell != swell ||
+      old.travel != travel ||
       old.strength != strength;
 }
 
@@ -1289,7 +1302,8 @@ class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
     });
   }
 
-  bool _settling = false;
+  double? _dragOrigin;
+  int _gesture = 0;
 
   @override
   void dispose() {
@@ -1300,23 +1314,63 @@ class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
   double _minExtent(BuildContext context) =>
       MediaQuery.paddingOf(context).top + _CompactBar.height;
 
-  bool _onScrollEnd(ScrollEndNotification n) {
-    if (n.depth != 0 || _settling) return false;
-    final max = _maxExtent;
-    if (max == null || !_controller.hasClients) return false;
-    final range = max - _minExtent(context);
-    final offset = _controller.offset;
-    if (range <= 0 || offset <= 0 || offset >= range) return false;
-    final target = offset < range / 2 ? 0.0 : range;
-    _settling = true;
-    Future.microtask(() async {
-      if (!mounted || !_controller.hasClients) return;
-      await _controller.animateTo(
-        target,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
-      _settling = false;
+  bool _onScroll(ScrollNotification n, AzTier tier) {
+    if (n.depth != 0 || n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollStartNotification) {
+      _gesture++;
+      _dragOrigin = null;
+    }
+    if (tier == AzTier.still) return false;
+    if (n is ScrollUpdateNotification && n.dragDetails != null) {
+      _dragOrigin ??= n.metrics.pixels - (n.scrollDelta ?? 0);
+    }
+    if (n is! ScrollEndNotification) return false;
+    final origin = _dragOrigin;
+    _dragOrigin = null;
+    final height = _maxExtent;
+    if (origin == null || height == null || !_controller.hasClients) {
+      return false;
+    }
+    final range = height - _minExtent(context);
+    final offset = n.metrics.pixels;
+    if (offset <= 0 ||
+        offset >= range ||
+        offset >= n.metrics.maxScrollExtent ||
+        !offset.isFinite) {
+      return false;
+    }
+
+    // A full cover can stop with the action row just under the pinned
+    // pill. Short published mastheads have no room for a middle stage.
+    final middle = range - _Header.sheetHeight - _Header.actionHeight;
+    final staged = !widget.frame.designed && middle >= 72;
+    final low = staged && offset > middle ? middle : 0.0;
+    final high = staged && offset <= middle ? middle : range;
+    final threshold = math.min((high - low) / 2, 48.0);
+    final target = origin <= low + 1
+        ? (offset - low >= threshold ? high : low)
+        : origin >= high - 1
+        ? (high - offset >= threshold ? low : high)
+        : (offset < (low + high) / 2 ? low : high);
+    final end = target.clamp(0.0, n.metrics.maxScrollExtent);
+    if ((end - offset).abs() < 1) return false;
+
+    final turn = _gesture;
+    final position = _controller.position;
+    final tokens = AzMotion.tokens(context);
+    final duration = tier == AzTier.full ? tokens.base : tokens.fast;
+    if (duration == Duration.zero) return false;
+    Future.microtask(() {
+      if (!mounted ||
+          turn != _gesture ||
+          !_controller.hasClients ||
+          !identical(position, _controller.position) ||
+          position.isScrollingNotifier.value ||
+          position.pixels != offset ||
+          end > position.maxScrollExtent) {
+        return;
+      }
+      position.animateTo(end, duration: duration, curve: tokens.decelerate);
     });
     return false;
   }
@@ -1336,10 +1390,8 @@ class _CollapsingPageState extends ConsumerState<_CollapsingPage> {
       tones: tones,
       subtitle: frame.compactSubtitle,
     );
-    return NotificationListener<ScrollEndNotification>(
-      onNotification: frame.sliverBodyBuilder == null || tier == AzTier.still
-          ? null
-          : _onScrollEnd,
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notice) => _onScroll(notice, tier),
       child: CustomScrollView(
         key: const Key('storefront-scroll'),
         controller: _controller,
@@ -1440,10 +1492,15 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
       child: LayoutBuilder(
         builder: (context, bounds) {
           final width = bounds.maxWidth;
+          final range = maxExtent - minExtent;
+          final middle = range - _Header.sheetHeight - _Header.actionHeight;
           final distance = math.min(
-            maxExtent - minExtent,
+            !frame.designed && middle >= 72 ? middle : range,
             header.bannerHeight(width) - 26,
           );
+          final travel = range <= 0 || tier == AzTier.still
+              ? 0.0
+              : dy / range * (full ? 1.0 : .35);
           final c = distance <= 0 ? 1.0 : (dy / distance).clamp(0.0, 1.0);
           final pin = tier == AzTier.still
               ? (c < .62 ? 0.0 : 1.0)
@@ -1484,6 +1541,7 @@ class _CollapsingHeader extends SliverPersistentHeaderDelegate {
                       child: header.at(
                         dy,
                         tier == AzTier.still ? pin : c,
+                        travel,
                         full,
                       ),
                     ),

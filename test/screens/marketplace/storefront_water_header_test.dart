@@ -96,6 +96,70 @@ Future<ScrollController> _open(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  Future<void> pull(WidgetTester tester, double pixels) async {
+    final finger = await tester.startGesture(const Offset(160, 615));
+    await finger.moveBy(Offset(0, -pixels.sign * 22));
+    await tester.pump(const Duration(milliseconds: 80));
+    await finger.moveBy(Offset(0, -pixels));
+    await tester.pump(const Duration(milliseconds: 200));
+    await finger.up();
+    await tester.pumpAndSettle();
+  }
+
+  for (final slivers in [false, true]) {
+    testWidgets('the action stop is reversible, slivers: $slivers', (
+      tester,
+    ) async {
+      final scroll = await _open(tester, slivers: slivers);
+      final actions = find.byKey(const Key('storefront-actions'));
+      final compact = find.byKey(const Key('storefront-compact-bar'));
+      final water = find.byKey(const Key('storefront-sheet-water'));
+      StoreWaterline edge() =>
+          tester.widget<CustomPaint>(water).painter! as StoreWaterline;
+      expect(edge().travel, 0);
+      await pull(tester, 80);
+      final middle = scroll.offset;
+      expect(middle, greaterThan(100));
+      expect(
+        tester.getTopLeft(actions).dy,
+        closeTo(tester.getBottomLeft(compact).dy, .01),
+      );
+      expect(edge().travel, inExclusiveRange(0, 1));
+      expect(edge().swell, greaterThan(0));
+      await pull(tester, 52);
+      expect(scroll.offset, closeTo(middle + 82, .01));
+      expect(edge().travel, closeTo(1, .01));
+      await pull(tester, -52);
+      expect(scroll.offset, closeTo(middle, .01));
+      await pull(tester, -80);
+      expect(scroll.offset, closeTo(0, .01));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('a vertical jumping to a section keeps its exact offset', (
+    tester,
+  ) async {
+    final scroll = await _open(tester, slivers: true);
+    scroll.jumpTo(72);
+    await tester.pumpAndSettle();
+    expect(scroll.offset, 72);
+    await pull(tester, 420);
+    expect(scroll.offset, greaterThan(400));
+  });
+
+  testWidgets('reduced motion leaves the list where the drag ends', (
+    tester,
+  ) async {
+    final scroll = await _open(tester, slivers: true, reduced: true);
+    await pull(tester, 80);
+    expect(scroll.offset, inExclusiveRange(50, 110));
+    final water = find.byKey(const Key('storefront-sheet-water'));
+    final edge = tester.widget<CustomPaint>(water).painter! as StoreWaterline;
+    expect(edge.travel, 0);
+    expect(edge.swell, 0);
+  });
+
   testWidgets('scrolling both ways keeps one merchant image decode size', (
     tester,
   ) async {
