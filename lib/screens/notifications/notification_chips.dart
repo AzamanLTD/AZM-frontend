@@ -3,10 +3,10 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -15,7 +15,6 @@ import 'package:azaman/screens/activity/activity_widgets.dart'
 import 'package:azaman/screens/notifications/notification_groups.dart';
 import 'package:azaman/screens/notifications/notification_ticket.dart'
     show notificationPaper;
-import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 
@@ -41,13 +40,8 @@ class NotificationChips extends ConsumerWidget {
     final solid = dark ? Colors.white : const Color(0xFF0B1220);
     final onSolid = dark ? const Color(0xFF0B1220) : Colors.white;
 
-    final tokens = AzMotion.tokens(context);
-    final tier = azTierOf(context, ref);
-    final duration = switch (tier) {
-      AzTier.still => Duration.zero,
-      AzTier.lite => tokens.fast,
-      AzTier.full => tokens.base,
-    };
+    final motion = AzControlMotion.of(context, ref);
+    final duration = motion.selection;
     Widget chip(NotificationGroup group, int count) {
       final on = group == selected;
       final (icon, color) = switch (group) {
@@ -94,10 +88,10 @@ class NotificationChips extends ConsumerWidget {
         child: ScaleTap(
           key: ValueKey('notification-chip-${group.name}'),
           onTap: select,
-          scaleDown: tier == AzTier.full ? 0.97 : 1,
+          scaleDown: motion.pressedScale,
           child: AnimatedContainer(
             duration: duration,
-            curve: tokens.decelerate,
+            curve: motion.curve,
             constraints: const BoxConstraints(
               minHeight: InboxActionPills.height,
             ),
@@ -110,9 +104,9 @@ class NotificationChips extends ConsumerWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 AnimatedScale(
-                  scale: on || tier == AzTier.still ? 1 : 0.92,
+                  scale: on || !motion.moving ? 1 : 0.92,
                   duration: duration,
-                  curve: tokens.decelerate,
+                  curve: motion.curve,
                   child: Container(
                     key: ValueKey('notification-chip-disc-${group.name}'),
                     width: InboxActionPills.iconDisc,

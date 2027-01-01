@@ -23,7 +23,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -83,13 +83,14 @@ class _AzamanButtonState extends ConsumerState<AzamanButton> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
     final spec = _sizeSpec();
+    final motion = AzControlMotion.of(context, ref);
     final disabled = widget.onPressed == null || widget.isLoading;
 
     final (bgGradient, fg, ringColor, shadowColor) = _resolveStyles(colors);
 
     final inner = AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      curve: Curves.easeOut,
+      duration: motion.release,
+      curve: motion.curve,
       height: spec.height,
       padding: EdgeInsets.symmetric(horizontal: spec.pad),
       decoration: BoxDecoration(
@@ -147,9 +148,9 @@ class _AzamanButtonState extends ConsumerState<AzamanButton> {
     );
 
     final scaled = AnimatedScale(
-      scale: _pressed ? 0.96 : 1.0,
-      duration: const Duration(milliseconds: 120),
-      curve: Curves.easeOut,
+      scale: _pressed ? motion.pressedScale : 1.0,
+      duration: _pressed ? motion.press : motion.release,
+      curve: motion.curve,
       child: inner,
     );
 
@@ -169,9 +170,11 @@ class _AzamanButtonState extends ConsumerState<AzamanButton> {
 
     // Primary buttons get a one-shot shimmer on mount so the CTA reads
     // as alive without continuous animation hammering the GPU.
-    if (widget.variant == AzamanButtonVariant.primary && !disabled) {
+    if (motion.full &&
+        widget.variant == AzamanButtonVariant.primary &&
+        !disabled) {
       body = body.animate().shimmer(
-        delay: 250.ms,
+        delay: motion.tokens.base,
         duration: 1500.ms,
         color: Colors.white.withValues(alpha: 0.30),
       );

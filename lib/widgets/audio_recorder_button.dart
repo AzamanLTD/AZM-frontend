@@ -52,6 +52,7 @@ import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 
 /// Callback fired when a successful recording finishes. The file is on
 /// the local filesystem; the caller uploads it via
@@ -600,6 +601,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    final motion = AzControlMotion.of(context, ref);
     final big = _c.active && !_c.locked;
     final s = widget.size;
     final shift = Offset(
@@ -648,7 +650,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
                 child: Transform.translate(
                   offset: _c.recording && !_c.locked ? shift : Offset.zero,
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
+                    duration: motion.release,
                     curve: Curves.easeOutBack,
                     width: big ? s * 1.4 : s,
                     height: big ? s * 1.4 : s,
@@ -666,7 +668,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
                     ),
                     alignment: Alignment.center,
                     child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 150),
+                      duration: motion.release,
                       transitionBuilder: (child, anim) =>
                           ScaleTransition(scale: anim, child: child),
                       child: Icon(
