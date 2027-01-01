@@ -569,11 +569,12 @@ class _Header extends ConsumerWidget {
           SizedBox(
             key: BusinessTide.sheetKeyOf(context),
             height: frame.designed ? 10 : sheetHeight,
-            child: CustomPaint(
-              key: const Key('storefront-sheet-water'),
+            child: StoreCrest(
+              paintKey: const Key('storefront-sheet-water'),
               painter: StoreWaterline(
                 front: tones.lowerFill,
-                rear: Color.lerp(tones.upperFill, tones.lowerFill, .55)!,
+                rear: StoreWaterline.rearTone(tones.upperFill, tones.lowerFill),
+                settle: full,
                 swell: full ? math.sin(travel * math.pi) : 0,
                 travel: travel,
                 strength: frame.designed ? .21 : .68,
@@ -609,8 +610,8 @@ class _Header extends ConsumerWidget {
     );
   }
 
-  Widget _waves(Color surface, double strength) => CustomPaint(
-    key: const Key('storefront-water'),
+  Widget _waves(Color surface, double strength) => StoreCrest(
+    paintKey: const Key('storefront-water'),
     painter: StoreWaterline(
       front: surface,
       rear: Color.lerp(
@@ -618,6 +619,7 @@ class _Header extends ConsumerWidget {
         business.storefrontAccent ?? tones.upper.textSecondary,
         .24,
       )!,
+      settle: full,
       swell: full ? math.sin(progress * math.pi) : 0,
       travel: travel,
       strength: strength,
@@ -809,7 +811,7 @@ class _Header extends ConsumerWidget {
               ),
             if (business.reviewCount > 0)
               Text(
-                'â˜… ${business.averageRating.toStringAsFixed(1)} '
+                '★ ${business.averageRating.toStringAsFixed(1)} '
                 '(${business.reviewCount})',
                 style: AzText.label.copyWith(
                   color: colors.textPrimary,
@@ -874,18 +876,130 @@ IconData _verticalGlyph(String? category) => switch (category) {
   _ => HugeIconsStroke.store01,
 };
 
+/// The page controls the level. Only the painted edge keeps moving briefly
+/// after a drag. Never translate the filters, hit targets or scroll position.
+class StoreCrest extends StatefulWidget {
+  const StoreCrest({super.key, required this.paintKey, required this.painter});
+  final Key paintKey;
+  final StoreWaterline painter;
+  @override
+  State<StoreCrest> createState() => _StoreCrestState();
+}
+
+class _StoreCrestState extends State<StoreCrest>
+    with SingleTickerProviderStateMixin {
+  late final _settle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 440),
+    value: 1,
+  );
+  double _impulse = 0;
+
+  double get _drift {
+    final t = _settle.value;
+    return _impulse * math.cos(t * math.pi * 1.55) * (1 - t) * (1 - t);
+  }
+
+  @override
+  void didUpdateWidget(StoreCrest oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final edge = widget.painter;
+    final delta = edge.travel - oldWidget.painter.travel;
+    if (!edge.settle || MediaQuery.disableAnimationsOf(context)) {
+      if (_settle.isAnimating) _settle.stop();
+      _impulse = 0;
+    } else if (delta != 0) {
+      // Accumulate a little lag over successive drag frames. A direction
+      // change takes over from the currently visible contour.
+      _impulse = (_drift - delta * .65).clamp(-.16, .16);
+      _settle.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _settle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: AnimatedBuilder(
+      animation: _settle,
+      builder: (context, _) {
+        final edge = widget.painter;
+        return CustomPaint(
+          key: widget.paintKey,
+          painter: _settle.isAnimating
+              ? StoreWaterline(
+                  front: edge.front,
+                  rear: edge.rear,
+                  strength: edge.strength,
+                  swell: edge.swell,
+                  travel: edge.travel + _drift,
+                )
+              : edge,
+        );
+      },
+    ),
+  );
+}
+
 /// Two offset waterlines meet the banner. Only the full tier adds a
 /// small swell while the customer is scrolling.
 class StoreWaterline extends CustomPainter {
+  /// Keep the two crests inside the narrow join above the filters. The
+  /// phase follows the finger in both directions without an idle ticker.
+  factory StoreWaterline.entrance({
+    required Color upper,
+    required Color lower,
+    required double progress,
+    required AzTier tier,
+  }) {
+    final t = progress.clamp(0.0, 1.0);
+    final amount = switch (tier) {
+      AzTier.full => 1.0,
+      AzTier.lite => .35,
+      AzTier.still => 0.0,
+    };
+    return StoreWaterline(
+      front: lower,
+      rear: rearTone(upper, lower),
+      strength: .68,
+      swell: .25 * amount * math.sin(math.pi * t),
+      travel: t * amount,
+      settle: tier == AzTier.full,
+    );
+  }
+
+  /// Two nearly black surfaces make a simple midpoint disappear. Keep the
+  /// front exactly matched to the sheet and give just the rear edge depth.
+  static Color rearTone(Color upper, Color lower) {
+    final middle = Color.lerp(upper, lower, .55)!;
+    final separation = math.max(
+      (upper.r - lower.r).abs(),
+      math.max((upper.g - lower.g).abs(), (upper.b - lower.b).abs()),
+    );
+    final contrast = (.14 - separation).clamp(0.0, .14);
+    if (contrast == 0) return middle;
+    return Color.lerp(
+      middle,
+      middle.computeLuminance() < .18 ? Colors.white : Colors.black,
+      contrast * .7,
+    )!;
+  }
+
   const StoreWaterline({
     required this.front,
     required this.rear,
     required this.swell,
     this.strength = 1,
+    this.settle = true,
     this.travel = 0,
   });
   final Color front, rear;
   final double swell, strength, travel;
+  final bool settle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1156,7 +1270,7 @@ class _InfoSheet extends StatelessWidget {
         _row(
           HugeIconsStroke.star,
           business.reviewCount > 0
-              ? 'Reviews Â· â˜… ${business.averageRating.toStringAsFixed(1)} '
+              ? 'Reviews · ★ ${business.averageRating.toStringAsFixed(1)} '
                     '(${business.reviewCount})'
               : 'Reviews',
           () => _closeThen(context, frame.onOpenReviews!),

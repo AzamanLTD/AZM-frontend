@@ -770,7 +770,7 @@ class _EatServeYourselfState extends ConsumerState<EatServeYourself>
                         GlobalKey.new,
                       ),
                       padding: const EdgeInsets.only(right: AzSpace.sm),
-                      child: _SectionChip(
+                      child: EatSectionPill(
                         key: Key('serve-section-${_sections[i].id}'),
                         section: _sections[i],
                         selected: i == _section,
@@ -1913,62 +1913,6 @@ class _TraySheet extends ConsumerWidget {
 }
 
 // ── Small parts ─────────────────────────────────────────────────────────────
-
-class _SectionChip extends StatelessWidget {
-  const _SectionChip({
-    super.key,
-    required this.section,
-    required this.selected,
-    required this.colors,
-    required this.onTap,
-  });
-
-  final EatSection section;
-  final bool selected;
-  final AzamanColors colors;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final c = colors;
-    final ink = selected ? c.background : c.textPrimary;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: '${section.title}, ${section.caption}',
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        color: selected ? c.textPrimary : c.textPrimary.withValues(alpha: 0.07),
-        shape: const StadiumBorder(),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 48),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(section.icon, size: 18, color: ink),
-                  const SizedBox(width: AzSpace.sm),
-                  Text(
-                    section.title,
-                    style: AzText.body.copyWith(
-                      color: ink,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _ChoiceChip extends StatelessWidget {
   const _ChoiceChip({

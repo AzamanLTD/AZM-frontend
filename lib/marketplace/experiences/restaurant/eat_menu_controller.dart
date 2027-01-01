@@ -78,7 +78,7 @@ class EatMenuController extends ChangeNotifier {
     return box.localToGlobal(Offset.zero).dy;
   }
 
-  Future<void> jumpTo(String id) async {
+  Future<void> jumpTo(String id, {bool animate = true}) async {
     final box = _keys[id]?.currentContext?.findRenderObject();
     if (box == null || !scrollController.hasClients) return;
     final viewport = RenderAbstractViewport.maybeOf(box);
@@ -91,6 +91,10 @@ class EatMenuController extends ChangeNotifier {
     );
     _active = id;
     notifyListeners();
+    if (!animate) {
+      scrollController.jumpTo(target);
+      return;
+    }
     await scrollController.animateTo(
       target,
       duration: const Duration(milliseconds: 320),

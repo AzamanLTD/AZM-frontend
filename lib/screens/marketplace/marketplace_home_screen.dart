@@ -46,7 +46,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StoreWaterline;
+    show StoreCrest, StoreWaterline;
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
@@ -1472,6 +1472,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     Color lower,
     Widget child,
   ) {
+    final waterTier =
+        !AzMotion.of(context).travel || MediaQuery.disableAnimationsOf(context)
+        ? AzTier.still
+        : azTierOf(context, ref);
     // Paint the join behind the tide. A fixed clip here cuts the moving
     // sheet off at the corners when entering or changing a vertical.
     final surface = Stack(
@@ -1502,13 +1506,16 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             height: 20,
             child: ColoredBox(
               color: panel,
-              child: CustomPaint(
-                key: const ValueKey('marketplace-sheet-crest'),
-                painter: StoreWaterline(
-                  front: lower,
-                  rear: Color.lerp(panel, lower, .55)!,
-                  strength: .68,
-                  swell: 0,
+              child: ValueListenableBuilder<double>(
+                valueListenable: _scrollOffset,
+                builder: (context, offset, _) => StoreCrest(
+                  paintKey: const ValueKey('marketplace-sheet-crest'),
+                  painter: StoreWaterline.entrance(
+                    upper: panel,
+                    lower: lower,
+                    progress: offset / _heroHeight,
+                    tier: waterTier,
+                  ),
                 ),
               ),
             ),

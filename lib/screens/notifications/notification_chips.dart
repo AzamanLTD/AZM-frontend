@@ -3,7 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'package:azaman/theme/az_control_motion.dart';
+import 'package:azaman/widgets/az_category_pill.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -40,8 +40,6 @@ class NotificationChips extends ConsumerWidget {
     final solid = dark ? Colors.white : const Color(0xFF0B1220);
     final onSolid = dark ? const Color(0xFF0B1220) : Colors.white;
 
-    final motion = AzControlMotion.of(context, ref);
-    final duration = motion.selection;
     Widget chip(NotificationGroup group, int count) {
       final on = group == selected;
       final (icon, color) = switch (group) {
@@ -79,74 +77,32 @@ class NotificationChips extends ConsumerWidget {
         onSelect(group);
       }
 
-      return Semantics(
-        button: true,
+      return AzCategoryPill(
+        tapKey: ValueKey('notification-chip-${group.name}'),
+        discKey: ValueKey('notification-chip-disc-${group.name}'),
+        label: group.label,
+        semantics: count > 0 ? '${group.label}, $count' : group.label,
+        icon: icon,
+        discColor: color,
         selected: on,
-        label: count > 0 ? '${group.label}, $count' : group.label,
+        paper: paper,
+        ink: ink.primary,
+        solid: solid,
+        onSolid: onSolid,
         onTap: select,
-        excludeSemantics: true,
-        child: ScaleTap(
-          key: ValueKey('notification-chip-${group.name}'),
-          onTap: select,
-          scaleDown: motion.pressedScale,
-          child: AnimatedContainer(
-            duration: duration,
-            curve: motion.curve,
-            constraints: const BoxConstraints(
-              minHeight: InboxActionPills.height,
-            ),
-            padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
-            decoration: BoxDecoration(
-              color: on ? solid : paper,
-              borderRadius: BorderRadius.circular(100),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AnimatedScale(
-                  scale: on || !motion.moving ? 1 : 0.92,
-                  duration: duration,
-                  curve: motion.curve,
-                  child: Container(
-                    key: ValueKey('notification-chip-disc-${group.name}'),
-                    width: InboxActionPills.iconDisc,
-                    height: InboxActionPills.iconDisc,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(icon, color: Colors.white, size: 20),
-                  ),
+        trailing: count > 0
+            ? Text(
+                '$count',
+                key: ValueKey('notification-chip-count-${group.name}'),
+                style: TextStyle(
+                  color: on ? onSolid : ink.secondary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                  decoration: TextDecoration.none,
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  group.label,
-                  style: TextStyle(
-                    color: on ? onSolid : ink.primary,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-                if (count > 0) ...[
-                  const SizedBox(width: 6),
-                  Text(
-                    '$count',
-                    key: ValueKey('notification-chip-count-${group.name}'),
-                    style: TextStyle(
-                      color: on ? onSolid : ink.secondary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                      decoration: TextDecoration.none,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
+              )
+            : null,
       );
     }
 

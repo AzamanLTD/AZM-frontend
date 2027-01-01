@@ -263,6 +263,7 @@ Future<void> _capturePage(
   await tester.runAsync(() async {
     await loadGoldenFonts();
     for (final (family, path) in const [
+      ('DMSerifDisplay', 'assets/fonts/DMSerifDisplay-Regular.ttf'),
       ('serif', kGoldenFontPath),
       ('Georgia', kGoldenFontPath),
       ('Inter', kGoldenFontPath),
@@ -353,8 +354,15 @@ Future<void> _capturePage(
   }
   if (shot == 'section') {
     final header = find.byKey(const Key('eat-section-s-lunch'));
-    await tester.ensureVisible(header);
+    // Offstage sections are reached through the same rail as the customer.
+    await tester.drag(
+      find.byKey(const Key('eat-rail-s-breakfast')),
+      const Offset(-185, 0),
+    );
     await settle();
+    await tester.tap(find.byKey(const Key('eat-rail-s-lunch')));
+    await settle();
+    expect(header.hitTestable(), findsOneWidget);
     await tester.tap(header);
     await settle();
   }

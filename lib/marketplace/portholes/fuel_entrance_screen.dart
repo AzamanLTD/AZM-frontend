@@ -15,7 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/fuel/pump_note_page.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StoreWaterline;
+    show StoreCrest, StoreWaterline;
 import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
@@ -334,13 +334,13 @@ class _FuelHeader extends SliverPersistentHeaderDelegate {
                 right: 0,
                 bottom: 0,
                 height: _lip,
-                child: CustomPaint(
-                  key: const ValueKey('marketplace-sheet-crest'),
-                  painter: StoreWaterline(
-                    front: surface,
-                    rear: Color.lerp(_gold, surface, .55)!,
-                    strength: .68,
-                    swell: 0,
+                child: StoreCrest(
+                  paintKey: const ValueKey('marketplace-sheet-crest'),
+                  painter: StoreWaterline.entrance(
+                    upper: _gold,
+                    lower: surface,
+                    progress: fold <= 0 ? 0 : shrinkOffset / fold,
+                    tier: tier,
                   ),
                 ),
               ),
