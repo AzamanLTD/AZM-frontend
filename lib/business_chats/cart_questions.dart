@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:azaman/business_chats/customer_chats_data.dart';
@@ -20,6 +21,7 @@ typedef _Cart = ({
   String? offered,
   DateTime? until,
   List<String> items,
+  String selection,
 });
 
 String? _amount(Object? raw) {
@@ -43,6 +45,16 @@ String _description(Json row) {
       " · ${cedis(_amount(row['unitGhs']))} each";
 }
 
+Object? _ordered(Object? value) {
+  if (value is List) return value.map(_ordered).toList();
+  if (value is Json) {
+    return {
+      for (final key in value.keys.toList()..sort()) key: _ordered(value[key]),
+    };
+  }
+  return value;
+}
+
 _Cart? _readCart(Json row) {
   final id = readText(row['id']);
   final message = readText(row['messageId']);
@@ -52,6 +64,13 @@ _Cart? _readCart(Json row) {
     id: id,
     message: message,
     items: items,
+    // Keep product IDs and all options, even if their labels are identical.
+    selection: jsonEncode([
+      row['createdAt'],
+      row['subtotalGhs'],
+      (row['items'] as List).map((item) => jsonEncode(_ordered(item))).toList()
+        ..sort(),
+    ]),
     status: readText(row['status']) ?? '',
     total: _amount(row['totalGhs']),
     offered: _amount(row['offeredTotalGhs']),
@@ -179,11 +198,44 @@ class _CartReviewState extends ConsumerState<_CartReview>
     super.dispose();
   }
 
+  bool _sameTerms(_Cart cart) =>
+      cart.id == widget.reviewed.id &&
+      cart.message == widget.reviewed.message &&
+      cart.selection == widget.reviewed.selection &&
+      cart.until == widget.reviewed.until &&
+      cart.total == widget.reviewed.total;
+
   bool _open(_Cart cart) =>
       cart.status == 'OPEN' &&
-      cart.id == widget.reviewed.id &&
-      cart.total == widget.reviewed.total &&
+      cart.offered == null &&
+      _sameTerms(cart) &&
       cart.until?.isAfter(ref.read(azClockProvider)()) == true;
+
+  Future<void> _check() async {
+    if (_busy || !_uncertain) return;
+    final thread = widget.thread;
+    final provider = _reviews(thread);
+    setState(() => _busy = true);
+    try {
+      ref.invalidate(handsProvider(thread.store));
+      final fresh = await ref.refresh(provider.future);
+      if (!mounted || !identical(ref.read(provider).asData?.value, fresh)) {
+        return;
+      }
+      final cart = fresh?.carts[widget.reviewed.message];
+      if (fresh?.mayOffer == true && cart != null && _open(cart)) {
+        // A new price requires another deliberate decision, never a replay.
+        setState(() {
+          _uncertain = false;
+          _price = '';
+        });
+      }
+    } catch (_) {
+      // Keep the write locked. The user can retry the check after reconnecting.
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
 
   Future<void> _send() async {
     final thread = widget.thread;
@@ -213,7 +265,10 @@ class _CartReviewState extends ConsumerState<_CartReview>
             'offeredTotalGhs': offer,
           });
       final saved = readMap(body['cart']);
+      final receipt = _readCart(saved);
       if (body['success'] != true ||
+          receipt == null ||
+          !_sameTerms(receipt) ||
           saved['id'] != cart.id ||
           readText(saved['messageId']) != cart.message ||
           saved['status'] != 'OFFERED' ||
@@ -264,6 +319,8 @@ class _CartReviewState extends ConsumerState<_CartReview>
                 Text(
                   query.isLoading
                       ? 'Checking this cart…'
+                      : _uncertain && query.hasError
+                      ? 'Could not check the offer. Try again when connected.'
                       : 'Reopen the chat to check this cart.',
                 )
               else ...[
@@ -286,16 +343,21 @@ class _CartReviewState extends ConsumerState<_CartReview>
                   look: look,
                 ),
                 const SizedBox(height: 12),
-                if (cart.status == 'USED')
+                if (!_sameTerms(cart) &&
+                    cart.until?.isAfter(ref.watch(azClockProvider)()) == true)
+                  const Text('The cart changed. Close and review it again.')
+                else if (cart.status == 'USED')
                   const Text('Offer used')
                 else if (cart.status == 'EXPIRED' ||
                     cart.until?.isAfter(ref.watch(azClockProvider)()) != true)
                   const Text('Cart expired')
                 else if (cart.status == 'OFFERED' || _confirmed != null)
                   Text('Offer sent · ${cedis(_confirmed ?? cart.offered)}')
+                else if (cart.status == 'OPEN' && !_open(cart))
+                  const Text('The cart changed. Close and review it again.')
                 else if (_uncertain)
                   const Text(
-                    'The offer could not be confirmed. Check the chat before trying again.',
+                    'The offer could not be confirmed. Check its status before trying again.',
                   )
                 else if (review?.mayOffer == true &&
                     _open(cart) &&
@@ -332,6 +394,19 @@ class _CartReviewState extends ConsumerState<_CartReview>
                   ),
                 ],
               ],
+              if (_uncertain &&
+                  !query.isLoading &&
+                  (query.hasError ||
+                      (cart != null &&
+                          review?.mayOffer == true &&
+                          _open(cart))))
+                SettingsButton(
+                  key: const ValueKey('check-cart-offer'),
+                  look: look,
+                  label: 'Check offer',
+                  busy: _busy,
+                  onTap: _check,
+                ),
               const SizedBox(height: 10),
               SettingsButton(
                 look: look,
