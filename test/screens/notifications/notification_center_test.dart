@@ -225,6 +225,54 @@ void main() {
     );
   }
 
+  for (final still in [false, true]) {
+    testWidgets(
+      'another swipe closes the previous strip before release, still $still',
+      (tester) async {
+        final first = notice();
+        final second = AppNotification(
+          id: 'system-2',
+          title: 'Store update',
+          body: 'The store has reopened.',
+          createdAt: _now.subtract(const Duration(minutes: 1)),
+          category: NotificationCategory.system,
+        );
+        final rig = await _pump(tester, rows: [first, second], still: still);
+        final previous = find.byKey(
+          const ValueKey('notification-swipe-delete-system-1'),
+        );
+        final next = find.byKey(
+          const ValueKey('notification-swipe-delete-system-2'),
+        );
+        await tester.drag(find.text(first.title), const Offset(-84, 0));
+        await tester.pumpAndSettle();
+        expect(previous, findsOneWidget);
+
+        final finger = await tester.startGesture(
+          tester.getCenter(find.text(second.title)),
+        );
+        await finger.moveBy(const Offset(-26, 0));
+        await finger.moveBy(const Offset(-50, 0));
+        await tester.pump();
+        expect(previous, findsNothing);
+        expect(next, findsOneWidget);
+        expect(rig.notes.deleted, isEmpty);
+
+        await finger.up();
+        await tester.pumpAndSettle();
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+        expect(find.text(first.title), findsOneWidget);
+        await tester.tap(find.text('Undo'));
+        await tester.pump(const Duration(seconds: 6));
+        expect(find.text(second.title), findsOneWidget);
+        expect(rig.notes.deleted, isEmpty);
+        expect(rig.notes.read, isEmpty);
+        expect(rig.visited, isEmpty);
+      },
+    );
+  }
+
   testWidgets('a normal thumb swipe clears a read account notice with undo', (
     tester,
   ) async {

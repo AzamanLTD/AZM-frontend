@@ -69,6 +69,7 @@ class AzSwipeRow extends StatefulWidget {
     this.start,
     this.end = const [],
     this.openRow,
+    this.claimOnDragStart = false,
     this.endCommitLimit,
     this.closeKeyPrefix = 'az_swipe_close_',
   }) : assert(end.length <= 2, 'at most two buttons fit behind a row');
@@ -90,6 +91,10 @@ class AzSwipeRow extends StatefulWidget {
   /// Opening one row closes whichever other row was open.
   final ValueNotifier<String?>? openRow;
 
+  /// Close the previous action strip as soon as a horizontal drag wins.
+  /// Vertical scrolling and a tap on an exposed action never claim a row.
+  final bool claimOnDragStart;
+
   /// The key of the tap-to-close layer is `closeKeyPrefix + rowId`.
   final String closeKeyPrefix;
 
@@ -108,6 +113,7 @@ class _AzSwipeRowState extends State<AzSwipeRow>
   );
   double _width = 0;
   bool _armedFull = false;
+  bool _tracking = false;
 
   double get _endOpen => -AzSwipeRow.buttonWidth * widget.end.length;
   bool get _canStart => widget.start != null;
@@ -136,7 +142,28 @@ class _AzSwipeRowState extends State<AzSwipeRow>
   }
 
   void _onOtherOpened() {
-    if (widget.openRow?.value != widget.rowId && _dx.value != 0) _settle(0);
+    final owner = widget.openRow?.value;
+    if (owner == widget.rowId) return;
+    if (widget.claimOnDragStart && owner != null) {
+      // An interrupted release must not reopen a hidden action strip.
+      _tracking = false;
+      _armedFull = false;
+      if (_dx.value != 0 || _dx.isAnimating) _dx.value = 0;
+    } else if (_dx.value != 0) {
+      _settle(0);
+    }
+  }
+
+  void _claim(DragStartDetails _) {
+    _tracking = true;
+    widget.openRow?.value = widget.rowId;
+  }
+
+  void _cancelClaim() {
+    if (!_tracking) return;
+    _tracking = false;
+    _armedFull = false;
+    _settle(0);
   }
 
   /// [speed], in points per second, is what a finger left behind.
@@ -168,6 +195,7 @@ class _AzSwipeRowState extends State<AzSwipeRow>
   }
 
   void _onUpdate(DragUpdateDetails d) {
+    if (widget.claimOnDragStart && !_tracking) return;
     var next = _dx.value + d.primaryDelta!;
     if (!_canStart && next > 0) next = 0;
     if (!_canEnd && next < 0) next = 0;
@@ -183,6 +211,8 @@ class _AzSwipeRowState extends State<AzSwipeRow>
   }
 
   void _onEnd(DragEndDetails d) {
+    if (widget.claimOnDragStart && !_tracking) return;
+    _tracking = false;
     final v = d.primaryVelocity ?? 0;
     final x = _dx.value;
     _armedFull = false;
@@ -235,6 +265,10 @@ class _AzSwipeRowState extends State<AzSwipeRow>
           },
           child: GestureDetector(
             behavior: HitTestBehavior.translucent,
+            onHorizontalDragStart: widget.claimOnDragStart ? _claim : null,
+            onHorizontalDragCancel: widget.claimOnDragStart
+                ? _cancelClaim
+                : null,
             onHorizontalDragUpdate: _onUpdate,
             onHorizontalDragEnd: _onEnd,
             child: AnimatedBuilder(

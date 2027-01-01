@@ -16,6 +16,9 @@ on:
       - 'pubspec.yaml'
       - 'pubspec.lock'
       - 'tool/ci/test_ios_firebase_config.py'
+      - 'assets/audio/incoming.wav'
+      - 'tool/ci/check_chat_sounds.py'
+      - 'tool/ci/test_chat_sounds.py'
       - '.github/workflows/ios-build.yml'
 
 permissions:
@@ -73,6 +76,7 @@ jobs:
           APP=build/ios/iphoneos/Runner.app
           test -f "$APP/GoogleService-Info.plist"
           test -f "$APP/PrivacyInfo.xcprivacy"
+          python3 tool/ci/check_chat_sounds.py "$APP"
           /usr/libexec/PlistBuddy -c 'Print :GIDClientID' "$APP/Info.plist" >/dev/null
           du -sh "$APP"
 
