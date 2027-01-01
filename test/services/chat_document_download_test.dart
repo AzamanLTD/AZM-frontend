@@ -708,4 +708,50 @@ void main() {
       expect(await downloads.measuredBytes('7'), isEmpty);
     },
   );
+
+  test(
+    'local removal is account scoped and never removes a replacement',
+    () async {
+      final a = document();
+      final b = downloads.forDocument(
+        url: url,
+        filename: 'second.pdf',
+        messageId: 'm2',
+      );
+      final first = File((await a.download())!);
+      final second = File((await b.download())!);
+      final keys = {ChatPictureIndex.documentKey('7', 'm1', url)};
+      expect(await downloads.prepareRemoval('8', keys)(), 0);
+      expect(await first.exists(), isTrue);
+      final remove = downloads.prepareRemoval('7', keys);
+      expect(await remove(), 3);
+      expect(a.value.phase, ChatDownloadPhase.idle);
+      expect(await first.exists(), isFalse);
+      expect(await second.exists(), isTrue);
+      expect(b.value.phase, ChatDownloadPhase.ready);
+      expect(requests, 2);
+      final replacement = File((await a.download())!);
+      expect(await remove(), 0);
+      expect(await replacement.exists(), isTrue);
+      final oldSession = downloads.prepareRemoval('7', keys);
+      await downloads.close();
+      expect(await oldSession(), 0);
+    },
+  );
+
+  test(
+    'a download still in progress is outside the confirmed selection',
+    () async {
+      final gate = Completer<http.StreamedResponse>();
+      respond = () => gate.future;
+      final task = document().download();
+      final remove = downloads.prepareRemoval('7', {
+        ChatPictureIndex.documentKey('7', 'm1', url),
+      });
+      gate.complete(await small());
+      final file = File((await task)!);
+      expect(await remove(), 0);
+      expect(await file.exists(), isTrue);
+    },
+  );
 }

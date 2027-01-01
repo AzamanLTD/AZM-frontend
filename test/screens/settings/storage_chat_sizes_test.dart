@@ -143,6 +143,7 @@ void main() {
       await tester.tap(find.text('Nana'));
       await tester.pump();
       expect(find.text('Saved picture'), findsOneWidget);
+      expect(find.text('Remove downloaded documents'), findsNothing);
       member.change('second');
       await refresh();
       expect(find.text('Measuring…'), findsOneWidget);
@@ -242,6 +243,7 @@ void main() {
       await tester.tap(find.text('Day team'));
       await tester.pump();
       expect(find.text('Downloaded document'), findsOneWidget);
+      expect(find.text('Remove downloaded documents'), findsOneWidget);
       expect(find.text('Video preview'), findsOneWidget);
       await tester.ensureVisible(find.text('Nana'));
       await tester.tap(find.text('Nana'));
