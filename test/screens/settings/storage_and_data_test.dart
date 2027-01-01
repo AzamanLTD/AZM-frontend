@@ -190,6 +190,22 @@ void main() {
     );
   });
 
+  test(
+    'shared files and URL query text cannot inflate chat or story storage',
+    () {
+      const entries = [
+        (url: '/chat/photo', file: 'shared'),
+        (url: '/stories/photo', file: 'shared'),
+        (url: '/profile?from=/chat/photo', file: 'avatar'),
+        (url: '/chat/photo', file: 'chat'),
+        (url: '/chat/photo', file: 'chat'),
+      ];
+      for (final rows in [entries, entries.reversed]) {
+        expect(splitPictures(rows, (_) => 10), (chat: 10, stories: 0));
+      }
+    },
+  );
+
   test('sizes in words', () {
     expect(sizeWords(0), '0 KB');
     expect(sizeWords(1500), '2 KB');

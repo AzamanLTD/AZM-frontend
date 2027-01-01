@@ -313,6 +313,27 @@ void main() {
     }
   });
 
+  test(
+    'a late feed keeps confirmed views without restoring removed stories',
+    () async {
+      await api.answer('shared');
+      for (final id in ['shared', 'replacement']) {
+        final refreshing = feed().load();
+        final viewing = feed().markViewed('shared');
+        api.writes['/stories/shared/view']!.complete(
+          http.Response(jsonEncode({'success': true}), 200),
+        );
+        await viewing;
+        await api.answer(id);
+        await refreshing;
+        final group = container.read(storyFeedProvider).requireValue.single;
+        expect(group.stories.single.id, id);
+        expect(group.hasUnseen, id != 'shared');
+        expect(group.stories.single.seen, id == 'shared');
+      }
+    },
+  );
+
   test('a refusal withdraws the feed even through a later outage', () async {
     await api.answer('sensitive');
     for (final code in [503, 403, 503]) {

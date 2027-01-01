@@ -44,14 +44,24 @@ class PhoneStorage {
 ) {
   var chat = 0;
   var stories = 0;
-  final files = <String>{};
+  // Conflicting cache metadata stays in the overall total. Counting the
+  // first row would make the category depend on database iteration order.
+  final categories = <String, String>{};
   for (final one in saved) {
-    if (!files.add(one.file)) continue;
-    if (one.url.contains('/stories/')) {
-      stories += sizeOf(one.file);
-    } else if (one.url.contains('/chat/')) {
-      chat += sizeOf(one.file);
-    }
+    final path = Uri.tryParse(one.url)?.path ?? '';
+    final category = path.contains('/stories/')
+        ? 'stories'
+        : path.contains('/chat/')
+        ? 'chat'
+        : 'other';
+    final previous = categories[one.file];
+    categories[one.file] = previous == null || previous == category
+        ? category
+        : 'other';
+  }
+  for (final row in categories.entries) {
+    if (row.value == 'stories') stories += sizeOf(row.key);
+    if (row.value == 'chat') chat += sizeOf(row.key);
   }
   return (chat: chat, stories: stories);
 }
