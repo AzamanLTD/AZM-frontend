@@ -153,8 +153,18 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
   // refresh is not evidence that a grade has returned to stock.
   final _refused = <(String, String, String)>{};
 
-  bool _soldOut(FuelRequest item) =>
-      _refused.contains((_business, item.locationId, item.grade));
+  bool _soldOut(FuelRequest item) {
+    if (_refused.contains((_business, item.locationId, item.grade))) {
+      return true;
+    }
+    final board = ref.read(visibleFuelBoardProvider(_business)).asData?.value;
+    final stop = board?.stops.where((s) => s.id == item.locationId).firstOrNull;
+    final line = stop?.line(item.grade);
+    final now = widget.clock();
+    return line != null &&
+        !line.saidAt.isAfter(now) &&
+        line.stateAt(now) == FuelState.finished;
+  }
 
   @override
   void initState() {
@@ -214,8 +224,8 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
     });
   }
 
-  void _refresh() {
-    if (_refused.isNotEmpty &&
+  void _refresh({bool manual = false}) {
+    if ((manual || _refused.isNotEmpty) &&
         !ref.read(fuelBoardProvider(_business)).isLoading) {
       ref.invalidate(fuelBoardProvider(_business));
     }
@@ -277,6 +287,7 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
         setState(() => _ack = checked);
         return;
       }
+      if (_soldOut(request)) return;
       sent = _posting = true;
       final saved = await _acknowledge(api, request, current);
       if (current()) {
@@ -378,7 +389,9 @@ class _FuelRequestsState extends ConsumerState<FuelRequests>
                 key: const Key('fuel-requests-refresh'),
                 tooltip: 'Refresh fuel requests',
                 constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-                onPressed: list.isLoading || _busy ? null : _refresh,
+                onPressed: list.isLoading || _busy
+                    ? null
+                    : () => _refresh(manual: true),
                 icon: Icon(
                   HugeIconsStroke.refresh,
                   color: colors.textSecondary,

@@ -241,7 +241,9 @@ class RideCrewController extends StateNotifier<RideCrewState> {
       } catch (_) {}
     }
     state = state.copyWith(
-      trips: trips,
+      // A restart can interrupt the two writes in _enqueue. Recover the
+      // pending scan before the cached list can accept the same pass again.
+      trips: _withQueue(trips, queue),
       queue: queue,
       downloadedAt: downloadedAt,
     );
@@ -282,7 +284,7 @@ class RideCrewController extends StateNotifier<RideCrewState> {
             t.copyWith(
               passengers: [
                 for (final p in t.passengers)
-                  p.bookingId == q.bookingId && !p.boarded
+                  p.bookingId == q.bookingId && p.waiting
                       ? p.copyWith(boardedHere: true)
                       : p,
               ],

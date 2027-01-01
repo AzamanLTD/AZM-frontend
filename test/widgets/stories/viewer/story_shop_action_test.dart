@@ -183,6 +183,7 @@ void main() {
           storyId: id,
           title: 'Jazz',
           startsAt: DateTime.now().add(const Duration(days: 1)),
+          endsAt: DateTime.now().add(const Duration(days: 2)),
         ),
       );
       expect(find.text('RSVP'), id == '10' ? findsOneWidget : findsNothing);

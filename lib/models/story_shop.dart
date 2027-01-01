@@ -211,11 +211,13 @@ class ScheduledEventVenue extends StoryShopBrand {
     required this.storyId,
     required this.title,
     required this.startsAt,
+    required this.endsAt,
   });
 
   final String storyId;
   final String title;
   final DateTime startsAt;
+  final DateTime endsAt;
 }
 
 /// "#14513F" as a colour, or null for anything else.

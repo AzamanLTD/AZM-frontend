@@ -76,23 +76,43 @@ class _Desk extends BusinessServer {
       throw StateError('Unexpected write');
 }
 
-Future<void> _open(WidgetTester t, _Desk api, _Owner owner, {int id = 4}) =>
-    showPage(
-      t,
-      api,
-      Scaffold(
-        body: SingleChildScrollView(
-          child: OwnerToday(business: 'biz1', owner: id),
-        ),
-      ),
-      size: const Size(320, 568),
-      text: 2,
-      more: [
-        authProvider.overrideWith((_) => owner),
-        azClockProvider.overrideWithValue(() => day),
-      ],
-    );
+Future<void> _open(
+  WidgetTester t,
+  _Desk api,
+  _Owner owner, {
+  int id = 4,
+  DateTime Function()? clock,
+}) => showPage(
+  t,
+  api,
+  Scaffold(
+    body: SingleChildScrollView(
+      child: OwnerToday(business: 'biz1', owner: id),
+    ),
+  ),
+  size: const Size(320, 568),
+  text: 2,
+  more: [
+    authProvider.overrideWith((_) => owner),
+    azClockProvider.overrideWithValue(clock ?? () => day),
+  ],
+);
 void main() {
+  testWidgets('an overnight shift cannot show yesterday as today', (t) async {
+    final api = _Desk();
+    var now = day.add(const Duration(hours: 23, minutes: 59));
+    await _open(t, api, _Owner(), clock: () => now);
+    expect(find.textContaining('150.25'), findsOneWidget);
+    now = day.add(const Duration(days: 1));
+    await t.pump(const Duration(minutes: 1));
+    await settle(t);
+    expect(api.queries.map((query) => query['date']), [
+      '2026-12-29',
+      '2026-12-30',
+    ]);
+    // The test server still returns yesterday's statement.
+    expect(find.textContaining('150.25'), findsNothing);
+  });
   test(
     'the owner statement rejects a stale day, unsupported currency or incomplete outlet amounts',
     () {

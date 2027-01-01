@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:azaman/screens/worker/floor/floor_controller.dart';
@@ -153,7 +154,22 @@ final _requests = FutureProvider.autoDispose<TableTransfers?>((ref) async {
   final service = ref.watch(_service);
   final floor = ref.watch(floorControllerProvider).asData?.value;
   if (service == null || floor == null) return null;
-  return service.read();
+  // The floor may stay open without any socket activity. Retire an offer
+  // at its own deadline rather than waiting for the next floor refresh.
+  Timer? expiry;
+  var disposed = false;
+  ref.onDispose(() {
+    disposed = true;
+    expiry?.cancel();
+  });
+  final data = await service.read();
+  if (!disposed && data != null && data.offers.isNotEmpty) {
+    final first = data.offers
+        .map((offer) => offer.expires)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    expiry = Timer(first.difference(DateTime.now()), ref.invalidateSelf);
+  }
+  return data;
 });
 
 class FloorHandovers extends ConsumerWidget {

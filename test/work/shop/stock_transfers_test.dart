@@ -922,6 +922,35 @@ void main() {
     },
   );
 
+  test('receipt and return retries stay with the reviewed shipment', () {
+    BranchTransfer row(int received, int returned, {String? created}) =>
+        BranchTransfer.read({
+          ..._transfer,
+          'receivedQty': received,
+          'returnedQty': returned,
+          'remainingQty': 3 - received - returned,
+          if (created != null) 'createdAt': created,
+        });
+    for (final action in [TransferAction.receive, TransferAction.sendBack]) {
+      final order = TransferOrder.action(row(1, 1), action, 1);
+      bool visible(BranchTransfer item) =>
+          order.visibleOn((products: const [], transfers: [item]));
+      expect(visible(row(0, 1)), isFalse);
+      expect(visible(row(1, 0)), isFalse);
+      final receive = action == TransferAction.receive;
+      BranchTransfer done(String date) =>
+          row(receive ? 2 : 1, receive ? 1 : 2, created: date);
+      final other = done('2026-12-12T09:29:00Z');
+      final same = done('2026-12-12T10:30:00+01:00');
+      expect(visible(other), isFalse);
+      expect(visible(same), isTrue);
+      for (final replay in [false, true]) {
+        expect(order.confirms(other, replay), isFalse);
+        expect(order.confirms(same, replay), isTrue);
+      }
+    }
+  });
+
   test(
     'dispatch retries require both reviewed products, even after selling out',
     () {

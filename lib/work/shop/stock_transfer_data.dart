@@ -499,20 +499,24 @@ class TransferOrder {
     (entry) => row._identity[entry.key] == entry.value,
   );
 
+  // Receiving and returning only move counts forward. Neither a refresh
+  // nor a replay may substitute another shipment or undo a counted unit.
+  bool _continues(BranchTransfer before, BranchTransfer row) =>
+      row.id == before.id &&
+      row.sent == before.sent &&
+      row.created == before.created &&
+      row.serialsRequired == before.serialsRequired &&
+      row.received >= before.received &&
+      row.returned >= before.returned &&
+      _matchesTransfer(row);
+
   /// A worker can retain stock access while losing just one destination.
   /// The server filters the board to their current branches. Do not expose
   /// an earlier attempt unless this board still identifies both ends.
   bool visibleOn(TransferBoard board) {
     final before = prior;
     if (before != null) {
-      return board.transfers.any(
-        (row) =>
-            row.id == before.id &&
-            row.sent == before.sent &&
-            row.created == before.created &&
-            row.serialsRequired == before.serialsRequired &&
-            _matchesTransfer(row),
-      );
+      return board.transfers.any((row) => _continues(before, row));
     }
     // A lost dispatch reply may already have reduced the shelf to zero.
     // Only identity matters for retrying the original request ID.
@@ -529,16 +533,14 @@ class TransferOrder {
   }
 
   bool confirms(BranchTransfer saved, bool replayed) {
-    if (!_matchesTransfer(saved) ||
-        saved.serialsRequired != serialNumbers.isNotEmpty) {
-      return false;
-    }
     final before = prior;
     if (before == null) {
-      return saved.sent == quantity &&
+      return _matchesTransfer(saved) &&
+          saved.serialsRequired == serialNumbers.isNotEmpty &&
+          saved.sent == quantity &&
           (replayed || saved.remaining == quantity);
     }
-    if (saved.id != before.id || saved.sent != before.sent) return false;
+    if (!_continues(before, saved)) return false;
     final received =
         before.received + (action == TransferAction.receive ? quantity : 0);
     final returned =
