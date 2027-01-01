@@ -818,6 +818,54 @@ void main() {
       },
     );
 
+    testWidgets(
+      'only current sold-out stock for this outlet blocks a request before review',
+      (tester) async {
+        final incoming = _Incoming();
+        var stationId = 's2';
+        var stamp = _tuesday;
+        final server = _Server((r) {
+          if (r.url.path.endsWith('/fuel/stations')) {
+            return http.Response(
+              jsonEncode({
+                'success': true,
+                'everyStation': false,
+                'grades': [],
+                'stations': [
+                  {
+                    'id': stationId,
+                    'label': 'Tema Road',
+                    'board': [
+                      {
+                        'grade': 'DIESEL',
+                        'label': 'Diesel',
+                        'isAvailable': false,
+                        'state': 'FINISHED',
+                        'saidAt': stamp.toIso8601String(),
+                      },
+                    ],
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return incoming.answer(r);
+        });
+        await show(tester, server, station({'fuel.board.manage'}));
+        final check = find.byKey(const Key('fuel-check-request1'));
+        expect(tester.widget<FilledButton>(check).onPressed, isNotNull);
+        stationId = 's1';
+        await tap(tester, 'fuel-requests-refresh');
+        expect(tester.widget<FilledButton>(check).onPressed, isNull);
+        expect(find.textContaining('Sold out at this station'), findsOneWidget);
+        stamp = _tuesday.subtract(const Duration(days: 3));
+        await tap(tester, 'fuel-requests-refresh');
+        expect(tester.widget<FilledButton>(check).onPressed, isNotNull);
+        expect(incoming.writes, isEmpty);
+      },
+    );
+
     testWidgets('a fresh matching board is required after a sold-out refusal', (
       tester,
     ) async {
