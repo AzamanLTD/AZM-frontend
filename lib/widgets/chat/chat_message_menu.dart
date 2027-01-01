@@ -491,7 +491,11 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu> {
       if (widget.safety?.offersBlock(widget.message) ?? false) _Row.block,
     ];
     const rowHeight = 48.0;
-    final safe = media.padding;
+    // A dialog can occupy the full screen even while the keyboard is up.
+    // Keep its scrollable actions inside the visible part of the thread.
+    final safe = media.padding.copyWith(
+      bottom: math.max(media.padding.bottom, media.viewInsets.bottom),
+    );
     final point = widget.position;
     final available = math.max(0.0, media.size.width - safe.horizontal - 24);
     final pillWidth = math.min(9 * 48.0 + 16, available);
@@ -511,7 +515,7 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu> {
     );
     final cardHeight = math.min(
       rows.length * rowHeight + 12,
-      math.max(0.0, space - 12),
+      math.max(0.0, space - math.min(56.0, widget.rect.height) - 12),
     );
     final focusHeight = math.min(widget.rect.height, 56.0);
     final focus = Rect.fromCenter(
