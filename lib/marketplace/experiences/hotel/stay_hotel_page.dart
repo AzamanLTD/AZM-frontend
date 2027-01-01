@@ -42,7 +42,7 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StoreIdentityPill, StoreWaterline, storefrontCoverHeroTag;
+    show StoreIdentityPill, StoreCrest, StoreWaterline, storefrontCoverHeroTag;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart'
@@ -306,13 +306,17 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
       key: BusinessTide.sheetKeyOf(context),
       child: ListenableBuilder(
         listenable: _scroll,
-        builder: (context, _) => CustomPaint(
-          key: const Key('stay-waterline'),
+        builder: (context, _) => StoreCrest(
+          paintKey: const Key('stay-waterline'),
           painter: StoreWaterline(
+            settle: tier == AzTier.full,
             front: colors.background,
             rear: Color.lerp(colors.background, colors.accent, .24)!,
             strength: design == null ? 1 : .28,
             swell: tier == AzTier.full ? math.sin(progress() * math.pi) : 0,
+            travel: tier == AzTier.still
+                ? 0
+                : progress() * (tier == AzTier.full ? 1 : .35),
           ),
         ),
       ),

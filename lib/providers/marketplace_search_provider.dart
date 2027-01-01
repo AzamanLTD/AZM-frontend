@@ -96,6 +96,44 @@ class MarketplaceSearchNotifier extends StateNotifier<MarketplaceSearchState> {
     }
   }
 
+  // Route-local state only. A replaced route may finish disposing after the
+  // next store has opened, even when both routes belong to the same business.
+  final _stores = <Object, MarketplaceSearchState>{};
+  MarketplaceSearchState? _beforeStores;
+
+  void enterStore(Object route, {required String wire, required String bizId}) {
+    if (_stores.containsKey(route)) return;
+    if (_stores.isEmpty) {
+      _beforeStores = state;
+    } else {
+      _stores[_stores.keys.last] = state;
+    }
+    final scoped = MarketplaceSearchState(
+      scope: MarketplaceSearchScope.store,
+      worldWire: wire,
+      storeBizId: bizId,
+      recent: state.recent,
+    );
+    _stores[route] = scoped;
+    state = scoped;
+  }
+
+  void leaveStore(Object route) {
+    if (!mounted || !_stores.containsKey(route)) return;
+    final current = _stores.keys.last == route;
+    _stores.remove(route);
+    if (!current) return;
+    final parent = _stores.isEmpty ? _beforeStores! : _stores.values.last;
+    if (_stores.isEmpty) _beforeStores = null;
+    if (parent.scope == MarketplaceSearchScope.marketplace &&
+        parent.text.isEmpty &&
+        (state.worldWire?.isNotEmpty ?? false)) {
+      setScope(MarketplaceSearchScope.world, worldWire: state.worldWire);
+      return;
+    }
+    state = parent.copyWith(focused: false, recent: state.recent);
+  }
+
   /// Changing scope clears the text — a query typed for one world does not
   /// leak into another.
   void setScope(
@@ -103,6 +141,8 @@ class MarketplaceSearchNotifier extends StateNotifier<MarketplaceSearchState> {
     String? worldWire,
     String? storeBizId,
   }) {
+    _stores.clear();
+    _beforeStores = null;
     state = state.copyWith(
       scope: scope,
       worldWire: worldWire,

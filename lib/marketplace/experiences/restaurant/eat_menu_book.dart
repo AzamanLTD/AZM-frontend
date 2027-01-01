@@ -28,9 +28,12 @@ import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/az_category_pill.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
+import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// One printed page: a run of one section's dishes.
@@ -101,18 +104,18 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
   /// view as the pages turn.
   final _chips = <String, GlobalKey>{};
 
+  late AzControlMotion _motion;
+
   void _turned(int i) {
     setState(() => _page = i);
     final id = i == 0 ? '' : _pages[i - 1].section.id;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final chip = _chips[id]?.currentContext;
-      if (chip == null || !chip.mounted) return;
+      if (!mounted || _page != i || chip == null || !chip.mounted) return;
       Scrollable.ensureVisible(
         chip,
         alignment: 0.5,
-        duration: MediaQuery.disableAnimationsOf(context)
-            ? Duration.zero
-            : const Duration(milliseconds: 240),
+        duration: _motion.selection,
       );
     });
   }
@@ -134,12 +137,14 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
   void _go(int page) {
     if (page < 0 || page >= _count) return;
     AzamanHaptics.nav();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (!_motion.moving) {
       _controller.jumpToPage(page);
     } else {
       _controller.animateToPage(
         page,
-        duration: const Duration(milliseconds: 380),
+        duration: _motion.full
+            ? const Duration(milliseconds: 380)
+            : _motion.selection,
         curve: Curves.easeOutCubic,
       );
     }
@@ -147,6 +152,7 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
 
   @override
   Widget build(BuildContext context) {
+    _motion = AzControlMotion.of(context, ref);
     final theme = ref.watch(themeProvider);
     final dark = theme.colors.isDark;
     final panel = homePanelColors(theme);
@@ -166,6 +172,7 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
               itemCount: _count,
               onPageChanged: _turned,
               itemBuilder: (context, i) => _Leaf(
+                tilt: _motion.full,
                 controller: _controller,
                 index: i,
                 child: Padding(
@@ -256,49 +263,40 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
               const SizedBox(width: 12),
             ],
           ),
-          SizedBox(
-            height: 46,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
-              itemCount: sections.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
-              itemBuilder: (context, i) {
-                final on = i == 0
-                    ? current == null
-                    : sections[i - 1].id == current;
-                final label = i == 0 ? 'Contents' : sections[i - 1].title;
-                return Material(
-                  key: _chips.putIfAbsent(
-                    i == 0 ? '' : sections[i - 1].id,
-                    GlobalKey.new,
-                  ),
-                  color: on ? c.textPrimary : c.softSurface,
-                  borderRadius: BorderRadius.circular(999),
-                  child: InkWell(
-                    key: Key(
-                      i == 0
-                          ? 'eat-book-tab-cover'
-                          : 'eat-book-tab-${sections[i - 1].id}',
-                    ),
-                    borderRadius: BorderRadius.circular(999),
-                    onTap: () => _go(i == 0 ? 0 : _startOf(sections[i - 1].id)),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      child: Center(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            color: on ? fill : c.textPrimary,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
+          // Keep every index anchor mounted. A contents jump can skip many
+          // pages, landing beyond the previous horizontal viewport.
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(14, 2, 14, 10),
+            child: Row(
+              children: [
+                AzCategoryPill(
+                  key: _chips.putIfAbsent('', GlobalKey.new),
+                  tapKey: const Key('eat-book-tab-cover'),
+                  label: 'Contents',
+                  semantics: 'Menu contents',
+                  selected: current == null,
+                  icon: HugeIconsStroke.book02,
+                  discColor: InboxAction.scan.color,
+                  paper: c.card,
+                  ink: c.textPrimary,
+                  solid: c.textPrimary,
+                  onSolid: fill,
+                  onTap: () => _go(0),
+                ),
+                for (final section in sections)
+                  Padding(
+                    key: _chips.putIfAbsent(section.id, GlobalKey.new),
+                    padding: const EdgeInsets.only(left: 6),
+                    child: EatSectionPill(
+                      key: Key('eat-book-tab-${section.id}'),
+                      section: section,
+                      selected: section.id == current,
+                      colors: c,
+                      onTap: () => _go(_startOf(section.id)),
                     ),
                   ),
-                );
-              },
+              ],
             ),
           ),
         ],
@@ -392,9 +390,11 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
 }
 
 /// Leans a page as it turns: a small, bounded tilt around its spine edge.
-/// Flat when the system asks for reduced motion.
+/// Lite and Still use flat pages, including when the system reduces motion.
 class _Leaf extends StatelessWidget {
+  final bool tilt;
   const _Leaf({
+    required this.tilt,
     required this.controller,
     required this.index,
     required this.child,
@@ -406,7 +406,7 @@ class _Leaf extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) return child;
+    if (!tilt) return child;
     return AnimatedBuilder(
       animation: controller,
       child: child,

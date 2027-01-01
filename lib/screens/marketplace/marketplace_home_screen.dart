@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/portholes/entrance_fold.dart';
 import 'ride_search_screen.dart';
 // lib/screens/marketplace/marketplace_home_screen.dart
 // =============================================================================
@@ -46,7 +47,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StoreWaterline;
+    show StoreCrest, StoreWaterline;
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/glass/az_glass_surface.dart';
 import 'package:azaman/widgets/glass/az_glass_tier.dart';
@@ -974,7 +975,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // The top search field writes to the AUTHORITATIVE provider through
     // [MarketplaceSearchBinding]; the screen reacts to text changes with
     // its existing debounced plumbing, and the field mirrors a clear.
-    ref.listen(marketplaceSearchProvider.select((s) => s.text), (_, text) {
+    ref.listen(marketplaceSearchProvider.select((s) => (s.scope, s.text)), (
+      _,
+      next,
+    ) {
+      final (scope, text) = next;
+      // The underlying page stays mounted while a store filters its own menu.
+      // Never send its local terms to the wider Marketplace search.
+      if (scope == MarketplaceSearchScope.store) {
+        _debounce?.cancel();
+        return;
+      }
       if (_searchCtrl.text != text) _searchCtrl.text = text;
       _onProviderTextChanged(text);
     });
@@ -1472,6 +1483,10 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     Color lower,
     Widget child,
   ) {
+    final waterTier =
+        !AzMotion.of(context).travel || MediaQuery.disableAnimationsOf(context)
+        ? AzTier.still
+        : azTierOf(context, ref);
     // Paint the join behind the tide. A fixed clip here cuts the moving
     // sheet off at the corners when entering or changing a vertical.
     final surface = Stack(
@@ -1502,13 +1517,16 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
             height: 20,
             child: ColoredBox(
               color: panel,
-              child: CustomPaint(
-                key: const ValueKey('marketplace-sheet-crest'),
-                painter: StoreWaterline(
-                  front: lower,
-                  rear: Color.lerp(panel, lower, .55)!,
-                  strength: .68,
-                  swell: 0,
+              child: ValueListenableBuilder<double>(
+                valueListenable: _scrollOffset,
+                builder: (context, offset, _) => StoreCrest(
+                  paintKey: const ValueKey('marketplace-sheet-crest'),
+                  painter: StoreWaterline.entrance(
+                    upper: panel,
+                    lower: lower,
+                    progress: offset / _heroHeight,
+                    tier: waterTier,
+                  ),
                 ),
               ),
             ),
@@ -1527,7 +1545,19 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     return Material(
       key: const ValueKey('marketplace-water-sheet'),
       type: MaterialType.transparency,
-      child: PrintField(child: RepaintBoundary(child: surface)),
+      child: EntranceFold(
+        controller: _scrollCtrl,
+        tier: waterTier,
+        extent:
+            _showEntranceHero() &&
+                !_keyboardOpen &&
+                !_mixActive &&
+                !_tripsOpen &&
+                MediaQuery.viewInsetsOf(context).bottom == 0
+            ? _heroHeight
+            : 0,
+        child: PrintField(child: RepaintBoundary(child: surface)),
+      ),
     );
   }
 

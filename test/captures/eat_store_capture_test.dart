@@ -12,6 +12,7 @@
 // =============================================================================
 
 import '../support/enter_store.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'catalogue_connection.dart';
@@ -263,6 +264,7 @@ Future<void> _capturePage(
   await tester.runAsync(() async {
     await loadGoldenFonts();
     for (final (family, path) in const [
+      ('DMSerifDisplay', 'assets/fonts/DMSerifDisplay-Regular.ttf'),
       ('serif', kGoldenFontPath),
       ('Georgia', kGoldenFontPath),
       ('Inter', kGoldenFontPath),
@@ -344,6 +346,43 @@ Future<void> _capturePage(
       (status) => client.menuStatus = status,
     );
   }
+  if (shot == 'category-jump') {
+    final rail = find.byKey(const Key('eat-section-rail'));
+    final controller = tester
+        .widget<EatSectionRail>(find.byType(EatSectionRail))
+        .controller;
+    Future<void> choose(String id) async {
+      final chip = find.byKey(Key('eat-rail-$id'));
+      final horizontal = Scrollable.of(
+        tester.element(chip),
+        axis: Axis.horizontal,
+      );
+      await horizontal.position.ensureVisible(
+        tester.renderObject(chip),
+        alignment: .5,
+      );
+      await settle();
+      await tester.tap(chip);
+      await settle();
+    }
+
+    await choose('s-lunch');
+    final heading = find.byKey(controller.keyFor('s-lunch'));
+    expect(
+      tester.getTopLeft(heading).dy,
+      closeTo(tester.getBottomLeft(rail).dy, 1),
+    );
+    expect(controller.activeSectionId, 's-lunch');
+    await choose('s-drinks');
+    expect(controller.activeSectionId, 's-drinks');
+    expect(
+      find.byKey(const Key('eat-section-s-drinks')).hitTestable(),
+      findsOneWidget,
+    );
+    await choose('s-breakfast');
+    expect(controller.activeSectionId, 's-breakfast');
+    return;
+  }
   if (shot == 'scrolled') {
     await tester.drag(
       find.byKey(const Key('storefront-scroll')),
@@ -353,8 +392,15 @@ Future<void> _capturePage(
   }
   if (shot == 'section') {
     final header = find.byKey(const Key('eat-section-s-lunch'));
-    await tester.ensureVisible(header);
+    // Offstage sections are reached through the same rail as the customer.
+    await tester.drag(
+      find.byKey(const Key('eat-rail-s-breakfast')),
+      const Offset(-185, 0),
+    );
     await settle();
+    await tester.tap(find.byKey(const Key('eat-rail-s-lunch')));
+    await settle();
+    expect(header.hitTestable(), findsOneWidget);
     await tester.tap(header);
     await settle();
   }
@@ -418,6 +464,11 @@ const templates = [
   'cafe',
 ];
 void main() {
+  testWidgets(
+    'category jumps clear both pinned bars and keep the final short section selected',
+    (tester) => _capturePage(tester, dark: false, shot: 'category-jump'),
+  );
+
   testWidgets(
     'customer menu warns on failed resume and recovers on retry',
     (tester) =>

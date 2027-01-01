@@ -21,6 +21,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:azaman/widgets/marketplace/eat_order_bag.dart';
+import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -613,6 +614,62 @@ void main() {
         findsOneWidget,
       );
     });
+
+    for (final published in [false, true]) {
+      testWidgets(
+        'profile Menu opens the live Eat book, published = $published',
+        (tester) async {
+          final scope = await _pump(
+            tester,
+            category: 'FOOD_BEVERAGE',
+            publishedDesign: published
+                ? StorePresentation.fromExperience({
+                    'presentation': {
+                      'version': 1,
+                      'template': 'counter',
+                      'palette': 'forest',
+                      'density': 'airy',
+                      'media': 'square',
+                      'heading': 'Today',
+                      'showDescription': true,
+                      'selection': <String>[],
+                    },
+                  }, 'FOOD_BEVERAGE')!
+                : null,
+            menuGhs: {'p1': '35.00'},
+            onClient: (api) =>
+                api.options = {'pickup': false, 'delivery': true},
+          );
+          final logo = find.byType(ProfileJoystick);
+          if (published) {
+            await tester.tap(logo);
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.byKey(const ValueKey('profile-dial-satellite-menu')),
+            );
+          } else {
+            final drag = await tester.startGesture(tester.getCenter(logo));
+            await tester.pump();
+            await drag.moveBy(const Offset(0, -36));
+            await tester.pump();
+            await drag.up();
+          }
+          await tester.pumpAndSettle();
+          final page = tester
+              .widget<EatMenuBook>(find.byType(EatMenuBook))
+              .config;
+          expect(page.business.id, 'biz-1');
+          expect(page.mode, RestaurantOrderMode.delivery);
+          expect(page.pickup, isFalse);
+          expect(page.delivery, isTrue);
+          expect(page.data.sections.first.items.first.product.id, 'p1');
+          expect(scope.read(cartProvider).isEmpty, isTrue);
+          await tester.tap(find.byTooltip('Close the menu'));
+          await tester.pumpAndSettle();
+          expect(find.byType(StorefrontFrame), findsOneWidget);
+        },
+      );
+    }
 
     testWidgets('the menu book opens from the section rail', (tester) async {
       await _pump(tester, category: 'FOOD_BEVERAGE');

@@ -17,7 +17,8 @@
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
-import 'package:azaman/visual/az_tier.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -41,6 +42,8 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/az_fit_text.dart';
+import 'package:azaman/widgets/az_category_pill.dart';
+import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 
 // ── Model ───────────────────────────────────────────────────────────────────
 
@@ -234,41 +237,14 @@ class EatSectionRail extends StatelessWidget {
       padding: const EdgeInsets.only(top: AzSpace.md, bottom: AzSpace.xs),
       child: Row(
         children: [
-          Expanded(
-            child: ListenableBuilder(
-              listenable: controller,
-              builder: (context, _) => ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
-                itemCount: sections.length,
-                separatorBuilder: (_, __) => const SizedBox(width: AzSpace.xs),
-                itemBuilder: (context, i) {
-                  final s = sections[i];
-                  final on = controller.activeSectionId == s.id;
-                  return _RailChip(
-                    key: Key('eat-rail-${s.id}'),
-                    section: s,
-                    selected: on,
-                    colors: colors,
-                    onTap: () {
-                      AzamanHaptics.selection();
-                      controller.jumpTo(s.id);
-                    },
-                  );
-                },
-              ),
-            ),
-          ),
+          Expanded(child: _CategoryStrip(rail: this)),
           if (onOpenMenuBook != null)
             Padding(
               padding: const EdgeInsets.only(right: AzSpace.sm),
               child: IconButton(
                 key: const Key('eat-open-menu-book'),
                 tooltip: 'Menu book',
-                onPressed: () {
-                  AzamanHaptics.nav();
-                  onOpenMenuBook!();
-                },
+                onPressed: onOpenMenuBook,
                 icon: Icon(
                   HugeIconsStroke.book02,
                   size: 20,
@@ -282,8 +258,92 @@ class EatSectionRail extends StatelessWidget {
   }
 }
 
-class _RailChip extends StatelessWidget {
-  const _RailChip({
+/// Keep the active category in sight without scrolling the enclosing page.
+/// Only the small category labels are laid out here, never the dish lists.
+class _CategoryStrip extends ConsumerStatefulWidget {
+  const _CategoryStrip({required this.rail});
+  final EatSectionRail rail;
+  @override
+  ConsumerState<_CategoryStrip> createState() => _CategoryStripState();
+}
+
+class _CategoryStripState extends ConsumerState<_CategoryStrip> {
+  final _horizontal = ScrollController(keepScrollOffset: false);
+  final _labels = <String, GlobalKey>{};
+  String? _shown;
+
+  @override
+  void dispose() {
+    _horizontal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rail = widget.rail;
+    final controller = rail.controller;
+    final ids = {for (final section in rail.sections) section.id};
+    _labels.removeWhere((id, _) => !ids.contains(id));
+    final motion = AzControlMotion.of(context, ref);
+    return SingleChildScrollView(
+      controller: _horizontal,
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: AzSpace.lg),
+      child: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) {
+          final current = controller.activeSectionId;
+          if (current != _shown) {
+            _shown = current;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted || current != _shown || !_horizontal.hasClients) {
+                return;
+              }
+              final box = _labels[current]?.currentContext?.findRenderObject();
+              final pos = _horizontal.position;
+              if (box == null ||
+                  !box.attached ||
+                  pos.isScrollingNotifier.value &&
+                      pos.userScrollDirection != ScrollDirection.idle) {
+                return;
+              }
+              pos.ensureVisible(
+                box,
+                alignment: .5,
+                duration: motion.selection,
+                curve: motion.curve,
+              );
+            });
+          }
+          return Row(
+            children: [
+              for (final section in rail.sections) ...[
+                if (section != rail.sections.first)
+                  const SizedBox(width: AzSpace.xs),
+                KeyedSubtree(
+                  key: _labels.putIfAbsent(section.id, () => GlobalKey()),
+                  child: EatSectionPill(
+                    key: Key('eat-rail-${section.id}'),
+                    section: section,
+                    selected: current == section.id,
+                    colors: rail.colors,
+                    onTap: () {
+                      AzamanHaptics.selection();
+                      controller.jumpTo(section.id, animate: motion.moving);
+                    },
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class EatSectionPill extends StatelessWidget {
+  const EatSectionPill({
     super.key,
     required this.section,
     required this.selected,
@@ -298,51 +358,35 @@ class _RailChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = selected ? colors.background : colors.textPrimary;
-    return Semantics(
-      button: true,
-      selected: selected,
+    final color = switch (section.icon) {
+      HugeIconsStroke.fire02 => InboxAction.susu.color,
+      HugeIconsStroke.coffee02 => InboxAction.scan.color,
+      HugeIconsStroke.bbqGrill => InboxAction.request.color,
+      HugeIconsStroke.riceBowl01 => InboxAction.send.color,
+      _ => InboxAction.ticket.color,
+    };
+    return AzCategoryPill(
       label: section.title,
-      child: Material(
-        color: selected ? colors.textPrimary : Colors.transparent,
-        shape: StadiumBorder(
-          side: BorderSide(
-            color: selected ? colors.textPrimary : colors.divider,
-          ),
-        ),
-        child: InkWell(
-          customBorder: const StadiumBorder(),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AzSpace.md),
-            child: Row(
-              children: [
-                Icon(section.icon, size: 15, color: ink),
-                const SizedBox(width: 6),
-                Text(
-                  section.title,
-                  style: AzText.label.copyWith(
-                    color: ink,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                if (section.live && section.hasWindow) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: colors.success,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      ),
+      semantics: '${section.title}, ${section.caption}',
+      selected: selected,
+      icon: section.icon,
+      discKey: ValueKey('eat-category-disc-${section.id}'),
+      discColor: color,
+      ink: colors.textPrimary,
+      paper: colors.card,
+      solid: colors.textPrimary,
+      onSolid: colors.background,
+      onTap: onTap,
+      trailing: section.live && section.hasWindow
+          ? Container(
+              width: 6,
+              height: 6,
+              decoration: BoxDecoration(
+                color: colors.success,
+                shape: BoxShape.circle,
+              ),
+            )
+          : null,
     );
   }
 }
@@ -504,7 +548,7 @@ class _TopBlock extends ConsumerWidget {
 }
 
 /// Delivery · Pickup · At a table — small, one line.
-class EatModeSwitch extends StatelessWidget {
+class EatModeSwitch extends ConsumerWidget {
   const EatModeSwitch({
     super.key,
     required this.mode,
@@ -527,7 +571,8 @@ class EatModeSwitch extends StatelessWidget {
   ];
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final motion = AzControlMotion.of(context, ref);
     final options = _order.where(
       (item) => switch (item.$1) {
         RestaurantOrderMode.delivery => delivery,
@@ -535,75 +580,71 @@ class EatModeSwitch extends StatelessWidget {
         RestaurantOrderMode.dineIn => true,
       },
     );
-    return AzTierBuilder(
-      builder: (context, tier) => Container(
-        key: const Key('eat-mode-switch'),
-        height: 48,
-        decoration: BoxDecoration(
-          color: colors.textPrimary.withValues(alpha: 0.06),
-          borderRadius: BorderRadius.circular(AzRadius.pill),
-        ),
-        child: Row(
-          children: [
-            for (final (m, label, icon) in options)
-              Expanded(
-                child: Semantics(
-                  button: true,
-                  selected: m == mode,
-                  label: label,
-                  child: GestureDetector(
-                    key: Key('eat-mode-${m.name}'),
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      if (m == mode) return;
-                      AzamanHaptics.selection();
-                      onChanged(m);
-                    },
-                    child: AnimatedContainer(
-                      duration: switch (tier) {
-                        AzTier.full => const Duration(milliseconds: 180),
-                        AzTier.lite => const Duration(milliseconds: 100),
-                        AzTier.still => Duration.zero,
-                      },
-                      curve: Curves.easeOutCubic,
-                      decoration: BoxDecoration(
-                        color: m == mode
-                            ? colors.textPrimary.withValues(alpha: 0.12)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(AzRadius.pill),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            icon,
-                            size: 14,
-                            color: m == mode
-                                ? colors.textPrimary
-                                : colors.textSecondary,
-                          ),
-                          const SizedBox(width: 5),
-                          Flexible(
-                            child: AzFitText(
-                              label,
-                              largeLines: 1,
-                              style: AzText.caption.copyWith(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: m == mode
-                                    ? colors.textPrimary
-                                    : colors.textSecondary,
-                              ),
+    return Container(
+      key: const Key('eat-mode-switch'),
+      height: 48,
+      decoration: BoxDecoration(
+        color: colors.textPrimary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(AzRadius.pill),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (m, label, icon) in options)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: m == mode,
+                label: label,
+                child: GestureDetector(
+                  key: Key('eat-mode-${m.name}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {
+                    if (m == mode) return;
+                    AzamanHaptics.selection();
+                    onChanged(m);
+                  },
+                  child: AnimatedContainer(
+                    margin: const EdgeInsets.all(3),
+                    duration: motion.selection,
+                    curve: motion.curve,
+                    decoration: BoxDecoration(
+                      color: m == mode
+                          ? colors.textPrimary
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(AzRadius.pill),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          icon,
+                          size: 14,
+                          color: m == mode
+                              ? colors.background
+                              : colors.textSecondary,
+                        ),
+                        const SizedBox(width: 5),
+                        Flexible(
+                          child: AzFitText(
+                            label,
+                            largeLines: 1,
+                            style: AzText.caption.copyWith(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: m == mode
+                                  ? colors.background
+                                  : colors.textSecondary,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

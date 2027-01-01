@@ -13,9 +13,8 @@
 // business's category when that read has no answer (404, an older server,
 // a network error, a null vertical). The read runs alongside the business
 // read and never holds the page:
-//   • restaurants → the menu book (BusinessBookTab → the vertical stage →
-//     RestaurantNativeMenuJourney): pages you turn, the dish dossier, the
-//     paper-rip commit, and the order tray floating above the nav band;
+//   • restaurants → the Eat page and its full menu book share the same
+//     dishes, choices, service modes and order tray;
 //   • retail stores → the shelf (BusinessBookTab → the vertical stage →
 //     RetailCollectionBox): a parallax shelf of the store's products, a
 //     product dossier with size/colour swatches and "Add to bag", the bag
@@ -29,6 +28,7 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/storefront/widgets/business_welcome.dart'
     show OpeningStore;
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
@@ -124,7 +124,6 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/featured_products_section.dart';
-import 'package:azaman/widgets/restaurant_menu_flip_book.dart';
 import 'package:azaman/widgets/loyalty_stamp_card.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/scale_tap.dart';
@@ -479,33 +478,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     _hideMark.dispose();
     _menuLifecycle.dispose();
     _eatMenu.dispose();
-    // Leaving the store hands search scope back to its world (or the whole
-    // marketplace when the category is unknown). The notifier was captured
-    // when the scope was claimed; when the whole ProviderScope is being torn
-    // down (app exit, tests) it is already unmounted and there is no scope
-    // left to hand back.
-    //
-    // dispose runs while the navigator finalises the tree, and Riverpod
-    // refuses a provider change at that moment, so the hand-back waits one
-    // microtask. The notifier is checked again then: the scope may have been
-    // unmounted in between.
-    final business = _business;
+    // Riverpod cannot update while the Navigator finalizes the tree.
     final search = _claimedSearch;
-    if (search != null && search.mounted) {
-      final category = business?.category ?? '';
-      scheduleMicrotask(() {
-        if (!search.mounted) return;
-        if (category.isNotEmpty) {
-          search.setScope(MarketplaceSearchScope.world, worldWire: category);
-        } else {
-          search.setScope(MarketplaceSearchScope.marketplace);
-        }
-      });
+    if (search != null) {
+      scheduleMicrotask(() => search.leaveStore(_searchRoute));
     }
     super.dispose();
   }
 
-  /// The search notifier this screen scoped to its store (null until loaded).
+  final _searchRoute = Object();
   MarketplaceSearchNotifier? _claimedSearch;
 
   Future<void> _load() async {
@@ -606,10 +587,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       // scoped to it (placeholders: `Search for food in "<store>"`).
       final search = ref.read(marketplaceSearchProvider.notifier);
       _claimedSearch = search;
-      search.setScope(
-        MarketplaceSearchScope.store,
-        worldWire: business.category,
-        storeBizId: business.bizId,
+      search.enterStore(
+        _searchRoute,
+        wire: business.category,
+        bizId: business.bizId,
       );
       _loadUnpaidInvoices(business);
       _loadMenu(business.bizId);
@@ -784,10 +765,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     if (page == null || section == null || !hit.canReview) {
       _loadMenu(_business!.bizId);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'The menu changed. Check the refreshed menu before ordering.',
-          ),
+        azMessage(
+          'The menu changed. Check the refreshed menu before ordering.',
+          kind: AzMessageKind.care,
         ),
       );
       return;
@@ -831,7 +811,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _openedSharedItem = true;
         if (page == null || section == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('This dish is no longer listed.')),
+            azMessage(
+              'This dish is no longer listed.',
+              kind: AzMessageKind.care,
+            ),
           );
           return;
         }
@@ -869,7 +852,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               .firstOrNull;
       if (product == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This product is no longer listed.')),
+          azMessage(
+            'This product is no longer listed.',
+            kind: AzMessageKind.care,
+          ),
         );
         return;
       }
@@ -1006,9 +992,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       if (!wasFollowing) unawaited(_loadFollowState(bizId));
     } catch (e) {
       if (mounted && current()) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       }
     } finally {
       if (mounted) setState(() => _followLoading = false);
@@ -1061,7 +1047,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final share = MarketplaceShare.store(business);
     if (share == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This store cannot be shared.')),
+        azMessage('This store cannot be shared.', kind: AzMessageKind.problem),
       );
       return;
     }
@@ -1152,47 +1138,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         : business.withExperienceCategory(vertical);
   }
 
-  /// Restaurants open into the menu book: pages you turn, a dish dossier
-  /// with its options, the paper-rip commit and the order tray (the frame
-  /// floats the tray above the nav band; the cart is the tray).
   Widget _cartDeals(AzamanColors colors) {
     if (widget.asPreview) {
       return const SizedBox.shrink();
     }
     return CartDeals(bizId: widget.bizId, color: colors.textSecondary);
-  }
-
-  Widget _restaurantBody(BuildContext context, AzamanColors colors) {
-    final business = _experienceBusiness;
-    // The book is a fixed object at its natural proportion (FlipBookFrame:
-    // 0.68, at most 460 wide); the page scrolls to it rather than squeezing
-    // it under the header. Room for the order-mode switch and page controls.
-    final width = MediaQuery.sizeOf(context).width;
-    final bookWidth = (width - 32).clamp(240.0, 460.0);
-    final height = 64 + bookWidth / 0.68 + 16 + 56;
-    return SizedBox(
-      height: height,
-      child: _restaurantBook(context, colors, business),
-    );
-  }
-
-  Widget _restaurantBook(
-    BuildContext context,
-    AzamanColors colors,
-    BusinessProfile business,
-  ) {
-    return BusinessBookTab(
-      key: const Key('storefront-restaurant'),
-      business: business,
-      colors: colors,
-      onNavigate: (route) => context.push(route),
-      onOpenOrderSheet: _openCatalogView,
-      onOpenCatalogView: _openCatalogView,
-      menuSections: _menuSections,
-      uncategorisedProducts: _uncategorisedProducts,
-      onOrderProduct: (p) => _openOrderSheet(product: p),
-      hostsTrayRail: false,
-    );
   }
 
   EatServingState _eatServing(MenuDocument menu, DateTime now) {
@@ -1324,31 +1274,16 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
 
   void _openMenuBook() {
     final page = _eatPage;
-    if (page != null) {
-      AzamanHaptics.nav();
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          fullscreenDialog: true,
-          builder: (_) => EatMenuBook(config: page),
-        ),
-      );
+    if (page == null ||
+        page.business.id != _business?.id ||
+        _experience != StorefrontExperience.restaurant) {
       return;
     }
-    final theme = ref.read(themeProvider);
-    final tones = StorefrontTones.of(theme);
+    AzamanHaptics.nav();
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         fullscreenDialog: true,
-        builder: (pageContext) => Scaffold(
-          backgroundColor: tones.lowerFill,
-          appBar: AppBar(
-            backgroundColor: tones.lowerFill,
-            foregroundColor: tones.lower.textPrimary,
-            elevation: 0,
-            title: Text(_business?.businessName ?? 'Menu'),
-          ),
-          body: ListView(children: [_restaurantBody(pageContext, tones.lower)]),
-        ),
+        builder: (_) => EatMenuBook(config: page),
       ),
     );
   }
@@ -1376,20 +1311,27 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('You are at $where. Order straight to it.')),
+        azMessage(
+          'You are at $where. Order straight to it.',
+          kind: AzMessageKind.done,
+        ),
       );
     } on ApiException catch (e) {
       if (!mounted) return;
       AzamanHaptics.warn();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(eatTableJoinRefusal(e.code, e.message))),
+        azMessage(
+          eatTableJoinRefusal(e.code, e.message),
+          kind: AzMessageKind.problem,
+        ),
       );
     } catch (_) {
       if (!mounted) return;
       AzamanHaptics.warn();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not open your table. Please ask a waiter.'),
+        azMessage(
+          'Could not open your table. Please ask a waiter.',
+          kind: AzMessageKind.problem,
         ),
       );
     }
@@ -1818,15 +1760,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 
-  /// Wide shortcut card into the vertical's full-screen catalog experience
-  /// (restaurant flip-book for FOOD_BEVERAGE, CatalogStorefrontScreen
-  /// otherwise).
   Widget _fullCatalogCard(BusinessProfile business, AzamanColors colors) {
     return ScaleTap(
-      onTap: () {
-        AzamanHaptics.nav();
-        _openCatalogView();
-      },
+      onTap: _openCatalogView,
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -2043,16 +1979,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 
-  // ── Full-screen catalog experiences (preserved vertical behavior) ─────────
-  /// FOOD_BEVERAGE keeps the dedicated page-turning flip-book experience
-  /// (a fixed full-bleed metaphor — you flip pages, you don't scroll a
-  /// list). Every other vertical gets the "UberEats-style" storefront with
-  /// the parallax hero + pinned category bar.
+  // Restaurants use the very same menu book as the Eat section rail.
+  // Other stores keep their category catalogue and its empty state.
   Widget _catalogRouteScaffold(BusinessProfile business, AzamanColors colors) {
     final hasSections = _menuSections.isNotEmpty;
     final hasUncat = _uncategorisedProducts.isNotEmpty;
 
-    if (business.category == 'FOOD_BEVERAGE' || (!hasSections && !hasUncat)) {
+    if (!hasSections && !hasUncat) {
       return Scaffold(
         backgroundColor: colors.background,
         appBar: AppBar(
@@ -2067,7 +2000,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
             ),
           ),
         ),
-        body: _menuTabBody(business, colors),
+        body: Center(child: _catalogEmptyCard(business, colors)),
       );
     }
 
@@ -2082,65 +2015,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 
-  Widget _menuTabBody(BusinessProfile business, AzamanColors colors) {
-    final hasSections = _menuSections.isNotEmpty;
-    final hasUncat = _uncategorisedProducts.isNotEmpty;
-    if (!hasSections && !hasUncat) {
-      final empty = _catalogEmptyState(business.category);
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(empty.icon, size: 40, color: colors.textTertiary),
-              const SizedBox(height: 10),
-              Text(
-                empty.text,
-                style: TextStyle(color: colors.textSecondary, fontSize: 14),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // Restaurants get the real page-turning flip-book menu experience.
-    if (business.category == 'FOOD_BEVERAGE') {
-      return RestaurantMenuFlipBook(
-        businessName: business.businessName,
-        logoUrl: business.logoUrl,
-        sections: _menuSections,
-        uncategorisedProducts: _uncategorisedProducts,
-        colors: colors,
-        onOrder: (p) => _openOrderSheet(product: p),
-      );
-    }
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 120),
-      children: [
-        if (hasSections)
-          ..._menuSections.map(
-            (s) => Padding(
-              padding: const EdgeInsets.only(bottom: 20),
-              child: _menuSection(s, colors),
-            ),
-          ),
-        if (hasUncat) ...[
-          _sectionHeader('Other Items', colors),
-          const SizedBox(height: 10),
-          ..._uncategorisedProducts.map(
-            (p) => _menuProductRow(p, business, colors),
-          ),
-        ],
-      ],
-    );
-  }
-
   void _openCatalogView() {
-    final business = _business;
-    if (business == null) return;
+    if (_business == null) return;
+    if (_experience == StorefrontExperience.restaurant) {
+      _openMenuBook();
+      return;
+    }
+    final business = _experienceBusiness;
     final colors = ref.read(themeProvider).colors;
     AzamanHaptics.nav();
     Navigator.of(context).push(
@@ -2844,16 +2725,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       // end state, including after exact rollback.
       isBookmarked: isBusinessSaved(ref, business),
       onToggleBookmark: () => toggleBusinessSaved(context, ref, business),
-      hasCatalog: _hasCatalog,
-      catalogLabel: _catalogTabLabel(business.category),
+      hasCatalog: isEat ? !eatConfig(eatTones.lower).data.isEmpty : _hasCatalog,
+      catalogLabel: isEat
+          ? 'Menu'
+          : _catalogTabLabel(_experienceBusiness.category),
       bodyBuilder: (context, lowerColors) => switch (experience) {
-        StorefrontExperience.restaurant => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _cartDeals(lowerColors),
-            _restaurantBody(context, lowerColors),
-          ],
-        ),
+        // The restaurant uses sliverBodyBuilder above.
+        StorefrontExperience.restaurant => _cartDeals(lowerColors),
         StorefrontExperience.retail when design != null && items.isNotEmpty =>
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

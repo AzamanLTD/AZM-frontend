@@ -39,6 +39,56 @@ void main() {
       container.read(marketplaceSearchProvider.notifier);
   MarketplaceSearchState s() => container.read(marketplaceSearchProvider);
 
+  test(
+    'Back restores search across nested stores without reopening the keyboard',
+    () async {
+      final first = Object();
+      final second = Object();
+      n().changed('jollof');
+      n().focus(true);
+      n().enterStore(first, wire: 'FOOD_BEVERAGE', bizId: 'A');
+      expect(s().text, isEmpty);
+      n().changed('plantain');
+      n().enterStore(second, wire: 'RETAIL', bizId: 'B');
+      n().changed('soap');
+      await n().submit(fetch: false);
+      n().leaveStore(second);
+      expect(s().storeBizId, 'A');
+      expect(s().text, 'plantain');
+      n().leaveStore(first);
+      expect(s().scope, MarketplaceSearchScope.marketplace);
+      expect(s().text, 'jollof');
+      expect(s().focused, isFalse);
+      expect(s().recent, contains('soap'));
+    },
+  );
+
+  test('a late pop or refresh cannot replace a newer store search', () {
+    final first = Object();
+    final second = Object();
+    n().setScope(MarketplaceSearchScope.world, worldWire: 'RETAIL');
+    n().changed('shoes');
+    n().enterStore(first, wire: 'RETAIL', bizId: 'A');
+    n().enterStore(second, wire: 'RETAIL', bizId: 'A');
+    n().changed('sandals');
+    n().enterStore(second, wire: 'RETAIL', bizId: 'A');
+    n().leaveStore(first);
+    expect(s().text, 'sandals');
+    n().leaveStore(second);
+    expect(s().worldWire, 'RETAIL');
+    expect(s().text, 'shoes');
+  });
+
+  test('an explicit change of scope supersedes pending store returns', () {
+    final route = Object();
+    n().changed('old query');
+    n().enterStore(route, wire: 'RETAIL', bizId: 'A');
+    n().setScope(MarketplaceSearchScope.marketplace);
+    n().leaveStore(route);
+    expect(s().text, isEmpty);
+    expect(s().worldWire, isNull);
+  });
+
   test('starts idle in marketplace scope', () {
     expect(s().scope, MarketplaceSearchScope.marketplace);
     expect(s().isActive, isFalse);

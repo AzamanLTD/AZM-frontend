@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/theme/merchant_identity.dart';
 // =============================================================================
 // AZAMAN — BUSINESS RESULT CARD (Workstream D, 2026-10-21)
@@ -920,7 +921,10 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(content: Text('Could not confirm the follow change.')),
+          azMessage(
+            'Could not confirm the follow change.',
+            kind: AzMessageKind.problem,
+          ),
         );
       }
     } finally {
@@ -983,9 +987,7 @@ class _BusinessActionPanelState extends ConsumerState<_BusinessActionPanel> {
   void _showLessRejected(String message) {
     if (!mounted) return;
     setState(() => _showLessApplied = _showLessApplied); // state unchanged
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), duration: const Duration(seconds: 2)),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(azMessage(message));
   }
 
   Future<void> _toggleBookmark() async {

@@ -12,6 +12,7 @@
 // can keep it for later and start here.
 // =============================================================================
 
+import 'package:azaman/widgets/az_message.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
@@ -338,24 +339,31 @@ class EatOrdering {
     if (!context.mounted) return;
     if (item == null) {
       AzamanHaptics.warn();
-      _say(context, 'Could not send ${product.name}. Please ask your waiter.');
+      _say(
+        context,
+        'Could not send ${product.name}. Please ask your waiter.',
+        kind: AzMessageKind.problem,
+      );
       return;
     }
     AzamanHaptics.confirm();
     ref.invalidate(myDineInTabsProvider);
     // Some restaurants let a waiter look first; the bill shows which it is.
-    _say(context, '${product.name} is sent. Your bill shows how far it is.');
+    _say(
+      context,
+      '${product.name} is sent. Your bill shows how far it is.',
+      kind: AzMessageKind.done,
+    );
   }
 
-  void _say(BuildContext context, String text) {
+  void _say(
+    BuildContext context,
+    String text, {
+    AzMessageKind kind = AzMessageKind.care,
+  }) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(text),
-          duration: const Duration(milliseconds: 1800),
-        ),
-      );
+      ..showSnackBar(azMessage(text, kind: kind));
   }
 }
 

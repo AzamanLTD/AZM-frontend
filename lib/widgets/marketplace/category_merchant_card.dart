@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/az_message.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -217,10 +218,9 @@ class CategoryMerchantCard extends StatelessWidget {
                                         ScaffoldMessenger.maybeOf(
                                           context,
                                         )?.showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              'Could not open the dialler. Call $phone',
-                                            ),
+                                          azMessage(
+                                            'Could not open the dialler. Call $phone',
+                                            kind: AzMessageKind.problem,
                                           ),
                                         );
                                       }

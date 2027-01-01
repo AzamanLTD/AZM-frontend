@@ -1,3 +1,4 @@
+import 'package:azaman/widgets/az_message.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -673,12 +674,9 @@ class MarketplaceVerticalExperienceStage extends StatelessWidget {
       product: product,
     );
     if (added && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text('${product.name} is in your bag'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+      ScaffoldMessenger.maybeOf(
+        context,
+      )?.showSnackBar(azMessage('${product.name} is in your bag'));
     }
   }
 

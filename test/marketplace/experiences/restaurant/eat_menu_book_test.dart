@@ -17,6 +17,7 @@ import 'package:azaman/marketplace/menu/menu_document.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/visual/az_tier.dart';
 
 final _lunch = DateTime(2026, 12, 7, 12, 40);
 
@@ -172,6 +173,56 @@ void main() {
       await tester.pump();
       return container;
     }
+
+    testWidgets(
+      'the index shares the restaurant pills and follows a contents jump',
+      (tester) async {
+        await pump(tester);
+        final cover = find.byKey(const Key('eat-book-tab-cover'));
+        expect(tester.getSize(cover).height, greaterThanOrEqualTo(48));
+        await tester.tap(find.byKey(const Key('eat-book-contents-break')));
+        await tester.pumpAndSettle();
+        final tab = find.byKey(const Key('eat-book-tab-break'));
+        expect(tab.hitTestable(), findsOneWidget);
+        expect(tester.getSize(tab).height, greaterThanOrEqualTo(48));
+        expect(tester.widget<EatSectionPill>(tab).selected, isTrue);
+        expect(
+          find.byKey(const ValueKey('eat-category-disc-break')),
+          findsOneWidget,
+        );
+        await tester.ensureVisible(cover);
+        await tester.tap(cover);
+        await tester.pumpAndSettle();
+        expect(tester.widget<EatSectionPill>(tab).selected, isFalse);
+        expect(
+          find.byKey(const Key('eat-book-contents-break')).hitTestable(),
+          findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets('Lite keeps the index usable without tilting the page', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      final motion = container.read(azTierControllerProvider.notifier);
+      final prior = container.read(azTierControllerProvider).override;
+      try {
+        await motion.setOverride(AzTierOverride.lite);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('eat-book-leaf-tilt')), findsNothing);
+        await tester.tap(find.byKey(const Key('eat-book-contents-drinks')));
+        await tester.pumpAndSettle();
+        expect(find.text('Page 3 of 4'), findsOneWidget);
+        expect(
+          find.byKey(const Key('eat-book-tab-drinks')).hitTestable(),
+          findsOneWidget,
+        );
+      } finally {
+        await motion.setOverride(prior);
+        await tester.pumpAndSettle();
+      }
+    });
 
     testWidgets('the cover lists the contents; a section opens on its page', (
       tester,
