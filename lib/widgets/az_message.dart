@@ -40,6 +40,7 @@ SnackBar azMessage(
   Key? key,
   AzMessageKind kind = AzMessageKind.plain,
   SnackBarAction? action,
+  bool? persist,
   Duration stay = kAzMessageStay,
 }) => SnackBar(
   key: key,
@@ -49,6 +50,7 @@ SnackBar azMessage(
   ),
   duration: stay < kAzMessageStay ? kAzMessageStay : stay,
   action: action,
+  persist: persist,
   content: AzMessageLine(text, kind: kind),
 );
 

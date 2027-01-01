@@ -8,6 +8,7 @@
 // One cart holds one store's items; adding from another store asks first.
 // =============================================================================
 
+import 'package:azaman/widgets/az_message.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -36,7 +37,7 @@ Future<bool> addStoreProductToCart(
   // shop's stock says no (the server would refuse it with INSUFFICIENT_STOCK).
   if (product.soldOut || product.stock.soldOut) {
     messenger?.showSnackBar(
-      SnackBar(content: Text('${product.name} is sold out.')),
+      azMessage('${product.name} is sold out.', kind: AzMessageKind.care),
     );
     return false;
   }
@@ -51,12 +52,11 @@ Future<bool> addStoreProductToCart(
   );
   if (refusal != null) {
     messenger?.showSnackBar(
-      SnackBar(
-        content: Text(
-          refusal == 'no price'
-              ? '${product.name} has no price yet, so it cannot be ordered.'
-              : '${product.name} cannot share this cart: one order is paid in one currency. Check out first, then add it.',
-        ),
+      azMessage(
+        refusal == 'no price'
+            ? '${product.name} has no price yet, so it cannot be ordered.'
+            : '${product.name} cannot share this cart: one order is paid in one currency. Check out first, then add it.',
+        kind: AzMessageKind.care,
       ),
     );
     return false;
@@ -82,7 +82,7 @@ Future<bool> addStoreProductToCart(
   final counted = product.stock.choices;
   if (counted != null && !counted.limits.containsKey(variants[counted.group])) {
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(content: Text('This option is unavailable.')),
+      azMessage('This option is unavailable.', kind: AzMessageKind.care),
     );
     return false;
   }
@@ -97,12 +97,11 @@ Future<bool> addStoreProductToCart(
       );
   if (remaining != null && quantity > remaining) {
     messenger?.showSnackBar(
-      SnackBar(
-        content: Text(
-          remaining == 0
-              ? 'All available units are already in your bag.'
-              : 'You can add $remaining more.',
-        ),
+      azMessage(
+        remaining == 0
+            ? 'All available units are already in your bag.'
+            : 'You can add $remaining more.',
+        kind: AzMessageKind.care,
       ),
     );
     return false;
@@ -128,10 +127,9 @@ Future<bool> addStoreProductToCart(
     final previous = ref.read(cartProvider);
     if (previous.items.isEmpty || previous.businessProfileId == business.id) {
       messenger?.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'This item could not be added. Please refresh the shop.',
-          ),
+        azMessage(
+          'This item could not be added. Please refresh the shop.',
+          kind: AzMessageKind.problem,
         ),
       );
       return false;
@@ -164,8 +162,9 @@ Future<bool> addStoreProductToCart(
         !identical(ref.read(cartProvider), previous) ||
         previous.isCheckingOut) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(
-          content: Text('Review your current cart before starting a new one.'),
+        azMessage(
+          'Review your current cart before starting a new one.',
+          kind: AzMessageKind.care,
         ),
       );
       return false;
@@ -186,10 +185,9 @@ Future<bool> addStoreProductToCart(
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text('${product.name} added to your cart'),
+        azMessage(
+          '${product.name} added to your cart',
           persist: false,
-          duration: const Duration(seconds: 2),
           action: router == null
               ? null
               : SnackBarAction(

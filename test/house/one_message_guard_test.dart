@@ -9,9 +9,6 @@ import 'source_scan.dart';
 /// file off this list when it moves; do not add one.
 const _toDo = <String>{
   'lib/main.dart',
-  'lib/marketplace/experiences/restaurant/eat_ordering.dart',
-  'lib/marketplace/shop/shop_order_screen.dart',
-  'lib/marketplace/shop/shop_shelf_wall_screen.dart',
   'lib/safety/safety_sheets.dart',
   'lib/screens/account_deactivation_screen.dart',
   'lib/screens/settings_screen.dart',
@@ -22,7 +19,6 @@ const _toDo = <String>{
   'lib/screens/group_chat/group_create_screen.dart',
   'lib/screens/group_chat/group_profile_screen.dart',
   'lib/screens/marketplace/business_book_tab.dart',
-  'lib/screens/marketplace/business_profile_screen.dart',
   'lib/screens/marketplace/cart_screen.dart',
   'lib/screens/marketplace/dinein_tab_screen.dart',
   'lib/screens/marketplace/hotel_booking_screen.dart',
@@ -34,10 +30,6 @@ const _toDo = <String>{
   'lib/screens/marketplace/transit_seat_selection_screen.dart',
   'lib/storefront/widgets/retail_collection_box_widget.dart',
   'lib/widgets/premium_message_bubble.dart',
-  'lib/widgets/marketplace/business_result_card.dart',
-  'lib/widgets/marketplace/category_merchant_card.dart',
-  'lib/widgets/marketplace/marketplace_vertical_experience_stage.dart',
-  'lib/widgets/marketplace/store_cart_actions.dart',
 };
 
 void main() {

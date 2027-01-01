@@ -12,6 +12,7 @@
 /// customer who thinks someone else has seen it.
 library;
 
+import 'package:azaman/widgets/az_message.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -135,7 +136,10 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen>
     setState(() => _sharing = false);
     if (!ok) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        const SnackBar(content: Text('The receipt could not be shared.')),
+        azMessage(
+          'The receipt could not be shared.',
+          kind: AzMessageKind.problem,
+        ),
       );
     }
   }
@@ -171,24 +175,22 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen>
           code != original.pickupCode &&
           code == _handoverCode(latest);
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            ready
-                ? 'Your new code is ready.'
-                : 'The order changed. Check the latest details.',
-          ),
+        azMessage(
+          ready
+              ? 'Your new code is ready.'
+              : 'The order changed. Check the latest details.',
+          kind: ready ? AzMessageKind.done : AzMessageKind.care,
         ),
       );
     } catch (_) {
       if (!mounted || !current()) return;
       if (!received) ref.invalidate(provider);
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(
-          content: Text(
-            received
-                ? 'Could not verify the new code. Refresh the order.'
-                : 'A new code could not be made. Try again.',
-          ),
+        azMessage(
+          received
+              ? 'Could not verify the new code. Refresh the order.'
+              : 'A new code could not be made. Try again.',
+          kind: AzMessageKind.problem,
         ),
       );
     } finally {

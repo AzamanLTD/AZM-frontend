@@ -30,6 +30,25 @@ Future<void> _show(WidgetTester tester, SnackBar bar, AzamanTheme look) async {
 }
 
 void main() {
+  testWidgets('View cart stays readable and keeps its original action', (
+    tester,
+  ) async {
+    var opened = 0;
+    final bar = azMessage(
+      'Waakye added to your cart',
+      persist: false,
+      action: SnackBarAction(label: 'View cart', onPressed: () => opened++),
+    );
+    expect(bar.persist, isFalse);
+    expect(bar.duration, kAzMessageStay);
+    await _show(tester, bar, AzamanTheme.light);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.tap(find.text('View cart'));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(find.text('View cart'), findsNothing);
+  });
+
   test('it stays at least four seconds', () {
     expect(azMessage('Copied').duration, kAzMessageStay);
     expect(

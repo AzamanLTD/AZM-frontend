@@ -6,6 +6,7 @@
 // (GET /storefront/:id/shelves/:sectionId); cedi prices are the shop's own.
 // =============================================================================
 
+import 'package:azaman/widgets/az_message.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -100,12 +101,9 @@ class _ShopShelfWallScreenState extends ConsumerState<ShopShelfWallScreen> {
         product: product,
       );
       if (added && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${product.name} is in your bag'),
-            duration: const Duration(seconds: 2),
-          ),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage('${product.name} is in your bag'));
       }
       return;
     }

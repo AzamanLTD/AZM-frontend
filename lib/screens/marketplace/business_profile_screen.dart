@@ -28,6 +28,7 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/storefront/widgets/business_welcome.dart'
     show OpeningStore;
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
@@ -782,10 +783,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     if (page == null || section == null || !hit.canReview) {
       _loadMenu(_business!.bizId);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'The menu changed. Check the refreshed menu before ordering.',
-          ),
+        azMessage(
+          'The menu changed. Check the refreshed menu before ordering.',
+          kind: AzMessageKind.care,
         ),
       );
       return;
@@ -829,7 +829,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _openedSharedItem = true;
         if (page == null || section == null) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('This dish is no longer listed.')),
+            azMessage(
+              'This dish is no longer listed.',
+              kind: AzMessageKind.care,
+            ),
           );
           return;
         }
@@ -867,7 +870,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
               .firstOrNull;
       if (product == null) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('This product is no longer listed.')),
+          azMessage(
+            'This product is no longer listed.',
+            kind: AzMessageKind.care,
+          ),
         );
         return;
       }
@@ -1004,9 +1010,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       if (!wasFollowing) unawaited(_loadFollowState(bizId));
     } catch (e) {
       if (mounted && current()) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(plainError(e)), backgroundColor: Colors.red),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(azMessage(plainError(e), kind: AzMessageKind.problem));
       }
     } finally {
       if (mounted) setState(() => _followLoading = false);
@@ -1059,7 +1065,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final share = MarketplaceShare.store(business);
     if (share == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('This store cannot be shared.')),
+        azMessage('This store cannot be shared.', kind: AzMessageKind.problem),
       );
       return;
     }
@@ -1323,20 +1329,27 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('You are at $where. Order straight to it.')),
+        azMessage(
+          'You are at $where. Order straight to it.',
+          kind: AzMessageKind.done,
+        ),
       );
     } on ApiException catch (e) {
       if (!mounted) return;
       AzamanHaptics.warn();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(eatTableJoinRefusal(e.code, e.message))),
+        azMessage(
+          eatTableJoinRefusal(e.code, e.message),
+          kind: AzMessageKind.problem,
+        ),
       );
     } catch (_) {
       if (!mounted) return;
       AzamanHaptics.warn();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not open your table. Please ask a waiter.'),
+        azMessage(
+          'Could not open your table. Please ask a waiter.',
+          kind: AzMessageKind.problem,
         ),
       );
     }
