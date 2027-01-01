@@ -100,6 +100,10 @@ class _Service {
         jobs.add((id: id, label: _label(row['label']), peers: peers));
       }
     }
+    offers.sort((a, b) {
+      final byTime = a.expiry.compareTo(b.expiry);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
     return (
       offers: offers,
       eligible: jobs,
@@ -402,6 +406,10 @@ class _ActionsState extends ConsumerState<_Actions>
               offer.incoming
                   ? '${offer.peer.name} offered you ${offer.label}'
                   : '${offer.label} stays with you until ${offer.peer.name} accepts.',
+            ),
+            Text(
+              handoverDeadline(offer.expiry),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             Wrap(
               children: [
