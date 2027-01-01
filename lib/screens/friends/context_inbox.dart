@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/widgets/inbox/inbox_preview.dart';
+import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
@@ -184,9 +185,14 @@ class ContextInboxState extends ConsumerState<ContextInbox>
     );
   }
 
+  Object? _lastField(Map row, String field, String marketplaceField) {
+    if (!widget.work) return row[marketplaceField];
+    final message = row['lastMessage'];
+    return message is Map ? message[field] : null;
+  }
+
   String? _rawPreview(Map row) =>
-      (widget.work ? (row['lastMessage']?['text']) : row['lastMessagePreview'])
-          ?.toString();
+      _lastField(row, 'text', 'lastMessagePreview')?.toString();
 
   String? _preview(Map row) {
     final text = _rawPreview(row);
@@ -211,6 +217,10 @@ class ContextInboxState extends ConsumerState<ContextInbox>
     final preview = _preview(row);
     final name = person?.name ?? business;
     final unread = row['unreadCount'];
+    final last = _lastField(row, 'createdAt', 'lastMessageAt');
+    final time = InboxEntry.relativeTime(
+      last is String ? DateTime.tryParse(last) : null,
+    );
     final tile = ListTile(
       trailing: unread is int && unread > 0
           ? ChatUnreadBadge(count: unread, glow: false, entrance: false)
@@ -219,10 +229,31 @@ class ContextInboxState extends ConsumerState<ContextInbox>
         name: name,
         imageUrl: widget.work ? person?.avatar : row['logoUrl'] as String?,
       ),
-      title: Text.rich(
-        chatGlyphs(name),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      title: Row(
+        children: [
+          Expanded(
+            child: personLabel(
+              name,
+              style:
+                  Theme.of(context).textTheme.titleMedium ?? const TextStyle(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          if (time.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Text(
+              time,
+              key: ValueKey('inbox-time-$id-${person?.id ?? "store"}'),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: unread is int && unread > 0
+                    ? FontWeight.w600
+                    : FontWeight.w500,
+              ),
+            ),
+          ],
+        ],
       ),
       subtitle: Text.rich(
         chatGlyphs(

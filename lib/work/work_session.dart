@@ -163,6 +163,14 @@ class WorkSession {
 
 // ── The member's own schedule ────────────────────────────────────────────────
 
+/// An old clock-in timestamp survives clock-out. A dashboard refresh must
+/// apply the same checks as the schedule before restoring an active job.
+bool _openShift(Shift shift) =>
+    (shift.status == ShiftStatus.clockedIn ||
+        shift.status == ShiftStatus.late) &&
+    shift.clockedInAt != null &&
+    shift.clockedOutAt == null;
+
 /// The member's shifts as the server lists them, for every workplace.
 class WorkSchedule {
   const WorkSchedule({required this.known, this.shifts = const []});
@@ -198,10 +206,7 @@ class WorkSchedule {
   /// The shift the server already has open at [workplaceId].
   Shift? openAt(String workplaceId) {
     for (final s in shifts) {
-      if (s.businessProfileId == workplaceId &&
-          (s.status == ShiftStatus.clockedIn || s.status == ShiftStatus.late) &&
-          s.clockedInAt != null &&
-          s.clockedOutAt == null) {
+      if (s.businessProfileId == workplaceId && _openShift(s)) {
         return s;
       }
     }
@@ -612,15 +617,25 @@ class WorkSessionNotifier extends StateNotifier<WorkSession> {
   /// Called when the dashboard reads a shift that is clocked in: the server
   /// says the member is on shift, whatever this phone remembers (a restart, a
   /// clock-in from another device).
-  void hydrate(Workplace? w, Shift? current) {
-    if (current == null || w == null || current.id.isEmpty) return;
-    if (current.businessProfileId.isNotEmpty &&
-        current.businessProfileId != w.id &&
-        !(AppConfig.demoMode && current.businessProfileId == 'biz-${w.id}')) {
+  void hydrate(Workplace? w, Shift? current, {BusinessEmployee? employee}) {
+    if (current == null ||
+        w == null ||
+        current.id.trim().isEmpty ||
+        state.phase != WorkPhase.off ||
+        !_openShift(current)) {
       return;
     }
-    if (state.phase != WorkPhase.off) return;
-    if (current.clockedInAt == null) return;
+    bool matchesJob(String id) =>
+        id.isEmpty || id == w.id || (AppConfig.demoMode && id == 'biz-${w.id}');
+    if (!matchesJob(current.businessProfileId)) return;
+    // A rehire can have the same business and user but a new employee ID.
+    if (employee != null &&
+        (!matchesJob(employee.businessProfileId) ||
+            (employee.id.isNotEmpty &&
+                current.employeeId.isNotEmpty &&
+                employee.id != current.employeeId))) {
+      return;
+    }
     state = WorkSession(
       phase: WorkPhase.onShift,
       workplace: w,

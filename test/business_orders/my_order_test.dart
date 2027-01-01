@@ -263,6 +263,36 @@ void main() {
     });
   }
 
+  for (final accept in [true, false]) {
+    testWidgets('fee decision $accept stops when the same address ID moves', (
+      t,
+    ) async {
+      const address = {'id': 'home', 'line1': '4 Ring Road', 'city': 'Accra'};
+      final server = await _show(t, delivery({'deliveryAddress': address}));
+      await tapKey(t, accept ? 'delivery-fee-accept' : 'delivery-fee-decline');
+      expect(find.textContaining('to 4 Ring Road, Accra'), findsOneWidget);
+      // Neither the quote identity nor the selected service changed.
+      server.orders = [
+        delivery({
+          'deliveryAddress': {...address, 'line1': '9 Oxford Street'},
+        }),
+      ];
+      await tapKey(t, 'delivery-fee-confirm');
+      expect(server.said, isEmpty);
+      expect(find.text('9 Oxford Street, Accra'), findsOneWidget);
+      expect(byKey('delivery-fee-accept'), findsOneWidget);
+    });
+  }
+
+  testWidgets(
+    'a delivery without an address never instructs the buyer to collect',
+    (t) async {
+      await _show(t, delivery({'deliveryAddress': null, 'branch': null}));
+      expect(find.text('Delivery address unavailable'), findsOneWidget);
+      expect(find.text('You collect it at the shop'), findsNothing);
+    },
+  );
+
   testWidgets('a refused recheck cannot use an echoed order to approve a fee', (
     t,
   ) async {

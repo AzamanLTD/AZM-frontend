@@ -1082,6 +1082,41 @@ void main() {
     },
   );
 
+  testWidgets('an earlier end-shift sheet cannot close a replacement shift', (
+    tester,
+  ) async {
+    final server = await _pump(tester, gm: false);
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(WorkShellScreen)),
+      listen: false,
+    );
+    final session = container.read(workSessionProvider.notifier);
+    void restore(String id) => session.hydrate(
+      _job(gm: false),
+      Shift.fromJson({
+        'id': id,
+        'businessProfileId': 'eat',
+        'status': 'CLOCKED_IN',
+        'clockedInAt': '2026-12-16T08:02:00.000',
+      }),
+    );
+    restore('first');
+    await _settle(tester);
+    final end = find.byKey(const ValueKey('work-end-shift'));
+    await tester.ensureVisible(end);
+    await tester.tap(end);
+    await _settle(tester);
+    session.dismiss();
+    restore('next');
+    await _settle(tester);
+    await tester.tap(find.byKey(const ValueKey('work-end-confirm')));
+    await _settle(tester);
+    expect(server.posts, isEmpty);
+    expect(container.read(workSessionProvider).shiftId, 'next');
+    expect(container.read(workSessionProvider).phase, WorkPhase.onShift);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('clock-in waits on the server, then confirms with its time', (
     tester,
   ) async {

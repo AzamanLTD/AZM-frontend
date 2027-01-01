@@ -101,6 +101,23 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
     }, 'Taken back.');
   }
 
+  // A saved address can be edited in place. Compare the actual order
+  // snapshots, including the delivery contact, not just their address IDs.
+  // A label or a default flag does not change the trip.
+  Record _deliveryRoute(ShopOrderView order) {
+    final to = order.deliveryAddress;
+    return (
+      order.branch?.id,
+      order.branch?.address,
+      to?.id,
+      to?.line1,
+      to?.area,
+      to?.city,
+      to?.landmark,
+      to?.phone,
+    );
+  }
+
   Future<void> _answerFee(DeliveryFee fee, bool accept) async {
     final original = _o;
     final userId = ref.read(authProvider).user?.id;
@@ -112,6 +129,8 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
         order.id == original.id &&
         order.storeId == original.storeId &&
         order.orderRef == original.orderRef &&
+        _deliveryRoute(order) == _deliveryRoute(original) &&
+        order.courier == original.courier &&
         order.canReviewDeliveryFee &&
         fee.pending &&
         order.deliveryFee?.version == fee.version &&
@@ -119,6 +138,8 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
         order.deliveryFee?.courier == fee.courier &&
         order.deliveryFee?.expires == fee.expires;
 
+    final destination = original.deliveryAddress?.oneLine ?? '';
+    final route = destination.isEmpty ? '' : ' to $destination';
     final detail = accept
         ? fee.amount == '0.00'
               ? 'There is no rider fee to pay.'
@@ -127,7 +148,7 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
     final yes = await AzamanConfirmSheet.show(
       context,
       title: accept ? 'Accept delivery fee?' : 'Decline delivery fee?',
-      message: '${fee.service} · ${cedis(fee.amount)}. $detail',
+      message: '${fee.service}$route · ${cedis(fee.amount)}. $detail',
       confirmLabel: accept ? 'Accept fee' : 'Decline fee',
       cancelLabel: 'Go back',
       confirmKey: const ValueKey('delivery-fee-confirm'),
@@ -278,7 +299,9 @@ class _MyOrderBodyState extends ConsumerState<MyOrderBody> {
           SettingsRow(
             look: look,
             icon: HugeIconsStroke.store01,
-            title: 'You collect it at the shop',
+            title: _o.isDelivery
+                ? 'Delivery address unavailable'
+                : 'You collect it at the shop',
           ),
         if (_o.customerNotes case final note?)
           SettingsRow(
