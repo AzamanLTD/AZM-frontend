@@ -13,6 +13,7 @@ Future<List<String>> _show(
   WidgetTester tester, {
   AzTier tier = AzTier.full,
   bool reduced = false,
+  bool preparing = false,
   Size size = const Size(390, 844),
   double scale = 1,
   String template = 'signature',
@@ -38,6 +39,7 @@ Future<List<String>> _show(
             textScaler: TextScaler.linear(scale),
           ),
           child: BusinessWelcome(
+            preparing: preparing,
             name: name,
             location: location,
             logoUrl: logoUrl,
@@ -93,6 +95,34 @@ void main() {
     expect(tester.getRect(back), target);
     await tester.pumpAndSettle();
   });
+
+  testWidgets(
+    'late choices fade in without replacing the identity or retaining unavailable actions',
+    (tester) async {
+      await _show(tester, preparing: true);
+      await tester.pumpAndSettle();
+      final logo = tester.element(find.text('Palm'));
+      expect(find.text('Pick up'), findsNothing);
+      await _show(tester);
+      final fade = find
+          .descendant(
+            of: find.byKey(const ValueKey('welcome-services')),
+            matching: find.byType(FadeTransition),
+          )
+          .first;
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(
+        tester.widget<FadeTransition>(fade).opacity.value,
+        inExclusiveRange(0, 1),
+      );
+      expect(tester.element(find.text('Palm')), same(logo));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FadeTransition>(fade).opacity.value, 1);
+      await _show(tester, preparing: true);
+      expect(find.text('Pick up'), findsNothing);
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('services, browse and back respond during the entrance', (
     tester,
