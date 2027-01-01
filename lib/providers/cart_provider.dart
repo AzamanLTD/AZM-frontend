@@ -561,7 +561,10 @@ class CartNotifier extends StateNotifier<CartState> {
   /// businesses. Called by the page that added to the basket, which knows the
   /// store; does nothing when the basket belongs to another store.
   void markTestingStore(String businessProfileId, bool testing) {
-    if (state.businessProfileId != businessProfileId ||
+    // A background store refresh must not release a submitted basket. On
+    // refusal, checkout explicitly applies the server's testing flag.
+    if (state.isCheckingOut ||
+        state.businessProfileId != businessProfileId ||
         state.isTesting == testing) {
       return;
     }

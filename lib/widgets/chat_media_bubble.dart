@@ -18,6 +18,12 @@
 import 'package:azaman/services/chat_sounds.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:convert';
+import 'package:go_router/go_router.dart';
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/business_service.dart';
 import 'dart:ui' as ui;
 
 import 'package:audioplayers/audioplayers.dart';
@@ -277,6 +283,9 @@ Future<void> _openMediaViewer(BuildContext ctx, ChatMediaPayload p) async {
     file: p.file,
     type: p.type,
     caption: p.caption,
+    pixels: (p.width ?? 0) > 0 && (p.height ?? 0) > 0
+        ? Size(p.width!.toDouble(), p.height!.toDouble())
+        : null,
   );
   final source = p.viewerSource;
   Navigator.of(ctx).push(
@@ -1842,7 +1851,12 @@ class _LinkBubble extends ConsumerWidget {
       if (link != null) await openChatLink(context, link);
     }
 
-    if (preview == null || !preview.hasUsefulMetadata) {
+    final store = MarketplaceShare.storeTarget(
+      mediaUrl: payload.url,
+      content: payload.caption,
+      previewUrl: preview?.url,
+    );
+    if (store == null && (preview == null || !preview.hasUsefulMetadata)) {
       return GestureDetector(
         onTap: open,
         child: Container(
@@ -1875,7 +1889,7 @@ class _LinkBubble extends ConsumerWidget {
       );
     }
 
-    final photo = preview.image;
+    final photo = preview?.image;
     final autoLoad = photo != null && ref.watch(chatPicturesLoadProvider);
     final saved = photo == null || autoLoad
         ? null
@@ -1927,7 +1941,7 @@ class _LinkBubble extends ConsumerWidget {
                   if (url.isNotEmpty)
                     Text(
                       // The exact host, whole: the sender wrote the title.
-                      firstWebLink(url)?.host ?? url,
+                      store ?? firstWebLink(url)?.host ?? url,
                       textDirection: TextDirection.ltr,
                       style: TextStyle(
                         color: colors.textTertiary,
@@ -1935,10 +1949,10 @@ class _LinkBubble extends ConsumerWidget {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                  if (preview.title != null) ...[
+                  if (preview?.title != null) ...[
                     const SizedBox(height: 4),
                     Text(
-                      preview.title!,
+                      preview!.title!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1948,10 +1962,10 @@ class _LinkBubble extends ConsumerWidget {
                       ),
                     ),
                   ],
-                  if (preview.description != null) ...[
+                  if (preview?.description != null) ...[
                     const SizedBox(height: 4),
                     Text(
-                      preview.description!,
+                      preview!.description!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -1961,6 +1975,8 @@ class _LinkBubble extends ConsumerWidget {
                       ),
                     ),
                   ],
+                  if (store != null)
+                    _StoreActions(key: ValueKey(store), store: store),
                 ],
               ),
             ),
@@ -1969,6 +1985,100 @@ class _LinkBubble extends ConsumerWidget {
       ),
     );
   }
+}
+
+class _StoreActions extends ConsumerStatefulWidget {
+  const _StoreActions({required super.key, required this.store});
+  final String store;
+
+  @override
+  ConsumerState<_StoreActions> createState() => _StoreActionsState();
+}
+
+class _StoreActionsState extends ConsumerState<_StoreActions> {
+  bool busy = false;
+
+  Future<void> chat() async {
+    if (busy) return;
+    final auth = ref.read(authProvider);
+    final owner = auth.user?.id;
+    final route = ModalRoute.of(context);
+    bool current() =>
+        mounted &&
+        route?.isCurrent != false &&
+        ref.read(authProvider).user?.id == owner &&
+        !ref.read(authProvider).sessionUnconfirmed;
+    void notice(String text) =>
+        ScaffoldMessenger.of(context).showSnackBar(azMessage(text));
+    if (owner == null || auth.sessionUnconfirmed || AppConfig.demoMode) {
+      notice('Sign in to chat with this store.');
+      return;
+    }
+    setState(() => busy = true);
+    try {
+      final store = await ref
+          .read(businessServiceProvider)
+          .getBusinessByBizId(widget.store);
+      if (!current()) return;
+      if (store == null ||
+          store.isSuspended ||
+          store.bizId != widget.store ||
+          store.id.trim().isEmpty ||
+          store.businessName.trim().isEmpty) {
+        notice('This store is unavailable.');
+        return;
+      }
+      // The customer reply endpoint only permits established conversations.
+      // Look up this one thread on demand, without sending a first message.
+      final res = await ref
+          .read(apiClientProvider)
+          .get(
+            '/direct-messages/my-thread?businessId=${Uri.encodeQueryComponent(store.id)}',
+          );
+      if (!current()) return;
+      final body = jsonDecode(utf8.decode(res.bodyBytes));
+      if (res.statusCode != 200 ||
+          body is! Map ||
+          body['success'] != true ||
+          body['messages'] is! List) {
+        throw const FormatException();
+      }
+      if ((body['messages'] as List).isEmpty) {
+        notice('Open the store and ask about an item to start a chat.');
+        return;
+      }
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ProductQuestionScreen.support(
+            businessId: store.id,
+            name: store.businessName,
+            canReply: true,
+          ),
+        ),
+      );
+    } catch (_) {
+      if (current()) notice('Could not open this store chat. Try again.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Wrap(
+    children: [
+      TextButton(
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+        onPressed: () => context.push('/business/${widget.store}'),
+        child: const Text('Open store'),
+      ),
+      TextButton(
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+        onPressed: busy ? null : chat,
+        child: Text(busy ? 'Opening…' : 'Chat'),
+      ),
+    ],
+  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

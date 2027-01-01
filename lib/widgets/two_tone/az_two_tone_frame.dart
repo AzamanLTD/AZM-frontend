@@ -247,24 +247,42 @@ Widget boundedToneBlend(AzTwoTone tone) => SizedBox(
   ),
 );
 
-Widget toneBlend(AzTwoTone tone, {bool anchor = false}) => SizedBox(
+/// The resting join is shared by standard pages and branded Work headers.
+class ToneSeam extends StatelessWidget {
+  const ToneSeam({
+    super.key,
+    required this.upper,
+    required this.lower,
+    this.child,
+  });
+
+  final Color upper, lower;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: AzTwoToneFrame.blendHeight,
+    width: double.infinity,
+    child: CustomPaint(painter: _BlendPainter(upper, lower), child: child),
+  );
+}
+
+Widget toneBlend(AzTwoTone tone, {bool anchor = false}) => ToneSeam(
   key: const ValueKey('two_tone_blend'),
-  height: AzTwoToneFrame.blendHeight,
-  child: CustomPaint(
-    painter: _BlendPainter(tone),
-    child: Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Positioned.fill(
-          child: ToneTide(
-            upper: tone.upperFill,
-            lower: tone.lowerFill,
-            fromTop: AzTwoToneFrame.blendHeight / 2,
-            anchor: anchor,
-          ),
+  upper: tone.upperFill,
+  lower: tone.lowerFill,
+  child: Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Positioned.fill(
+        child: ToneTide(
+          upper: tone.upperFill,
+          lower: tone.lowerFill,
+          fromTop: AzTwoToneFrame.blendHeight / 2,
+          anchor: anchor,
         ),
-      ],
-    ),
+      ),
+    ],
   ),
 );
 
@@ -1192,9 +1210,7 @@ class _RenderHeaderMeasure extends RenderProxyBox {
 /// where a tone ends between two of the screen's dots, each side covers half
 /// a dot, and a hairline of what lies behind would show through.
 class _BlendPainter extends CustomPainter {
-  _BlendPainter(AzTwoTone tone)
-    : _upper = tone.upperFill,
-      _lower = tone.lowerFill;
+  _BlendPainter(this._upper, this._lower);
 
   final Color _upper;
   final Color _lower;

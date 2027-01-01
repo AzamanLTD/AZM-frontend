@@ -225,6 +225,30 @@ void main() {
 
   final card = find.byKey(const ValueKey('chat_link_card'));
 
+  testWidgets(
+    'editing a nickname uses native emoji without changing cursor offsets',
+    (tester) async {
+      const name = 'Ama \u2764';
+      final input = PersonNameController(text: name);
+      addTearDown(input.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: TextField(controller: input)),
+        ),
+      );
+      final span = input.buildTextSpan(
+        context: tester.element(find.byType(TextField)),
+        withComposing: false,
+      );
+      expect(span.toPlainText(), name);
+      expect(
+        span.children!.last.style?.fontFamilyFallback,
+        contains('Noto Color Emoji'),
+      );
+      expect(input.text.length, name.length);
+    },
+  );
+
   test('count whole emoji without treating ordinary symbols as pictures', () {
     for (final symbol in [
       '❤️',
@@ -265,6 +289,23 @@ void main() {
     expect(message.text, '❤ example.com/menu 👩‍👩‍👧‍👦');
     await tapWords(tester, 'example.com/menu');
     expect(opened, ['https://example.com/menu']);
+  });
+
+  linkTest('preview and address meet without an enclosing frame', (
+    tester,
+  ) async {
+    preview.complete(null);
+    await show(tester, [_msg('https://example.com/menu')]);
+    final address = tester.getRect(
+      find.byKey(const ValueKey('message_bubble_body')),
+    );
+    final top = tester.getRect(card);
+    expect(top.width, closeTo(address.width, 1));
+    expect(top.bottom, closeTo(address.top, 2));
+    expect(
+      (tester.widget<Container>(card).decoration! as BoxDecoration).border,
+      isNull,
+    );
   });
 
   linkTest('a single red heart uses large native emoji type in chat', (

@@ -1,3 +1,4 @@
+import 'package:azaman/providers/hide_archive_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -101,6 +102,17 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
           SettingsCard(
             tone: tone,
             children: [
+              SettingsSwitchRow(
+                key: const ValueKey('chats-hide-archive'),
+                look: look,
+                tone: tone,
+                icon: HugeIconsStroke.archive02,
+                title: 'Hide Archive',
+                subtitle:
+                    'In Personal, pull down with stories open to see archived chats. You can also open them here.',
+                value: ref.watch(hideArchiveProvider),
+                onChanged: ref.read(hideArchiveProvider.notifier).set,
+              ),
               SettingsRow(
                 look: look,
                 icon: SettingsDestination.starred.icon,

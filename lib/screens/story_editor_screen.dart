@@ -17,6 +17,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -178,7 +179,7 @@ class StoryEditorScreen extends ConsumerStatefulWidget {
 
 class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
   final _canvasKey = GlobalKey();
-  final TextEditingController _textController = TextEditingController();
+  final _textController = PersonNameController();
   final List<_StoryEdit> _history = [];
   late _StoryEdit _edit;
 
@@ -732,7 +733,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                             child: Center(
                               child: Text(
                                 _stickers[index],
-                                style: const TextStyle(fontSize: 28),
+                                style: nativeEmojiStyle.copyWith(fontSize: 28),
                               ),
                             ),
                           ),
@@ -938,8 +939,8 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                     )
                   : null,
               child: text != null
-                  ? Text(
-                      text,
+                  ? Text.rich(
+                      chatGlyphs(text),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: item.color,
@@ -954,7 +955,10 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                         ],
                       ),
                     )
-                  : Text(item.sticker!, style: const TextStyle(fontSize: 80)),
+                  : Text(
+                      item.sticker!,
+                      style: nativeEmojiStyle.copyWith(fontSize: 80),
+                    ),
             ),
           ),
         ),

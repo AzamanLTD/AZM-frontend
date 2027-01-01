@@ -193,9 +193,17 @@ class ChatMessage {
       expiresAt != null &&
       DateTime.now().isAfter(expiresAt!);
 
+  /// A reply may outlive its source, even after the room timer is turned off.
+  /// Keep the target ID for navigation without saving an extra copy of its words.
+  bool get hasQuoteDeadline =>
+      expiresAt != null || (disappearAfterSeconds ?? 0) > 0;
+  String? get replySnippet => hasQuoteDeadline ? null : quoteText;
+
   /// What a reply quotes of this message. A picture or a voice note without
   /// words is named instead of quoted as an empty line.
-  String get quoteText => text.trim().isNotEmpty
+  String get quoteText => hasQuoteDeadline
+      ? 'Disappearing message'
+      : text.trim().isNotEmpty
       ? text
       : switch (kind) {
           MessageKind.sticker => 'Sticker',

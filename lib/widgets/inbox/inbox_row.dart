@@ -11,6 +11,7 @@
 /// friend is online.
 library;
 
+import 'package:azaman/widgets/inbox/inbox_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -207,7 +208,8 @@ class InboxRow extends ConsumerWidget {
                         children: [
                           if (entry.signal != InboxSignal.none)
                             _SignalGlyph(signal: entry.signal, tone: tone)
-                          else if (entry.previewKind case final kind?)
+                          else if (entry.previewKind case final kind?
+                              when kind != InboxPreview.sticker)
                             Padding(
                               padding: const EdgeInsets.only(right: AzSpace.xs),
                               child: Icon(
@@ -236,6 +238,9 @@ class InboxRow extends ConsumerWidget {
                                     ? 'Start chatting...'
                                     : entry.preview,
                               ),
+                              key: entry.previewKind == InboxPreview.sticker
+                                  ? const ValueKey('inbox_preview_sticker')
+                                  : null,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: previewStyle,

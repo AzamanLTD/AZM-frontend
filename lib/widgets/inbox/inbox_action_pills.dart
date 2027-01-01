@@ -67,6 +67,7 @@ class InboxActionPills extends StatefulWidget {
     required this.tone,
     required this.onAction,
     this.actions = InboxAction.values,
+    this.inHeader = false,
   });
 
   final InboxTone tone;
@@ -75,6 +76,7 @@ class InboxActionPills extends StatefulWidget {
   /// The pills to show, in order. The launch edition passes a shorter list: a
   /// feature that waits has no pill at all.
   final List<InboxAction> actions;
+  final bool inHeader;
 
   /// The row's height: a 36dp icon disc inside a 48dp pill.
   static const double height = 48;
@@ -167,6 +169,30 @@ class _InboxActionPillsState extends State<InboxActionPills> {
       height: InboxActionPills.height,
       child: LayoutBuilder(
         builder: (context, box) {
+          // Both money actions stay within reach beside Search, even at 320dp.
+          if (widget.inHeader && box.maxWidth < 290) {
+            return ListView.separated(
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              itemCount: widget.actions.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 4),
+              itemBuilder: (_, i) {
+                final action = widget.actions[i];
+                return IconButton(
+                  key: ValueKey('inbox_action_${action.name}'),
+                  tooltip: action.semantics,
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size.square(48),
+                    backgroundColor: action.color,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: () => widget.onAction(action),
+                  icon: Icon(action.icon, size: 22),
+                );
+              },
+            );
+          }
           final endless = !assisted && contentWidth > box.maxWidth;
           return InboxPillsFade(
             left: endless || _moreLeft,

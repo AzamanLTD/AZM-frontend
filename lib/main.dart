@@ -5,6 +5,9 @@
 // sole state-management layer and ProviderScope is the composition root.
 // =============================================================================
 
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
+    show ImagePickerPlatform;
 import 'dart:async';
 import 'dart:io' show HttpOverrides;
 
@@ -198,6 +201,10 @@ void main() {
 
 Future<void> _startAzaman() async {
   AzWidgetsBinding.ensureInitialized();
+  final picker = ImagePickerPlatform.instance;
+  if (picker is ImagePickerAndroid) {
+    picker.useAndroidPhotoPicker = true;
+  }
   StartupCoordinator.registerBackgroundMessageHandler();
 
   if (AppConfig.sentryEnabled) {

@@ -330,6 +330,59 @@ void main() {
     final isGroup = params.context == ChatContext.group;
     final sendEvent = isGroup ? 'send_group_message' : 'send_friend_message_v2';
 
+    for (final kind in ['text', 'sticker', 'photo']) {
+      chatTest(
+        'a $where $kind reply keeps the timed target without its words',
+        (tester, chat, messages) async {
+          socket.receive(isGroup ? 'new_group_message' : 'friend_message', {
+            ..._row('temporary', senderId: 2, type: 'TEXT', sticker: null),
+            (isGroup ? 'groupId' : 'friendshipId'): params.contextId,
+            'content': 'Temporary gate code',
+            'expiresAt': DateTime.now()
+                .toUtc()
+                .add(const Duration(hours: 1))
+                .toIso8601String(),
+          });
+          final original = messages().first;
+          expect(original.id, 'temporary');
+          expect(original.replySnippet, isNull);
+          // Even an older caller passing raw text must not put it in a reply.
+          switch (kind) {
+            case 'text':
+              await chat.sendTextMessage(
+                'Got it',
+                replyToId: original.id,
+                replyToText: original.text,
+              );
+            case 'sticker':
+              expect(
+                chat.sendSticker(
+                  _wave,
+                  replyToId: original.id,
+                  replyToText: original.text,
+                ),
+                isTrue,
+              );
+            case 'photo':
+              await chat.sendMediaMessage(
+                mediaUrl: 'https://example.org/photo.jpg',
+                mediaType: 'image',
+                messageType: 'IMAGE',
+                replyToId: original.id,
+                replyToText: original.text,
+              );
+          }
+          await settle(tester);
+          final out = socket.of(sendEvent).single;
+          expect(out['replyToId'], original.id);
+          expect(out.containsKey('replyToText'), isFalse);
+          expect(messages().first.replyToId, original.id);
+          expect(messages().first.replyToText, isNull);
+        },
+        params: params,
+      );
+    }
+
     for (final path in [
       'assets/stickers/packs/BoysClub-30.tgs',
       'assets/stickers/packs/ResistanceDog-25.tgs',

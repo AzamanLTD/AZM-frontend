@@ -24,6 +24,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
@@ -78,6 +79,7 @@ class AmountKeypad extends ConsumerWidget {
     // On a money stage the keys take the sky's ink and a press bloom; off a
     // stage nothing changes.
     final skin = AzStageSkin.maybeOf(context);
+    final motion = AzControlMotion.of(context, ref);
 
     Widget keyCell(String key) {
       if (skin != null) {
@@ -87,6 +89,7 @@ class AmountKeypad extends ConsumerWidget {
             enabled: enabled,
             height: rowHeight,
             skin: skin,
+            motion: motion,
             onKey: onKey,
           ),
         );
@@ -160,6 +163,7 @@ class _StageKey extends StatefulWidget {
     required this.enabled,
     required this.height,
     required this.skin,
+    required this.motion,
     required this.onKey,
   });
 
@@ -167,6 +171,7 @@ class _StageKey extends StatefulWidget {
   final bool enabled;
   final double height;
   final AzStageSkin skin;
+  final AzControlMotion motion;
   final ValueChanged<String> onKey;
 
   @override
@@ -183,9 +188,16 @@ class _StageKeyState extends State<_StageKey> {
   @override
   Widget build(BuildContext context) {
     final skin = widget.skin;
-    final colour = widget.enabled ? skin.ink : skin.inkMuted.withValues(alpha: 0.35);
+    final motion = widget.motion;
+    final colour = widget.enabled
+        ? skin.ink
+        : skin.inkMuted.withValues(alpha: 0.35);
     final face = widget.keyLabel == 'del'
-        ? Icon(Icons.backspace_outlined, size: 24, color: widget.enabled ? skin.inkMuted : colour)
+        ? Icon(
+            Icons.backspace_outlined,
+            size: 24,
+            color: widget.enabled ? skin.inkMuted : colour,
+          )
         : Text(widget.keyLabel, style: AzStageType.key(colour));
     final bloom = widget.height * 1.08;
     return Semantics(
@@ -210,12 +222,12 @@ class _StageKeyState extends State<_StageKey> {
             alignment: Alignment.center,
             children: [
               AnimatedOpacity(
-                duration: Duration(milliseconds: _down ? 60 : 260),
+                duration: _down ? motion.press : motion.selection,
                 opacity: _down ? 1 : 0,
                 child: AnimatedScale(
-                  duration: Duration(milliseconds: _down ? 90 : 320),
-                  curve: Curves.easeOutCubic,
-                  scale: _down ? 1 : 0.6,
+                  duration: _down ? motion.press : motion.selection,
+                  curve: motion.curve,
+                  scale: _down || !motion.moving ? 1 : 0.6,
                   child: Container(
                     width: bloom,
                     height: bloom,
@@ -227,9 +239,9 @@ class _StageKeyState extends State<_StageKey> {
                 ),
               ),
               AnimatedScale(
-                duration: Duration(milliseconds: _down ? 70 : 220),
-                curve: Curves.easeOutCubic,
-                scale: _down ? 0.9 : 1,
+                duration: _down ? motion.press : motion.selection,
+                curve: motion.curve,
+                scale: _down ? motion.pressedScale : 1,
                 child: SizedBox(
                   height: widget.height,
                   child: FittedBox(fit: BoxFit.scaleDown, child: face),

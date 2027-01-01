@@ -1,3 +1,5 @@
+import 'package:azaman/widgets/chat/chat_emoji.dart';
+import 'package:azaman/widgets/chat/message_input_style.dart';
 // =============================================================================
 // CHAT PROFILE SCREEN — Phase UI-5 (2026-05-26)
 //
@@ -522,7 +524,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
 
   Future<void> _editNickname(ChatProfileResponse profile) async {
     final colors = ref.read(themeProvider).colors;
-    final controller = TextEditingController(
+    final controller = PersonNameController(
       text: profile.myNicknameForFriend ?? '',
     );
     final result = await showDialog<String?>(
@@ -547,26 +549,11 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
               maxLength: 40,
               autofocus: true,
               textCapitalization: TextCapitalization.words,
-              style: TextStyle(color: colors.textPrimary, fontSize: 14),
-              decoration: InputDecoration(
-                hintText: 'e.g. "Mom" / "Trade buddy"',
-                hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
-                filled: true,
-                fillColor: colors.card,
-                counterText: '',
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide.none,
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: BorderSide(color: colors.accent, width: 1.2),
-                ),
-              ),
+              style: messageInputStyle(colors.textPrimary),
+              decoration: messageInputDecoration(
+                hintColor: colors.textTertiary,
+                hint: 'Nickname',
+              ).copyWith(filled: true, fillColor: colors.card, counterText: ''),
             ),
           ],
         ),

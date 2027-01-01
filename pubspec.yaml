@@ -35,6 +35,8 @@ dependencies:
 
   # For proof of payment uploads
   image_picker: ^1.2.1
+  image_picker_android: ^0.8.13+19
+  image_picker_platform_interface: ^2.11.1
 
   # `image_cropper` lets users crop/rotate photos before sending in chat.
   image_cropper: ^8.0.2

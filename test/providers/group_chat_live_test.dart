@@ -120,6 +120,51 @@ void main() {
       expect(sorted.first.unread, 2);
     });
 
+    test('the inbox uses bound member IDs before a reused handle', () async {
+      await read([
+        _group(
+          'g1',
+          latest: {
+            ..._latest('a', 'Hello @ama', 1),
+            'metadata': {
+              'mentionsV1': [
+                {'userId': 7, 'handle': 'ama'},
+              ],
+            },
+          },
+          unread: 1,
+        ),
+      ]);
+      expect(
+        InboxEntry.fromGroup(
+          rows().first,
+          currentUsername: 'ama',
+          currentUserId: 9,
+        ).mentioned,
+        isFalse,
+      );
+      expect(
+        InboxEntry.fromGroup(
+          rows().first,
+          currentUsername: 'renamed',
+          currentUserId: 7,
+        ).mentioned,
+        isTrue,
+      );
+      socket.receive('group_activity', {
+        'groupId': 'g1',
+        'latestMessage': _latest('b', 'Email help@ama or ask @amanda', 2),
+      });
+      expect(
+        InboxEntry.fromGroup(
+          rows().first,
+          currentUsername: 'ama',
+          currentUserId: 9,
+        ).mentioned,
+        isFalse,
+      );
+    });
+
     test('my own message and a repeated event are not unread', () async {
       await read([_group('g1', latest: _latest('a', 'x', 1), unread: 0)]);
       final mine = {
@@ -185,6 +230,37 @@ void main() {
       expect(chat().messages, hasLength(2));
       return c.read(premiumChatProvider(_params).notifier);
     }
+
+    test('a group receipt binds a tag and an edit can remove it', () async {
+      final notifier = await open();
+      await notifier.sendTextMessage('Meet @ama');
+      final draft = chat().messages.first;
+      expect(draft.text, 'Meet @ama');
+      expect(draft.metadata?['mentionsV1'], isNull);
+      const bindings = [
+        {'userId': 2, 'handle': 'ama'},
+      ];
+      socket.receive('message_ack', {
+        'localId': draft.localId,
+        'id': 'bound',
+        'metadata': {'mentionsV1': bindings},
+      });
+      expect(chat().messages.first.metadata?['mentionsV1'], bindings);
+      socket.receive('message_edited', {
+        'context': 'group',
+        'groupId': 'g1',
+        'messageId': 'bound',
+        'newContent': 'Meet later',
+        'metadata': {'mentionsV1': []},
+      });
+      expect(chat().messages.first.metadata?['mentionsV1'], isEmpty);
+      socket.receive('message_ack', {
+        'localId': draft.localId,
+        'id': 'bound',
+        'metadata': {'mentionsV1': bindings},
+      });
+      expect(chat().messages.first.metadata?['mentionsV1'], isEmpty);
+    });
 
     test('shows only the typing of its own chat', () async {
       await open();
@@ -388,6 +464,116 @@ void main() {
       expect(find.text('@amos'), findsNothing);
       expect(find.text('@me'), findsNothing);
       expect(find.text('@null'), findsNothing);
+    });
+
+    screenTest('the picker ignores email and replaces a whole name mid-word', (
+      tester,
+    ) async {
+      await show(tester);
+      final input = find.byType(TextField).first;
+      await tester.enterText(input, 'help@ama');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('@ama'), findsNothing);
+      final controller = tester.widget<TextField>(input).controller!;
+      controller.value = const TextEditingValue(
+        text: 'Ask @amanda, please',
+        selection: TextSelection.collapsed(offset: 7),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('@ama'));
+      await tester.pump();
+      expect(controller.text, 'Ask @ama, please');
+      expect(controller.selection.extentOffset, 8);
+      expect(find.text('@ama'), findsNothing);
+    });
+
+    screenTest('edit a tag inline and keep the unsent group draft', (
+      tester,
+    ) async {
+      socket.connected = true;
+      for (final path in ['/g1/messages', '/g1/messages-v2']) {
+        _answers[path] = (
+          200,
+          {
+            'messages': [row(1, from: me)],
+          },
+        );
+      }
+      await show(tester);
+      await tester.enterText(find.byType(TextField).first, 'My unsent draft');
+      await tester.pump();
+      final bubble = tester.widget<PremiumMessageBubble>(
+        find.byType(PremiumMessageBubble).first,
+      );
+      bubble.onEdit!(bubble.message);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final editor = find.byKey(const ValueKey('chat_inline_edit'));
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.enterText(editor, 'Ask @am');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('@ama'));
+      await tester.pump();
+      expect(tester.widget<TextField>(editor).controller!.text, 'Ask @ama ');
+      await tester.tap(find.byTooltip('Save edit'));
+      await tester.pump();
+      expect(find.text('Saving changes'), findsOneWidget);
+      expect(
+        socket.sent.lastWhere((e) => e.$1 == 'edit_message').$2['newContent'],
+        'Ask @ama',
+      );
+      socket.acks['edit_message']!({
+        'ok': true,
+        'metadata': {
+          'mentionsV1': [
+            {'userId': 2, 'handle': 'ama'},
+          ],
+        },
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(editor, findsNothing);
+      final saved = tester
+          .widget<PremiumMessageBubble>(find.byType(PremiumMessageBubble).first)
+          .message;
+      expect(saved.metadata?['mentionsV1'], [
+        {'userId': 2, 'handle': 'ama'},
+      ]);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        'My unsent draft',
+      );
+    });
+
+    screenTest('losing membership closes an edit and its member suggestions', (
+      tester,
+    ) async {
+      for (final path in ['/g1/messages', '/g1/messages-v2']) {
+        _answers[path] = (
+          200,
+          {
+            'messages': [row(1, from: me)],
+          },
+        );
+      }
+      await show(tester);
+      final bubble = tester.widget<PremiumMessageBubble>(
+        find.byType(PremiumMessageBubble).first,
+      );
+      bubble.onEdit!(bubble.message);
+      await tester.pump();
+      final editor = find.byKey(const ValueKey('chat_inline_edit'));
+      await tester.enterText(editor, 'Hello @am');
+      await tester.pump();
+      expect(find.text('@ama'), findsOneWidget);
+      socket.receive('group_changed', {'groupId': 'g1', 'member': false});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(editor, findsNothing);
+      expect(find.text('@ama'), findsNothing);
+      expect(socket.sent.where((e) => e.$1 == 'edit_message'), isEmpty);
     });
 
     screenTest('notes about people are lines that name them, not bubbles', (

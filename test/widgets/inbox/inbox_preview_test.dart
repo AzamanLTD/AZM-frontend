@@ -67,6 +67,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('inbox_preview_sticker')), findsOneWidget);
     expect(find.text('[STICKER]'), findsNothing);
+    expect(find.byIcon(InboxPreview.sticker.icon), findsNothing);
     final name = tester.getCenter(find.text(entry.title));
     final time = tester.getCenter(find.text('2h'));
     expect(time.dy, closeTo(name.dy, 0.1));

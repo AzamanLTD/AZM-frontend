@@ -109,7 +109,21 @@ class _ChatLinkTextState extends State<ChatLinkText> {
       at = link.end;
     }
     if (at < text.length) spans.add(plain(text.substring(at)));
-    return Text.rich(TextSpan(children: spans), style: widget.style);
+    final label = Text.rich(TextSpan(children: spans), style: widget.style);
+    // A wrapped address can end halfway across the last line. The empty
+    // part of that line belongs to the same target only for a lone URL.
+    if (_links.length == 1 &&
+        _links.single.start == 0 &&
+        _links.single.end == text.length &&
+        _links.single.kind == ChatLinkKind.web) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: _taps.single.onTap,
+        child: label,
+      );
+    }
+    return label;
   }
 }
 

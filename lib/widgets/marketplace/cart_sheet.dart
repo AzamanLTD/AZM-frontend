@@ -8,7 +8,7 @@
 //   Baskets      what is being filled now, then what waits, by store
 //   Needs you    the few things waiting on this person
 //   On the way   everything bought or booked that is not over
-//   Earlier      the last of what is over; the rest under "See all"
+//   Earlier      a shortcut to history, without past purchases in the cart
 //
 // The baskets are on the phone and show at once. The rest is read when the
 // sheet opens. One list that could not be read says so and leaves the others
@@ -44,6 +44,7 @@ Future<void> showCartSheet(BuildContext context) async {
   AzamanHaptics.selection();
   final open = await AzamanSheet.showPanel<void Function(BuildContext)>(
     context,
+    floating: true,
     builder: (sheet, scroll) =>
         CartSheet(scroll: scroll, onOpen: (go) => Navigator.of(sheet).pop(go)),
   );
@@ -66,8 +67,6 @@ class CartSheet extends ConsumerStatefulWidget {
 }
 
 class _CartSheetState extends ConsumerState<CartSheet> {
-  static const _earlierShown = 5;
-
   @override
   void initState() {
     super.initState();
@@ -130,12 +129,9 @@ class _CartSheetState extends ConsumerState<CartSheet> {
       for (final r in records)
         if (!r.over && !asked.contains(r.id)) r,
     ];
-    final earlier = [
-      for (final r in records)
-        if (r.over) r,
-    ];
+    final hasHistory = records.any((r) => r.over);
     final baskets = cart.isEmpty && saved.isEmpty;
-    final nothing = baskets && tasks.isEmpty && records.isEmpty;
+    final nothing = baskets && tasks.isEmpty && coming.isEmpty;
 
     Widget heading(String text) => Padding(
       padding: const EdgeInsets.fromLTRB(4, 18, 4, 8),
@@ -180,9 +176,13 @@ class _CartSheetState extends ConsumerState<CartSheet> {
         16,
         4,
         16,
-        24 + MediaQuery.paddingOf(context).bottom,
+        24 +
+            (widget.scroll == null
+                ? MediaQuery.paddingOf(context).bottom
+                : 0.0),
       ),
       children: [
+        if (widget.scroll != null) const AzSheetHandle(),
         Row(
           children: [
             Expanded(
@@ -204,7 +204,7 @@ class _CartSheetState extends ConsumerState<CartSheet> {
               key: const ValueKey('cart-see-all'),
               onPressed: () => _push(AzRoutes.ordersBookings),
               child: Text(
-                'See all',
+                hasHistory ? 'Earlier' : 'See all',
                 style: AzText.button.copyWith(color: colors.accent),
               ),
             ),
@@ -252,8 +252,6 @@ class _CartSheetState extends ConsumerState<CartSheet> {
           ),
         if (coming.isNotEmpty) heading('On the way'),
         for (final r in coming) record(r),
-        if (earlier.isNotEmpty) heading('Earlier'),
-        for (final r in earlier.take(_earlierShown)) record(r),
         if (reading) ...[
           if (nothing) const SizedBox(height: 18),
           for (var i = 0; i < (nothing ? 3 : 1); i++)
@@ -294,12 +292,14 @@ class _CartSheetState extends ConsumerState<CartSheet> {
                 ),
                 const SizedBox(height: 14),
                 Text(
-                  'Nothing here yet',
+                  hasHistory ? 'Your cart is empty' : 'Nothing here yet',
                   style: AzText.title.copyWith(color: colors.textPrimary),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'What you put in a basket, order or book shows here.',
+                  hasHistory
+                      ? 'Find past orders and bookings under Earlier.'
+                      : 'Your baskets and active bookings will appear here.',
                   textAlign: TextAlign.center,
                   style: AzText.body.copyWith(color: colors.textSecondary),
                 ),

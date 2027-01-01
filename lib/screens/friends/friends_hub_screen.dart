@@ -1,3 +1,4 @@
+import 'package:azaman/providers/hide_archive_provider.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FlutterView;
@@ -31,8 +32,8 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
-import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
@@ -131,7 +132,27 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   /// The one row left open by a swipe; opening another closes it.
   final ValueNotifier<String?> _openRow = ValueNotifier<String?>(null);
 
-  /// Archived chats show under their own row at the top of the list.
+  double _personalOffset = 0;
+  Offset? _pullStart;
+  final _pullDistance = ValueNotifier<double>(0);
+
+  void _toggleArchiveView() {
+    if (_isSearching) _toggleSearch();
+    _openRow.value = null;
+    if (!_showArchived && _inboxScroll.hasClients) {
+      _personalOffset = _inboxScroll.offset;
+    }
+    setState(() => _showArchived = !_showArchived);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_inboxScroll.hasClients || _channel != 0) return;
+      final position = _inboxScroll.position;
+      final target = _showArchived ? position.minScrollExtent : _personalOffset;
+      _inboxScroll.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+    });
+  }
+
   bool _showArchived = false;
 
   @override
@@ -181,6 +202,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _pullDistance.dispose();
     _searchController.dispose();
     _inboxScroll.removeListener(_onInboxScroll);
     _inboxScroll.dispose();
@@ -244,7 +266,10 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     if (_inboxScroll.hasClients && _inboxScroll.offset > 0) {
       _inboxScroll.jumpTo(0);
     }
-    setState(() => _channel = index);
+    setState(() {
+      _showArchived = false;
+      _channel = index;
+    });
   }
 
   Future<void> _pickAndCreateStory() async {
@@ -315,8 +340,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         : SystemUiOverlayStyle.dark;
 
     final inbox = AzBackLayer(
-      active: _isSearching,
-      onBack: _toggleSearch,
+      active: _isSearching || _showArchived,
+      onBack: _isSearching ? _toggleSearch : _toggleArchiveView,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlay.copyWith(statusBarColor: Colors.transparent),
         child: Scaffold(
@@ -479,6 +504,13 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final showWork = ref.watch(
       workEntriesProvider.select((places) => places.isNotEmpty),
     );
+    final hasArchive =
+        _channel == 0 &&
+        _entries(
+          provider,
+          ref.watch(groupListProvider).valueOrNull ?? const [],
+        ).any((e) => e.archived);
+    final hideArchive = ref.watch(hideArchiveProvider) != false;
     final colors = tone.upper;
     Widget circle({required IconData icon, double size = 20}) => Container(
       width: 40,
@@ -512,67 +544,61 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.only(right: 20),
-            child: Row(
-              children: [
-                // Like the marketplace: when the story rail collapses, its
-                // stack takes the title's place; tap it to open the rail.
-                Expanded(
-                  child: SizedBox(
-                    key: _titleSlotKey,
-                    height: StoryRailCompact.height,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        AnimatedBuilder(
-                          animation: _inboxScroll,
-                          builder: (context, child) {
-                            final p = StoryMorphOverlay.progressOf(
-                              _inboxScroll,
-                            );
-                            return Opacity(
-                              opacity: ((p - 0.5) / 0.5).clamp(0.0, 1.0),
-                              child: child,
-                            );
-                          },
-                          child: title,
-                        ),
-                        StoryRailCompact(
-                          onTap: _openRail,
-                          railOpen: _railOpenNotifier,
-                          reveal: _inboxScroll,
-                          inTitle: true,
-                        ),
-                      ],
+          SizedBox(
+            height: 48,
+            child: _buildSearchAndActions(
+              tone,
+              title: SizedBox(
+                key: _titleSlotKey,
+                height: StoryRailCompact.height,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AnimatedBuilder(
+                      animation: _inboxScroll,
+                      builder: (context, child) {
+                        final p = StoryMorphOverlay.progressOf(_inboxScroll);
+                        return Opacity(
+                          opacity: ((p - 0.5) / 0.5).clamp(0.0, 1.0),
+                          child: child,
+                        );
+                      },
+                      child: title,
                     ),
-                  ),
+                    StoryRailCompact(
+                      onTap: _openRail,
+                      railOpen: _railOpenNotifier,
+                      reveal: _inboxScroll,
+                      inTitle: true,
+                    ),
+                  ],
                 ),
-                if (!widget.inShell)
-                  Semantics(
-                    button: true,
-                    label: 'People',
-                    child: ScaleTap(
-                      onTap: _openPeople,
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          circle(icon: HugeIconsStroke.userMultiple),
-                          if (provider.pendingRequests.isNotEmpty)
-                            Positioned(
-                              top: -2,
-                              right: -2,
-                              child: ChatUnreadBadge(
-                                count: provider.pendingRequests.length,
-                                fontSize: 10,
-                                glow: false,
+              ),
+              people: widget.inShell
+                  ? null
+                  : Semantics(
+                      button: true,
+                      label: 'People',
+                      child: ScaleTap(
+                        onTap: _openPeople,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            circle(icon: HugeIconsStroke.userMultiple),
+                            if (provider.pendingRequests.isNotEmpty)
+                              Positioned(
+                                top: -2,
+                                right: -2,
+                                child: ChatUnreadBadge(
+                                  count: provider.pendingRequests.length,
+                                  fontSize: 10,
+                                  glow: false,
+                                ),
                               ),
-                            ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-              ],
             ),
           ),
           // The open story row: the row directly under the collapsed stories
@@ -586,11 +612,6 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
             dragScroll: _inboxScroll,
             child: _buildStoryRow(),
           ),
-          const SizedBox(height: 14),
-          Padding(
-            padding: const EdgeInsets.only(left: 20),
-            child: SizedBox(height: 48, child: _buildSearchAndActions(tone)),
-          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 10, 18, 0),
             child: Row(
@@ -600,9 +621,35 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                 Expanded(
                   child: Align(
                     alignment: Alignment.centerLeft,
-                    child: _channelButton(tone, _channel),
+                    child: _showArchived
+                        ? TextButton.icon(
+                            key: const ValueKey('inbox_archive_back'),
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              foregroundColor: colors.textPrimary,
+                            ),
+                            onPressed: _toggleArchiveView,
+                            icon: const Icon(HugeIconsStroke.arrowLeft01),
+                            label: const Text(
+                              'Archive',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          )
+                        : _channelButton(tone, _channel),
                   ),
                 ),
+                if (hasArchive && !hideArchive && !_showArchived)
+                  IconButton(
+                    key: const ValueKey('inbox_archived_row'),
+                    tooltip: 'Archive',
+                    onPressed: _toggleArchiveView,
+                    icon: Icon(
+                      HugeIconsSolid.archive02,
+                      color: colors.textPrimary,
+                      size: 20,
+                    ),
+                  ),
                 for (final index in [0, if (showWork) 1, 2])
                   if (index != _channel)
                     Padding(
@@ -620,78 +667,101 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   /// The search button and the action pills. Search grows over the pills in
   /// this one row; they stay laid out where they were, so closing it brings
   /// back the same row at the same place.
-  Widget _buildSearchAndActions(InboxTone tone) {
+  Widget _buildSearchAndActions(
+    InboxTone tone, {
+    required Widget title,
+    Widget? people,
+  }) {
     final actions = _visibleActions();
+    final motion = AzControlMotion.of(context, ref);
     return LayoutBuilder(
-      builder: (context, box) => TweenAnimationBuilder<double>(
-        tween: Tween(end: _isSearching ? 1.0 : 0.0),
-        duration: AzMotion.duration(context, const Duration(milliseconds: 220)),
-        curve: Curves.easeOutCubic,
-        builder: (context, t, _) {
-          final width = 48 + (box.maxWidth - 68) * t;
-          final pillsWidth = box.maxWidth - 48;
-          return Stack(
-            children: [
-              if (actions.isNotEmpty)
-                Positioned(
-                  left: width,
-                  right: 0,
-                  top: 0,
-                  bottom: 0,
+      builder: (context, box) {
+        final start = (box.maxWidth * .32).clamp(110.0, 140.0);
+        final end = people == null ? 6.0 : 52.0;
+        return TweenAnimationBuilder<double>(
+          tween: Tween(end: _isSearching ? 1.0 : 0.0),
+          duration: AzMotion.of(context).travel
+              ? motion.selection
+              : Duration.zero,
+          curve: motion.curve,
+          builder: (context, t, _) {
+            final left = start + (14 - start) * t;
+            final width = 48 + (box.maxWidth - 76) * t;
+            return Stack(
+              children: [
+                Positioned.fill(
                   child: IgnorePointer(
                     ignoring: _isSearching,
                     child: ExcludeSemantics(
                       excluding: _isSearching,
                       child: Opacity(
                         opacity: 1 - t,
-                        child: ClipRect(
-                          child: OverflowBox(
-                            alignment: Alignment.centerRight,
-                            minWidth: pillsWidth,
-                            maxWidth: pillsWidth,
-                            child: InboxActionPills(
-                              tone: tone,
-                              onAction: _onAction,
-                              actions: actions,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: start,
+                              height: 48,
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: title,
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 48),
+                            Expanded(
+                              child: actions.isEmpty
+                                  ? const SizedBox.shrink()
+                                  : InboxActionPills(
+                                      inHeader: true,
+                                      tone: tone,
+                                      onAction: _onAction,
+                                      actions: actions,
+                                    ),
+                            ),
+                            SizedBox(
+                              width: end,
+                              child: people == null
+                                  ? null
+                                  : Center(child: people),
+                            ),
+                          ],
                         ),
                       ),
                     ),
                   ),
                 ),
-              Positioned(
-                left: 0,
-                top: 0,
-                bottom: 0,
-                width: width,
-                child: TapRegion(
-                  groupId: _searchRegion,
-                  onTapOutside: (_) {
-                    if (_isSearching) _toggleSearch();
-                  },
-                  child: _isSearching && width >= 150
-                      ? _buildSearchField(tone)
-                      : IconButton.filled(
-                          key: const ValueKey('inbox_search_button'),
-                          tooltip: const [
-                            'Search chats, messages and people',
-                            'Search work chats',
-                            'Search marketplace chats',
-                          ][_channel],
-                          style: IconButton.styleFrom(
-                            backgroundColor: const Color(0xff47c6ff),
-                            foregroundColor: const Color(0xff08090c),
+                Positioned(
+                  left: left,
+                  top: 0,
+                  bottom: 0,
+                  width: width,
+                  child: TapRegion(
+                    groupId: _searchRegion,
+                    onTapOutside: (_) {
+                      if (_isSearching) _toggleSearch();
+                    },
+                    child: _isSearching && width >= 150
+                        ? _buildSearchField(tone)
+                        : IconButton.filled(
+                            key: const ValueKey('inbox_search_button'),
+                            tooltip: const [
+                              'Search chats, messages and people',
+                              'Search work chats',
+                              'Search marketplace chats',
+                            ][_channel],
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0xff47c6ff),
+                              foregroundColor: const Color(0xff08090c),
+                            ),
+                            onPressed: _startSearch,
+                            icon: const Icon(HugeIconsSolid.search01, size: 21),
                           ),
-                          onPressed: _startSearch,
-                          icon: const Icon(HugeIconsSolid.search01, size: 21),
-                        ),
+                  ),
                 ),
-              ),
-            ],
-          );
-        },
-      ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -854,71 +924,6 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
           ? () => _openEntry(e, startAction: ChatStartAction.send)
           : null,
       child: InboxRow(entry: e, onTap: () => _openEntry(e), onLongPress: null),
-    );
-  }
-
-  Widget _archivedRow(InboxTone tone, int count) {
-    final colors = tone.lower;
-    return Semantics(
-      button: true,
-      label: _showArchived
-          ? 'Archived, $count. Tap to hide'
-          : 'Archived, $count. Tap to show',
-      excludeSemantics: true,
-      child: InkWell(
-        key: const ValueKey('inbox_archived_row'),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          setState(() => _showArchived = !_showArchived);
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AzSpace.lg + 4,
-            vertical: 12,
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: InboxRow.avatarSize,
-                child: Icon(
-                  HugeIconsSolid.archive02,
-                  size: 22,
-                  color: colors.textSecondary,
-                ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text(
-                  'Archived',
-                  style: TextStyle(
-                    color: colors.textPrimary,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Text(
-                '$count',
-                style: TextStyle(
-                  color: colors.textSecondary,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(width: 6),
-              AnimatedRotation(
-                turns: _showArchived ? 0.5 : 0,
-                duration: MotionTokens.standard,
-                child: Icon(
-                  HugeIconsStroke.arrowDown01,
-                  size: 20,
-                  color: colors.textTertiary,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1100,9 +1105,73 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
       onRefresh: () async {
         await _contextInboxes[_channel]?.currentState?.refresh();
       },
-      child: InboxRailViewport(
-        controller: _inboxScroll,
-        child: _buildInboxScroll(tone, entries, travel, loading),
+      child: Listener(
+        onPointerDown: (e) {
+          _pullStart =
+              _channel == 0 &&
+                  !_showArchived &&
+                  !_isSearching &&
+                  entries.any((item) => item.archived) &&
+                  _inboxScroll.hasClients &&
+                  _inboxScroll.offset <=
+                      _inboxScroll.position.minScrollExtent + 1
+              ? e.position
+              : null;
+        },
+        onPointerMove: (e) {
+          final start = _pullStart;
+          if (start == null) return;
+          final delta = e.position - start;
+          if (delta.dx.abs() > 20 && delta.dx.abs() > delta.dy) {
+            _pullStart = null;
+            _pullDistance.value = 0;
+          } else {
+            _pullDistance.value = (delta.dy / 96).clamp(0, 1);
+          }
+        },
+        onPointerCancel: (_) {
+          _pullStart = null;
+          _pullDistance.value = 0;
+        },
+        onPointerUp: (_) {
+          final reveal = _pullStart != null && _pullDistance.value >= 1;
+          _pullStart = null;
+          _pullDistance.value = 0;
+          if (reveal) {
+            HapticFeedback.selectionClick();
+            _toggleArchiveView();
+          }
+        },
+        child: ValueListenableBuilder<double>(
+          valueListenable: _pullDistance,
+          child: InboxRailViewport(
+            controller: _inboxScroll,
+            child: _buildInboxScroll(tone, entries, travel, loading),
+          ),
+          builder: (context, p, child) => Stack(
+            fit: StackFit.expand,
+            children: [
+              if (p > 0)
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: Opacity(
+                    opacity: p,
+                    child: Text(
+                      p >= 1 ? 'Release for Archive' : 'Archive',
+                      style: TextStyle(color: tone.lower.textPrimary),
+                    ),
+                  ),
+                ),
+              Transform.translate(
+                offset: Offset(
+                  0,
+                  travel ? 36 * Curves.easeOut.transform(p) : 0,
+                ),
+                child: child,
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1203,11 +1272,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   ) {
     final active = [
       for (final e in entries)
-        if (!e.archived) e,
-    ];
-    final archived = [
-      for (final e in entries)
-        if (e.archived) e,
+        if (e.archived == _showArchived) e,
     ];
     return CustomScrollView(
       key: const ValueKey('inbox_scroll'),
@@ -1262,16 +1327,11 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     ),
                   )
                 else ...[
-                  if (archived.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: _archivedRow(tone, archived.length),
-                    ),
-                  if (archived.isNotEmpty && _showArchived)
-                    SliverList.builder(
-                      itemCount: archived.length,
-                      itemBuilder: (context, i) => _row(archived[i]),
-                    ),
-                  if (active.isEmpty && archived.isEmpty)
+                  if (_showArchived && active.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: Center(child: Text('No archived chats')),
+                    )
+                  else if (active.isEmpty)
                     SliverFillRemaining(
                       hasScrollBody: false,
                       // The centred sliver also counts the rail before its
@@ -1356,12 +1416,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     FriendProvider provider,
     List<GroupSummary> groups,
   ) {
-    final currentUsername = ref.read(authProvider).user?.username ?? '';
+    final member = ref.read(authProvider).user;
+    final currentUsername = member?.username ?? '';
+    final currentId = int.tryParse(member?.id ?? '');
     final list = <InboxEntry>[
       for (final f in provider.friends)
         InboxEntry.fromFriend(f, currentUsername: currentUsername),
       for (final g in groups)
-        InboxEntry.fromGroup(g, currentUsername: currentUsername),
+        InboxEntry.fromGroup(
+          g,
+          currentUsername: currentUsername,
+          currentUserId: currentId,
+        ),
     ]..sort(InboxEntry.compare);
     return list;
   }

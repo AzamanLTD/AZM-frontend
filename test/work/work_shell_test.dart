@@ -25,6 +25,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_shell_screen.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart' show ToneSeam;
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 import '../support/fixed_tier_support.dart';
@@ -918,6 +919,12 @@ void main() {
         final dock = find.byKey(const ValueKey('work-tab-Me'));
         final top = tester.getTopLeft(sheet).dy;
         final anchor = tester.widget<ToneTide>(header);
+        final join = find.byKey(const ValueKey('work-tone-seam'));
+        final seam = tester.widget<ToneSeam>(join);
+        expect(seam.upper, anchor.upper);
+        expect(seam.lower, anchor.lower);
+        expect(tester.getBottomLeft(join).dy, closeTo(top, .01));
+        expect(tester.getSize(join).width, tester.getSize(sheet).width);
         expect(anchor.anchor, isTrue);
         expect(tester.getBottomLeft(header).dy, closeTo(top, .01));
         expect(tester.widget<ToneTide>(sheet).lower, anchor.lower);

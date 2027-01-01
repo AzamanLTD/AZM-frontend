@@ -1,3 +1,5 @@
+import 'package:azaman/widgets/chat/chat_emoji.dart';
+import 'package:azaman/widgets/chat/message_input_style.dart';
 // =============================================================================
 // GROUP CREATE SCREEN  (Master Sprint, 2026-05-27)
 // =============================================================================
@@ -24,7 +26,7 @@ class GroupCreateScreen extends ConsumerStatefulWidget {
 }
 
 class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
-  final _name = TextEditingController();
+  final _name = PersonNameController();
   final _desc = TextEditingController();
   bool _busy = false;
   bool _uploading = false;
@@ -158,7 +160,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                         : Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(23),
                     ),
                     elevation: 0,
                   ),
@@ -199,7 +201,6 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
                 decoration: BoxDecoration(
                   color: colors.card,
                   borderRadius: BorderRadius.circular(26),
-                  border: Border.all(color: colors.divider),
                 ),
                 child: Icon(
                   HugeIconsStroke.camera01,
@@ -213,7 +214,7 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
 
   Widget _peopleField(AzamanColors colors) => InkWell(
     key: const ValueKey('group-create-people'),
-    borderRadius: BorderRadius.circular(12),
+    borderRadius: BorderRadius.circular(23),
     onTap: _busy ? null : _choosePeople,
     child: Container(
       width: double.infinity,
@@ -221,13 +222,12 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.divider),
+        borderRadius: BorderRadius.circular(23),
       ),
       child: Row(
         children: [
           Expanded(
-            child: Text(
+            child: personLabel(
               _people.isEmpty
                   ? 'Choose friends. You can also add people later.'
                   : [for (final p in _people) p.name].join(', '),
@@ -267,24 +267,22 @@ class _GroupCreateScreenState extends ConsumerState<GroupCreateScreen> {
     int maxLines = 1,
   }) {
     return Container(
+      constraints: const BoxConstraints(minHeight: 48),
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.divider),
+        borderRadius: BorderRadius.circular(23),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+      alignment: Alignment.centerLeft,
       child: TextField(
         controller: c,
         maxLines: maxLines,
-        style: TextStyle(
-          color: colors.textPrimary,
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-        ),
-        decoration: InputDecoration(
-          border: InputBorder.none,
-          hintText: hint,
-          hintStyle: TextStyle(color: colors.textTertiary, fontSize: 13),
+        textCapitalization: c == _name
+            ? TextCapitalization.words
+            : TextCapitalization.sentences,
+        style: messageInputStyle(colors.textPrimary),
+        decoration: messageInputDecoration(
+          hintColor: colors.textTertiary,
+          hint: hint ?? '',
         ),
       ),
     );

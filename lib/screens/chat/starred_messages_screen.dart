@@ -5,6 +5,8 @@
 // A tap opens the conversation; the star takes it off the list.
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -25,15 +27,77 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 
-class StarredMessagesScreen extends ConsumerStatefulWidget {
-  const StarredMessagesScreen({super.key});
+class StarredMessagesScreen extends ConsumerWidget {
+  const StarredMessagesScreen({super.key, this.now = DateTime.now});
+
+  final DateTime Function() now;
 
   @override
-  ConsumerState<StarredMessagesScreen> createState() =>
-      _StarredMessagesScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A pending fetch or unstar belongs to the account that started it.
+    final owner = ref.watch(authProvider.select((auth) => auth.user?.id));
+    return _MemberStars(key: ValueKey(owner), now: now);
+  }
 }
 
-class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
+class _MemberStars extends ConsumerStatefulWidget {
+  const _MemberStars({required super.key, required this.now});
+  final DateTime Function() now;
+
+  @override
+  ConsumerState<_MemberStars> createState() => _StarredMessagesScreenState();
+}
+
+class _StarredMessagesScreenState extends ConsumerState<_MemberStars>
+    with WidgetsBindingObserver {
+  Timer? _expiry;
+
+  // No deadline means a lasting record. A supplied but unreadable deadline
+  // must never turn a disappearing message into a permanent one.
+  DateTime? _deadline(Map<String, dynamic> msg) {
+    final raw = msg['expiresAt'];
+    if (raw == null) return null;
+    return DateTime.tryParse('$raw') ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  }
+
+  bool _expired(Map<String, dynamic> msg) {
+    final deadline = _deadline(msg);
+    return deadline != null && !deadline.isAfter(widget.now());
+  }
+
+  void _prune() {
+    _expiry?.cancel();
+    final now = widget.now();
+    DateTime? next;
+    _starred.removeWhere((msg) {
+      final deadline = _deadline(msg);
+      if (deadline == null) return false;
+      if (!deadline.isAfter(now)) return true;
+      if (next == null || deadline.isBefore(next!)) next = deadline;
+      return false;
+    });
+    if (next == null) return;
+    final delay = next!.difference(now);
+    // Browser timers cannot represent arbitrary multi-week waits.
+    _expiry = Timer(
+      delay > const Duration(days: 1) ? const Duration(days: 1) : delay,
+      () => setState(_prune),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) setState(_prune);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _expiry?.cancel();
+    super.dispose();
+  }
+
   List<Map<String, dynamic>> _starred = [];
   bool _isLoading = true;
 
@@ -43,6 +107,7 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadStarred();
     // A friend's chat is opened by what the friends list knows of it.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -55,37 +120,54 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
   Future<void> _loadStarred() async {
     try {
       final results = await MessageActionService.getStarredMessages();
-      if (mounted)
+      if (mounted) {
         setState(() {
           _starred = results;
+          _prune();
           _isLoading = false;
           _error = null;
         });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _isLoading = false;
+        _prune();
         _error = plainError(e);
       });
     }
   }
 
-  void _unstar(int index) async {
-    final msg = _starred[index];
+  void _unstar(Map<String, dynamic> msg) async {
+    final index = _starred.indexOf(msg);
+    if (index < 0 || _expired(msg)) {
+      setState(_prune);
+      return;
+    }
     final context = msg['context'] as String? ?? 'direct';
     final id = msg['id'] as String?;
 
     if (id == null) return;
 
     // Optimistic removal
-    setState(() => _starred.removeAt(index));
+    setState(() {
+      _starred.removeAt(index);
+      _prune();
+    });
 
     try {
       await MessageActionService.toggleStar(context: context, messageId: id);
     } catch (e) {
       // Revert on failure, and say so: the star came back.
-      if (!mounted) return;
-      setState(() => _starred.insert(index.clamp(0, _starred.length), msg));
+      if (!mounted || _expired(msg)) return;
+      setState(() {
+        if (!_starred.any(
+          (m) => m['id'] == id && m['context'] == msg['context'],
+        )) {
+          _starred.insert(index.clamp(0, _starred.length), msg);
+        }
+        _prune();
+      });
       ScaffoldMessenger.of(
         this.context,
       ).showSnackBar(azMessage('Still starred. ${plainError(e)}'));
@@ -123,7 +205,13 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
         messageId: msg['id']?.toString(),
       );
     }
-    return () => pushWithVerticalTransition(context, page);
+    return () {
+      if (_expired(msg) || !_starred.contains(msg)) {
+        setState(_prune);
+        return;
+      }
+      pushWithVerticalTransition(context, page);
+    };
   }
 
   @override
@@ -187,7 +275,7 @@ class _StarredMessagesScreenState extends ConsumerState<StarredMessagesScreen> {
                         ref.watch(authProvider.select((a) => a.user?.id)),
                     chat: _chatName(msg),
                     onOpen: _opens(msg),
-                    onUnstar: () => _unstar(index),
+                    onUnstar: () => _unstar(msg),
                   );
                 },
               ),
@@ -279,11 +367,9 @@ class _StarredItem extends StatelessWidget {
     final diff = now.difference(dt);
     if (diff.inDays == 0) {
       return '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
-    } else if (diff.inDays == 1)
-      return 'Yesterday';
-    else if (diff.inDays < 7)
-      return '${diff.inDays}d';
-    else
-      return '${dt.day}/${dt.month}';
+    }
+    if (diff.inDays == 1) return 'Yesterday';
+    if (diff.inDays < 7) return '${diff.inDays}d';
+    return '${dt.day}/${dt.month}';
   }
 }

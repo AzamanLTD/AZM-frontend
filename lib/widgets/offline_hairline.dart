@@ -10,6 +10,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_motion.dart';
 
 class OfflineHairline extends StatelessWidget {
   final bool offline;
@@ -26,6 +27,7 @@ class OfflineHairline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AzMotion.tokens(context);
     final bool visible = offline || justReconnected;
     final Color background = offline
         ? const Color(0xFFFFF3D6)
@@ -38,15 +40,15 @@ class OfflineHairline extends StatelessWidget {
         : 'Back online';
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: AzMotion.duration(context, tokens.base),
+      curve: tokens.decelerate,
       height: visible ? height : 0,
       width: double.infinity,
       color: visible ? background : Colors.transparent,
       alignment: Alignment.center,
       child: ClipRect(
         child: AnimatedOpacity(
-          duration: const Duration(milliseconds: 180),
+          duration: AzMotion.duration(context, tokens.fast),
           opacity: visible ? 1 : 0,
           child: Text(
             label,

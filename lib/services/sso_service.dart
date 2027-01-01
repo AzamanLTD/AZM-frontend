@@ -46,6 +46,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:azaman/services/account_setup_check.dart';
 
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -316,6 +317,11 @@ class SsoService {
       );
     }
     final user = User.fromJson({...u, 'token': token});
+    if (u['onboardingCompleted'] == true) {
+      await PendingIdentity.clear(user.id);
+    } else if (u['identityRequired'] == true || data['isNewUser'] == true) {
+      await PendingIdentity.remember(user.id, u);
+    }
     final ssoRefreshToken = data['refreshToken'] ?? nested['refreshToken'];
     ApiClient.sessionChanged();
     await _storage.delete(key: 'refresh_token');

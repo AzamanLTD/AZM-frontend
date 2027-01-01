@@ -16,6 +16,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -290,6 +291,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
   }
 
   Widget _controlRow(AzamanColors colors) {
+    final motion = AzControlMotion.of(context, ref);
     return SizedBox(
       height: math.max(
         48.0,
@@ -310,7 +312,8 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
                   if (_hasSearched) _fire();
                 },
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: motion.selection,
+                  curve: motion.curve,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 7,
@@ -343,7 +346,8 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
               if (_hasSearched) _fire();
             },
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: motion.selection,
+              curve: motion.curve,
               margin: const EdgeInsets.only(right: 8),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
@@ -382,7 +386,8 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
           GestureDetector(
             onTap: _openFilters,
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
+              duration: motion.selection,
+              curve: motion.curve,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
                 color: !_filters.isEmpty ? colors.accentSurface : colors.card,

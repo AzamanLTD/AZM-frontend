@@ -183,13 +183,11 @@ List<CartRecord> cartRecords({
 
 CartRecord _order(Map<String, dynamic> o, EditionMoney money) {
   final business = o['businessProfile'];
-  final product = o['product'];
   final name = business is Map
       ? '${business['businessName'] ?? ''}'.trim()
       : '';
-  final thing = product is Map
-      ? '${product['name'] ?? product['title'] ?? ''}'.trim()
-      : '';
+  // A placed order is a tracking reference, never another product line.
+  final reference = o['orderRef']?.toString().trim() ?? '';
   final status = '${o['status'] ?? ''}'.toUpperCase();
   final stage = o['shopStage']?.toString();
   final moving =
@@ -206,7 +204,7 @@ CartRecord _order(Map<String, dynamic> o, EditionMoney money) {
   return CartRecord(
     id: id,
     name: name.isEmpty ? 'A store' : name,
-    what: thing.isEmpty ? '${o['orderRef'] ?? 'Order'}' : thing,
+    what: reference.isEmpty ? 'Order' : reference,
     state: o['awaitingShop'] == true && status == 'AWAITING_PAYMENT'
         ? 'Waiting for shop'
         : moving
@@ -216,7 +214,14 @@ CartRecord _order(Map<String, dynamic> o, EditionMoney money) {
       o,
       (usdc) => money.amount(usdc: usdc, isGhs: false),
     ),
-    over: const {'COMPLETED', 'CANCELLED', 'REFUNDED'}.contains(status),
+    over:
+        const {
+          'COMPLETED',
+          'CANCELLED',
+          'REFUNDED',
+          'FULFILLED',
+        }.contains(status) ||
+        (stage == 'HANDED_OVER' && status == 'PAID'),
     problem: problem,
     testing: business is Map && business['isTesting'] == true,
     at: DateTime.tryParse('${o['createdAt']}'),

@@ -21,6 +21,7 @@ import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/widgets/az_avatar.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_loading.dart';
 
@@ -69,10 +70,15 @@ Future<List<GroupPerson>> loadGroupFriends() async {
       if (row['blockedByMe'] == true) continue;
       final person = row['friend'] as Map;
       final id = int.tryParse('${person['id']}');
-      if (id == null) continue;
+      if (id == null || id <= 0) continue;
+      final nickname = row['nickname'] is String
+          ? (row['nickname'] as String).trim()
+          : '';
       found[id] = GroupPerson(
         userId: id,
-        name: (person['displayName'] ?? person['username'] ?? '—').toString(),
+        name: nickname.isNotEmpty
+            ? nickname
+            : (person['displayName'] ?? person['username'] ?? '—').toString(),
         imageUrl: person['profilePictureUrl']?.toString(),
       );
     }
@@ -164,6 +170,7 @@ class _GroupPeoplePickerState extends ConsumerState<_GroupPeoplePicker> {
     final colors = ref.watch(themeProvider).colors;
     final query = _query.trim().toLowerCase();
     final phone = _phone;
+    final selected = _chosen.values.toList(growable: false);
     final shown = [
       for (final p in _friends ?? const <GroupPerson>[])
         if (p.name.toLowerCase().contains(query)) p,
@@ -212,6 +219,67 @@ class _GroupPeoplePickerState extends ConsumerState<_GroupPeoplePicker> {
                         ),
                       ),
                       const SizedBox(height: AzSpace.sm),
+                      if (_chosen.isNotEmpty)
+                        SizedBox(
+                          height:
+                              24 +
+                              MediaQuery.textScalerOf(
+                                context,
+                              ).scale(14).clamp(24, double.infinity),
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: selected.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 6),
+                            itemBuilder: (_, i) {
+                              final person = selected[i];
+                              return TextButton.icon(
+                                key: ValueKey('group-unpick-${person.userId}'),
+                                onPressed: () => setState(
+                                  () => _chosen.remove(person.userId),
+                                ),
+                                style: TextButton.styleFrom(
+                                  foregroundColor: colors.textPrimary,
+                                  backgroundColor: colors.softSurface,
+                                  minimumSize: const Size(48, 48),
+                                ),
+                                icon: AzAvatar(
+                                  name: person.name,
+                                  imageUrl: person.imageUrl,
+                                  size: 24,
+                                ),
+                                label: Semantics(
+                                  label: 'Remove ${person.name}',
+                                  excludeSemantics: true,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 152,
+                                        ),
+                                        child: personLabel(
+                                          person.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: colors.textPrimary,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      const Icon(
+                                        HugeIconsStroke.cancel01,
+                                        size: 16,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
                       if (phone != null)
                         ListTile(
                           key: const ValueKey('group-people-phone'),
@@ -283,7 +351,7 @@ class _GroupPeoplePickerState extends ConsumerState<_GroupPeoplePicker> {
                         name: person.name,
                         size: 44,
                       ),
-                      title: Text(
+                      title: personLabel(
                         person.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,

@@ -10,6 +10,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -42,8 +43,8 @@ Future<bool> showOwnStoryMenu(
   final messenger = ScaffoldMessenger.maybeOf(context);
   final chosen = await AzamanSheet.showWhisper<String>(
     context,
-    builder: (_) => _OwnMenu([
-      const _Choice('delete', 'Delete story', HugeIconsStroke.delete02),
+    builder: (_) => const _OwnMenu([
+      _Choice('delete', 'Delete story', HugeIconsStroke.delete02),
     ]),
   );
   if (chosen == null || !context.mounted) return false;
@@ -290,7 +291,7 @@ class _ViewersList extends ConsumerWidget {
             name: person.name,
             size: 44,
           ),
-          title: Text(
+          title: personLabel(
             person.name.isEmpty ? '—' : person.name,
             style: AzText.bodyL.copyWith(color: colors.textPrimary),
           ),
@@ -303,7 +304,7 @@ class _ViewersList extends ConsumerWidget {
               : Text(
                   person.reaction!,
                   semanticsLabel: 'Reacted ${person.reaction}',
-                  style: const TextStyle(fontSize: 22),
+                  style: nativeEmojiStyle.copyWith(fontSize: 22),
                 ),
         );
       },

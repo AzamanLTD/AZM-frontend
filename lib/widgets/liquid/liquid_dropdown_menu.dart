@@ -30,6 +30,8 @@ class LiquidDropdownMenu extends StatefulWidget {
   final AzamanColors colors;
   final double size;
   final String semanticLabel;
+  final Widget? trigger;
+  final VoidCallback? onOpening;
 
   /// Draws the + trigger as a round glass button (the chat composer's own
   /// shape) instead of the outlined circle. Off by default.
@@ -41,6 +43,8 @@ class LiquidDropdownMenu extends StatefulWidget {
     required this.colors,
     this.size = kLiquidMinTapTarget, // 44, was 36
     this.semanticLabel = 'Attachments',
+    this.trigger,
+    this.onOpening,
     this.glass = false,
   });
 
@@ -93,6 +97,7 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
       gap: _panelGap,
     );
 
+    widget.onOpening?.call();
     AzamanHaptics.toggle();
     _entry = OverlayEntry(
       builder: (_) => Directionality(
@@ -107,6 +112,7 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
           reduced: liquidReducedMotion(context),
           onClose: _close,
           glass: widget.glass,
+          trigger: widget.trigger,
         ),
       ),
     );
@@ -153,7 +159,9 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
         button: true,
         expanded: _isOpen,
         label: widget.semanticLabel,
-        hint: _isOpen ? 'Close attachment menu' : 'Open attachment menu',
+        hint: widget.trigger == null
+            ? (_isOpen ? 'Close attachment menu' : 'Open attachment menu')
+            : (_isOpen ? 'Close menu' : 'Open menu'),
         child: GestureDetector(
           key: _anchorKey,
           onTap: _toggle,
@@ -165,6 +173,7 @@ class _LiquidDropdownMenuState extends State<LiquidDropdownMenu>
               child: AnimatedBuilder(
                 animation: _c,
                 builder: (_, __) =>
+                    widget.trigger ??
                     _triggerFace(c, side, _c.value, glass: widget.glass),
               ),
             ),
@@ -216,6 +225,7 @@ class _LiquidPanelOverlay extends StatelessWidget {
   final PanelPlacement placement;
   final bool reduced;
   final VoidCallback onClose;
+  final Widget? trigger;
   final bool glass;
 
   const _LiquidPanelOverlay({
@@ -227,6 +237,7 @@ class _LiquidPanelOverlay extends StatelessWidget {
     required this.placement,
     required this.reduced,
     required this.onClose,
+    required this.trigger,
     this.glass = false,
   });
 
@@ -300,9 +311,19 @@ class _LiquidPanelOverlay extends StatelessWidget {
                 return Transform(
                   alignment: Alignment.topLeft,
                   transform: Matrix4.identity()
-                    ..translate(placement.origin.dx, placement.origin.dy)
-                    ..scale(scale, scale)
-                    ..translate(-placement.origin.dx, -placement.origin.dy),
+                    ..translateByDouble(
+                      placement.origin.dx,
+                      placement.origin.dy,
+                      0,
+                      1,
+                    )
+                    ..scaleByDouble(scale, scale, 1, 1)
+                    ..translateByDouble(
+                      -placement.origin.dx,
+                      -placement.origin.dy,
+                      0,
+                      1,
+                    ),
                   child: LiquidReveal(
                     opacity: ((t - 0.18) / 0.25).clamp(0.0, 1.0),
                     child: child!,
@@ -343,7 +364,7 @@ class _LiquidPanelOverlay extends StatelessWidget {
                 final t = reduced ? 1.0 : controller.value;
                 final side = anchor.width;
                 return Center(
-                  child: _triggerFace(colors, side, t, glass: glass),
+                  child: trigger ?? _triggerFace(colors, side, t, glass: glass),
                 );
               },
             ),

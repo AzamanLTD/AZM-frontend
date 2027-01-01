@@ -203,6 +203,7 @@ class NotificationRow extends StatelessWidget {
     return _swiping(
       id: n.id,
       plan: plan,
+      quickClear: NotificationSwipePlanner.offersUndo(n),
       openRow: openRow,
       onAction: onAction,
       child: Semantics(
@@ -473,6 +474,7 @@ class NotificationStackRow extends StatelessWidget {
 /// The row's swipe buttons, or just the row when it has none.
 Widget _swiping({
   required String id,
+  bool quickClear = false,
   required NotificationSwipePlan plan,
   required ValueNotifier<String?>? openRow,
   required void Function(NotificationSwipeAction action) onAction,
@@ -489,6 +491,7 @@ Widget _swiping({
   return AzSwipeRow(
     key: ValueKey('notification-swipe-row-$id'),
     rowId: id,
+    endCommitLimit: quickClear && plan.end.length == 1 ? 112 : null,
     openRow: openRow,
     closeKeyPrefix: 'notification_swipe_close_',
     start: plan.start == null ? null : swipe(plan.start!),

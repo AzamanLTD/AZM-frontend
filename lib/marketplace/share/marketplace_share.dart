@@ -19,7 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/store_price.dart' show cediPesewas;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/router/pending_deep_link.dart'
-    show collectionLocation, kAzamanLinkBase, validDepartureId;
+    show collectionLocation, kAzamanLinkBase, storefrontLink, validDepartureId;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/utils/az_money.dart';
@@ -108,6 +108,28 @@ class MarketplaceShare {
       ].join(' \u00b7 '),
       link: '$kAzamanLinkBase/ride/$id',
     );
+  }
+
+  /// A chat action needs a plain store address in the message itself. A
+  /// sender-provided preview cannot create an action or change its destination.
+  static String? storeTarget({
+    String? mediaUrl,
+    String? content,
+    String? previewUrl,
+  }) {
+    final link = (mediaUrl ?? content)?.trim();
+    if (link == null || link.isEmpty) return null;
+    if (content != null &&
+        content.trim().isNotEmpty &&
+        content.trim() != link) {
+      return null;
+    }
+    if (previewUrl != null && previewUrl.trim() != link) return null;
+    final path = storefrontLink(link);
+    if (path == null || Uri.parse(link).path != path) return null;
+    final id = path.split('/').last;
+    if (!RegExp(r'^BIZ-[a-zA-Z0-9_-]+$').hasMatch(id)) return null;
+    return id;
   }
 
   static MarketplaceShare? store(BusinessProfile business) {

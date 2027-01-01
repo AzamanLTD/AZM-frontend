@@ -26,8 +26,14 @@ String? extractUrl(String text) => firstWebLink(text)?.uri.toString();
 class InlineLinkPreview extends StatefulWidget {
   final String text;
   final bool isMe;
+  final bool joined;
 
-  const InlineLinkPreview({super.key, required this.text, required this.isMe});
+  const InlineLinkPreview({
+    super.key,
+    required this.text,
+    required this.isMe,
+    this.joined = false,
+  });
 
   @override
   State<InlineLinkPreview> createState() => _InlineLinkPreviewState();
@@ -132,11 +138,18 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
         child: Container(
           key: const ValueKey('chat_link_card'),
           width: 260,
-          margin: const EdgeInsets.only(top: 8),
+          margin: widget.joined
+              ? const EdgeInsets.only(bottom: 2)
+              : const EdgeInsets.only(top: 8),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
             color: colors.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: widget.joined
+                ? const BorderRadius.vertical(
+                    top: Radius.circular(18),
+                    bottom: Radius.circular(6),
+                  )
+                : BorderRadius.circular(12),
           ),
           child: Row(
             children: [

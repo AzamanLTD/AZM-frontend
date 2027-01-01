@@ -29,7 +29,8 @@ double? standaloneEmojiSize(String source) {
   };
 }
 
-const _nativeEmoji = TextStyle(
+/// Shared by single-glyph controls and mixed text in stories and chats.
+const nativeEmojiStyle = TextStyle(
   fontFamily: 'Apple Color Emoji',
   fontFamilyFallback: ['Noto Color Emoji', 'Segoe UI Emoji'],
   fontWeight: FontWeight.normal,
@@ -48,7 +49,10 @@ TextSpan chatGlyphs(String source) {
         spans.add(TextSpan(text: source.substring(start, offset)));
       }
       spans.add(
-        TextSpan(text: cluster == '❤' ? '❤️' : cluster, style: _nativeEmoji),
+        TextSpan(
+          text: cluster == '❤' ? '❤️' : cluster,
+          style: nativeEmojiStyle,
+        ),
       );
       start = offset + cluster.length;
     }
@@ -85,4 +89,38 @@ Text personLabel(
     overflow: overflow,
     semanticsLabel: name,
   );
+}
+
+/// Unlike static labels, editable text must preserve the exact UTF-16 offsets
+/// reported by the keyboard. Never add presentation selectors while editing.
+class PersonNameController extends TextEditingController {
+  PersonNameController({super.text});
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    if (!_picture.hasMatch(text) ||
+        (withComposing &&
+            value.isComposingRangeValid &&
+            !value.composing.isCollapsed)) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    return TextSpan(
+      style: style,
+      children: [
+        for (final cluster in text.characters)
+          TextSpan(
+            text: cluster,
+            style: _colour(cluster) ? nativeEmojiStyle : null,
+          ),
+      ],
+    );
+  }
 }

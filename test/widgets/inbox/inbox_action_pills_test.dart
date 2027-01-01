@@ -12,6 +12,7 @@ import 'package:azaman/widgets/inbox/inbox_tone.dart';
 Future<void> _pump(
   WidgetTester tester, {
   required double width,
+  bool inHeader = false,
   List<InboxAction> actions = InboxAction.values,
 }) async {
   tester.view.physicalSize = Size(width, 640);
@@ -24,6 +25,7 @@ Future<void> _pump(
           tone: InboxTone.of(ThemeProvider()),
           onAction: (_) {},
           actions: actions,
+          inHeader: inHeader,
         ),
       ),
     ),
@@ -43,6 +45,15 @@ void _assistiveNavigation(WidgetTester tester) {
 }
 
 void main() {
+  testWidgets('Send and Request fit the narrowest chat header', (t) async {
+    await _pump(t, width: 110, inHeader: true);
+    for (final action in ['send', 'request']) {
+      final rect = t.getRect(find.byKey(ValueKey('inbox_action_$action')));
+      expect(rect.width, greaterThanOrEqualTo(48));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(110));
+    }
+  });
   testWidgets('a row that does not fit runs on in both directions', (
     tester,
   ) async {

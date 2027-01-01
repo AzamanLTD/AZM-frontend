@@ -1,5 +1,7 @@
 // Searching in the chat list finds chats by name, messages by their words and
 // people to add, and opens each in its own place.
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:azaman/providers/hide_archive_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
@@ -7,11 +9,13 @@ import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/friends/friends_hub_screen.dart';
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/visual/az_tier.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/chat_server_fake.dart';
+import '../../support/fixed_tier_support.dart';
 
 class _People extends FriendProvider {
   _People(super.ref) {
@@ -105,7 +109,7 @@ void main() {
     }
   }
 
-  Future<void> search(WidgetTester tester, String words) async {
+  Future<void> openHub(WidgetTester tester, {AzTier? tier}) async {
     tester.view
       ..physicalSize = const Size(390, 844)
       ..devicePixelRatio = 1;
@@ -113,6 +117,7 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (tier != null) fixedTier(tier),
           authProvider.overrideWith((ref) => SignedInMember()),
           friendProvider.overrideWith((ref) => people = _People(ref)),
           storyFeedProvider.overrideWith((ref) => _Feed()),
@@ -122,6 +127,25 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 1500));
+    await settle(tester);
+  }
+
+  testWidgets(
+    'Still expands inbox search immediately without moving the field',
+    (tester) async {
+      await openHub(tester, tier: AzTier.still);
+      await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
+      await tester.pump();
+      final field = find.byKey(const ValueKey('inbox_search_field'));
+      final first = tester.getRect(field);
+      expect(first.width, greaterThan(240));
+      await settle(tester);
+      expect(tester.getRect(field), first);
+    },
+  );
+
+  Future<void> search(WidgetTester tester, String words) async {
+    await openHub(tester);
     await tester.tap(find.byKey(const ValueKey('inbox_search_button')));
     await settle(tester);
     await tester.enterText(find.byType(TextField), words);
@@ -132,6 +156,62 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
   }
+
+  testWidgets('Hidden Archive stays reachable after reopening Chats', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(() => SharedPreferences.setMockInitialValues({}));
+    await openHub(tester);
+    final scope = ProviderScope.containerOf(
+      tester.element(find.byType(FriendsHubScreen)),
+      listen: false,
+    );
+    await scope.read(hideArchiveProvider.notifier).set(true);
+    await end(tester);
+    await openHub(tester);
+    expect(find.byKey(const ValueKey('inbox_archived_row')), findsNothing);
+    await tester.drag(
+      find.byKey(const ValueKey('inbox_scroll')),
+      const Offset(0, 142),
+    );
+    await settle(tester);
+    expect(find.text('Kofi Mensah'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('inbox_archive_back')));
+    await settle(tester);
+    expect(find.text('Big Sis'), findsOneWidget);
+    expect(find.byKey(const ValueKey('inbox_archived_row')), findsNothing);
+    await end(tester);
+  });
+  testWidgets(
+    'Archive has its own list and returns to Personal after a deliberate pull',
+    (tester) async {
+      await openHub(tester);
+      final list = find.byKey(const ValueKey('inbox_scroll'));
+      final archive = find.byKey(const ValueKey('inbox_archived_row'));
+      final back = find.byKey(const ValueKey('inbox_archive_back'));
+      expect(archive, findsOneWidget);
+      expect(find.text('Big Sis'), findsOneWidget);
+      expect(find.text('Kofi Mensah'), findsNothing);
+      await tester.drag(list, const Offset(0, 44));
+      await settle(tester);
+      expect(back, findsNothing);
+      await tester.drag(list, const Offset(0, 142));
+      await settle(tester);
+      expect(back, findsOneWidget);
+      expect(find.text('Kofi Mensah'), findsOneWidget);
+      expect(find.text('Big Sis'), findsNothing);
+      await tester.tap(back);
+      await settle(tester);
+      expect(find.text('Big Sis'), findsOneWidget);
+      await tester.tap(archive);
+      await settle(tester);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expect(back, findsNothing);
+      await end(tester);
+    },
+  );
 
   Finder chat(String key) => find.byKey(ValueKey('search-chat-$key'));
 

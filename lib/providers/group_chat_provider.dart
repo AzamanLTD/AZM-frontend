@@ -7,12 +7,14 @@
 // =============================================================================
 
 import 'dart:async';
+import 'package:azaman/models/group_mention_bindings.dart';
 import 'dart:convert';
 
 import 'package:azaman/utils/person_name.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/widgets/inbox/inbox_preview.dart';
 import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/open_conversations.dart';
@@ -75,6 +77,7 @@ class GroupLatest {
   final DateTime? createdAt;
   final String? senderUsername;
   final bool fromMe;
+  final Set<int>? mentionedIds;
 
   const GroupLatest({
     required this.id,
@@ -83,20 +86,29 @@ class GroupLatest {
     this.createdAt,
     this.senderUsername,
     this.fromMe = false,
+    this.mentionedIds,
   });
 
   static GroupLatest? parse(Object? raw, {String? myUserId}) {
     if (raw is! Map) return null;
     final sender = raw['senderId']?.toString();
+    final disappearing = InboxPreview.isDisappearing(raw);
     return GroupLatest(
       id: raw['id']?.toString() ?? '',
-      type: raw['messageType']?.toString().toUpperCase() ?? 'TEXT',
-      content: raw['content']?.toString() ?? '',
+      type: disappearing
+          ? InboxPreview.disappearingType
+          : raw['messageType']?.toString().toUpperCase() ?? 'TEXT',
+      content: disappearing
+          ? InboxPreview.disappearingLabel
+          : raw['content']?.toString() ?? '',
       createdAt: DateTime.tryParse(raw['createdAt']?.toString() ?? ''),
       senderUsername: PersonName.of({
         'displayName': raw['senderDisplayName'],
         'username': raw['senderUsername'],
       }),
+      mentionedIds: disappearing
+          ? const {}
+          : groupMentionBindings(raw['metadata'])?.values.toSet(),
       fromMe: raw['isFromMe'] == true || (sender != null && sender == myUserId),
     );
   }

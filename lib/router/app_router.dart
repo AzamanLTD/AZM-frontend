@@ -68,6 +68,7 @@ import 'package:azaman/screens/bills/bills_pay_screen.dart';
 import 'package:azaman/screens/bills/bills_request_screen.dart';
 import 'package:azaman/widgets/navigation/bubble_morph.dart';
 import 'package:azaman/screens/onboarding_screen.dart';
+import 'package:azaman/screens/auth/identity_setup_screen.dart';
 import 'package:azaman/screens/auth/phone_verification_screen.dart';
 import 'package:azaman/screens/auth/reset_password_screen.dart';
 import 'package:azaman/screens/auth/reset_pin_screen.dart';
@@ -399,7 +400,16 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: AzRoutes.onboarding,
       name: AzRouteNames.onboarding,
-      builder: (context, state) => const OnboardingScreen(),
+      builder: (context, state) {
+        final setup = state.extra;
+        if (setup is Map && setup['identityRequired'] == true) {
+          return IdentitySetupScreen(
+            handleChosen: setup['handleChosen'] == true,
+            phoneVerified: setup['phoneVerified'] == true,
+          );
+        }
+        return const OnboardingScreen();
+      },
     ),
     // ── Nearby presence (Part 6.6) ────────────────────────────────────────
     GoRoute(

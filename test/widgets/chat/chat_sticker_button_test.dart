@@ -157,6 +157,52 @@ void main() {
     expect(sent, ['assets/stickers/packs/BoysClub-05.tgs']);
   });
 
+  testWidgets('the tray replaces the keyboard without moving the composer', (
+    t,
+  ) async {
+    addTearDown(t.view.resetViewInsets);
+    await t.pumpWidget(_composer(onSendSticker: (_) {}));
+    t.view.viewInsets = FakeViewPadding(bottom: 260 * t.view.devicePixelRatio);
+    await _settle(t);
+    final before = t.getCenter(_button);
+    await t.tap(_button);
+    await t.pump();
+    for (final logical in [175.0, 80.0, 0.0]) {
+      t.view.viewInsets = FakeViewPadding(
+        bottom: logical * t.view.devicePixelRatio,
+      );
+      await _settle(t);
+      expect(t.getCenter(_button).dy, closeTo(before.dy, 1));
+    }
+    expect(
+      t.getSize(find.byKey(const ValueKey('chat_sticker_keyboard'))).height,
+      260,
+    );
+    expect(find.byTooltip('Keyboard'), findsOneWidget);
+    await t.tap(find.byTooltip('Emoji'));
+    await t.pump();
+    await t.tap(find.text('😂'));
+    await t.pump();
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '😂');
+    await t.tap(find.byTooltip('Backspace'));
+    await t.pump();
+    expect(
+      t.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    await t.tap(find.byTooltip('Search stickers'));
+    await _settle(t);
+    await t.enterText(find.byType(TextField).last, 'drink');
+    await _settle(t);
+    expect(find.byTooltip('Send Having a drink sticker'), findsOneWidget);
+    expect(find.byTooltip('Send Big kiss sticker'), findsNothing);
+    await t.tap(find.byTooltip('Close sticker search'));
+    await t.pump();
+    await t.tap(_button);
+    await _settle(t);
+    expect(find.byType(StickerSheet), findsNothing);
+  });
+
   testWidgets('sending a sticker leaves a draft alone', (tester) async {
     final sent = <String>[];
     await tester.pumpWidget(_composer(onSendSticker: sent.add));

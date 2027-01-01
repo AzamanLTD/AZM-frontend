@@ -225,6 +225,53 @@ void main() {
     );
   }
 
+  testWidgets('a normal thumb swipe clears a read account notice with undo', (
+    tester,
+  ) async {
+    final n = AppNotification(
+      id: 'read-alert',
+      title: 'Login reviewed',
+      body: 'Your account activity is available.',
+      category: NotificationCategory.securityAccount,
+      createdAt: _now,
+      isRead: true,
+    );
+    final rig = await _pump(tester, rows: [n]);
+    await tester.drag(find.text(n.title), const Offset(-150, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(rig.notes.deleted, [n.id]);
+    expect(rig.notes.read, isEmpty);
+    expect(rig.visited, isEmpty);
+  });
+
+  testWidgets('unavailable order alerts expose full text and soft clear', (
+    tester,
+  ) async {
+    final n = AppNotification(
+      id: 'order-update',
+      title: 'Your delivery',
+      body: notice().body,
+      category: NotificationCategory.money,
+      actionPayload: const {'action': 'FUTURE_ORDER_UPDATE'},
+      createdAt: _now,
+    );
+    final rig = await _pump(tester, rows: [n]);
+    await tester.tap(find.text(n.title));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Text>(find.text(n.body)).maxLines, isNull);
+    expect(rig.notes.read, [n.id]);
+    expect(rig.visited, isEmpty);
+    await tester.tap(find.text('Clear'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Undo'));
+    await tester.pump(const Duration(seconds: 6));
+    expect(rig.notes.deleted, isEmpty);
+    expect(find.text(n.title), findsOneWidget);
+  });
+
   for (final refused in [true, false]) {
     testWidgets('swiping a system notice waits for undo, refused $refused', (
       tester,

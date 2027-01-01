@@ -74,6 +74,7 @@ class ChatConversationHeader extends StatelessWidget {
     required this.title,
     this.onTitleTap,
     this.actions = const [],
+    this.trailing,
   });
 
   final ChatTone tone;
@@ -84,6 +85,7 @@ class ChatConversationHeader extends StatelessWidget {
   final Widget title;
   final VoidCallback? onTitleTap;
   final List<ChatHeaderAction> actions;
+  final Widget? trailing;
 
   static const double _button = 40;
 
@@ -133,7 +135,10 @@ class ChatConversationHeader extends StatelessWidget {
                 ),
               ),
             ),
-            if (actions.isNotEmpty) ...[
+            if (trailing case final button?) ...[
+              const SizedBox(width: 8),
+              button,
+            ] else if (actions.isNotEmpty) ...[
               const SizedBox(width: 8),
               Container(
                 key: const ValueKey('chat_header_actions'),

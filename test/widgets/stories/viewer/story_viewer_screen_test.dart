@@ -133,6 +133,42 @@ void main() {
     expect(gateway.viewed, isNot(contains('stale')));
   });
 
+  testWidgets('resuming after a suspended timer drops the expired creator', (
+    tester,
+  ) async {
+    final gateway = _FakeGateway();
+    var now = tester.binding.clock.now();
+    await tester.pumpWidget(
+      _host(gateway, [
+        _group('ama', []).copyWith(
+          stories: [
+            _item('first', expiresAt: now.add(const Duration(hours: 1))),
+          ],
+        ),
+        _group('kofi', []).copyWith(
+          stories: [
+            _item('second', expiresAt: now.add(const Duration(hours: 3))),
+          ],
+        ),
+      ], now: () => now),
+    );
+    await tester.tap(find.text('OPEN VIEWER'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(gateway.viewed.toSet(), {'first'});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    now = now.add(const Duration(hours: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(gateway.viewed.toSet(), {'first', 'second'});
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    now = now.add(const Duration(hours: 2));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('OPEN VIEWER'), findsOneWidget);
+  });
+
   testWidgets('expiry skips forward instead of replaying the first story', (
     tester,
   ) async {

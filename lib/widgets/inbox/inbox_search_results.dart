@@ -5,6 +5,7 @@
 /// Each part loads and fails by itself, so a slow part hides nothing.
 library;
 
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -354,7 +355,7 @@ class _MessageRow extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: Text(
+                  child: personLabel(
                     chat.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -429,7 +430,7 @@ class _PersonRow extends StatelessWidget {
                     badge: TeamBadge.parse(user['teamBadge']),
                     ink: colors.textPrimary,
                     paper: tone.lowerFill,
-                    name: Text(
+                    name: personLabel(
                       PersonName.of(user) ?? '—',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

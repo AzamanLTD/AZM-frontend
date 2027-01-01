@@ -490,7 +490,8 @@ mixin NotificationCenter<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     }
     final system =
         NotificationSwipePlanner.kindOf(n) == NotificationKind.system;
-    final details = system && !NotificationSwipePlanner.opensSomething(n);
+    final details = !NotificationSwipePlanner.opensSomething(n);
+    final withUndo = NotificationSwipePlanner.offersUndo(n);
     final expanded = details && _readingNotice == n.id;
     void clear() {
       AzamanHaptics.warn();
@@ -524,7 +525,7 @@ mixin NotificationCenter<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       ),
     );
 
-    if (system && ref.watch(_pendingClears).contains(n.id)) {
+    if (withUndo && ref.watch(_pendingClears).contains(n.id)) {
       return action(
         'Clearing notification...',
         'Undo',
@@ -553,7 +554,9 @@ mixin NotificationCenter<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         setState(() => _readingNotice = expanded ? null : n.id);
       },
       onAction: (a) {
-        if (system && a == NotificationSwipeAction.delete) {
+        if (withUndo &&
+            (a == NotificationSwipeAction.delete ||
+                a == NotificationSwipeAction.dismiss)) {
           clear();
         } else {
           _runner.run(n, a);
@@ -565,14 +568,18 @@ mixin NotificationCenter<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         row,
-        action(
-          NotificationSwipePlanner.resolveOpen(n).resolution ==
-                  NotificationActionResolution.unsupportedAction
-              ? 'The linked action is unavailable.'
-              : 'System notice',
-          'Clear',
-          clear,
-        ),
+        if (plan.end.contains(NotificationSwipeAction.delete) ||
+            plan.end.contains(NotificationSwipeAction.dismiss))
+          action(
+            NotificationSwipePlanner.resolveOpen(n).resolution ==
+                    NotificationActionResolution.unsupportedAction
+                ? 'The linked action is unavailable.'
+                : system
+                ? 'System notice'
+                : 'Notification',
+            'Clear',
+            clear,
+          ),
       ],
     );
   }
