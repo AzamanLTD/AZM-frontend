@@ -255,6 +255,14 @@ class _BusinessRegisterScreenState
         ...said,
       });
       if (!mounted) return;
+      if (profile.isSuspended) {
+        setState(() {
+          _opening = false;
+          _problem =
+              'Your existing business is suspended. Contact support to review it. Changing the phone number will not reopen it.';
+        });
+        return;
+      }
       AzamanHaptics.commit();
       ScaffoldMessenger.of(context).showSnackBar(
         azMessage(
@@ -266,11 +274,18 @@ class _BusinessRegisterScreenState
       ref.read(myBusinessProvider.notifier).setProfile(profile);
     } catch (error) {
       if (!mounted) return;
-      final code = error is ApiException ? error.code ?? '' : '';
+      final code = switch (error) {
+        ApiException e => e.code ?? '',
+        BusinessServiceException e => e.code ?? '',
+        _ => '',
+      };
       final said = plainError(error, fallback: 'Not opened yet. Try again.');
       setState(() {
         _opening = false;
-        if (code.startsWith('NAME_')) {
+        if (code == 'BANNED') {
+          _problem =
+              'This Azaman account is restricted. Contact support for a review. Your business phone number was not checked.';
+        } else if (code.startsWith('NAME_')) {
           _nameProblem = said;
           _show(1);
         } else if (code == 'CATEGORY_NOT_AVAILABLE') {

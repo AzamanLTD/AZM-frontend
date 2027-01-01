@@ -156,6 +156,15 @@ class ExternalPaymentsApi {
     );
   }
 
+  Future<void> askForReceivingDetails(String friendshipId) async {
+    await _envelope(
+      () => _client.post(
+        '/friends/${Uri.encodeComponent(friendshipId)}/phone-reminder',
+        {},
+      ),
+    );
+  }
+
   Future<ReceivingMethod?> method() async => _receivingMethod(
     (await _envelope(() => _client.get('$_root/method')))['method'],
   );

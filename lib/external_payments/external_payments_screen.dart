@@ -101,7 +101,16 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
   void initState() {
     super.initState();
     final kind = widget.initialKind;
-    if (kind != null && (kind == 'SEND' || kind == 'REQUEST')) {
+    if (kind == 'RECEIVING') {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        await _openPaymentPage<ReceivingMethod>(
+          context,
+          _ReceivingDetails(api: _api),
+        );
+        if (mounted) await _load();
+      });
+    } else if (kind != null && (kind == 'SEND' || kind == 'REQUEST')) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _compose(kind, direct: true);
       });

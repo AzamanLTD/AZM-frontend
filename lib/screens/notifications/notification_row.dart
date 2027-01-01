@@ -12,6 +12,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/models/notification_model.dart';
@@ -382,7 +383,7 @@ class NotificationStackRow extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Expanded(
-                                child: Text(
+                                child: personLabel(
                                   m.title == n.title
                                       ? m.body
                                       : '${m.title}: ${m.body}',
@@ -612,7 +613,7 @@ class _RowBody extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    personLabel(
                       title,
                       maxLines: expanded ? null : 1,
                       overflow: expanded
@@ -627,7 +628,7 @@ class _RowBody extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
+                    personLabel(
                       body,
                       maxLines: expanded ? null : 2,
                       overflow: expanded

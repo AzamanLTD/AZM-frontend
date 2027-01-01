@@ -19,6 +19,22 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 void main() {
+  test(
+    'phone tasks distinguish contact verification from receiving details',
+    () {
+      String? route(String type) => NotificationActionDispatcher.resolve({
+        'type': type,
+        'route': '/send',
+      }).route;
+      expect(route('VERIFY_PHONE'), '/verify-phone');
+      expect(
+        route('ADD_RECEIVING_METHOD'),
+        '/payment-requests?setup=receiving',
+      );
+      expect(route('ANNOUNCEMENT'), isNull);
+    },
+  );
+
   group('no payload', () {
     test('null payload is informational', () {
       expect(

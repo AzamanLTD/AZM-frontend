@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Service extends BusinessService {
   final sent = <Map<String, dynamic>>[];
+  bool suspended = false;
   Object? refuses;
   Object? pictureFails;
   int pictures = 0;
@@ -41,6 +42,7 @@ class _Service extends BusinessService {
     if (refuses case final error?) throw error;
     return BusinessProfile.fromJson({
       'id': 'b1',
+      'isSuspended': suspended,
       'bizId': 'BIZ-1',
       'businessName': data['businessName'],
       'category': data['category'],
@@ -126,6 +128,34 @@ Future<void> _toLastStep(WidgetTester tester, [String kind = 'RETAIL']) async {
 }
 
 void main() {
+  testWidgets(
+    'a restricted owner and a suspended business are distinct from a phone issue',
+    (tester) async {
+      final service = await _open(tester);
+      await _toLastStep(tester);
+      await tester.enterText(_key('business-phone'), '0240000001');
+      service.refuses = const BusinessServiceException(
+        statusCode: 403,
+        code: 'BANNED',
+        message: 'Account is banned.',
+      );
+      await _tap(tester, 'business-open');
+      expect(
+        find.textContaining('This Azaman account is restricted'),
+        findsOneWidget,
+      );
+      service.refuses = null;
+      service.suspended = true;
+      await _tap(tester, 'business-open');
+      expect(
+        find.textContaining('Your existing business is suspended'),
+        findsOneWidget,
+      );
+      expect(find.text('0240000001'), findsOneWidget);
+      expect(find.textContaining('is on Azaman.'), findsNothing);
+    },
+  );
+
   testWidgets('a kind, a name and one press open a business', (tester) async {
     final service = await _open(tester);
     expect(find.text('What do you do?'), findsOneWidget);
