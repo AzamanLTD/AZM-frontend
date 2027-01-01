@@ -19,17 +19,31 @@ import 'package:azaman/widgets/scale_tap.dart';
 const int kPayNoteMaxLength = 140;
 
 const List<String> kPayNoteEmoji = [
-  '🍽️', '🚕', '🛒', '🎁', '🏠', '⛽', '🙏', '❤️', '🎉', '💼',
+  '🍽️',
+  '🚕',
+  '🛒',
+  '🎁',
+  '🏠',
+  '⛽',
+  '🙏',
+  '❤️',
+  '🎉',
+  '💼',
 ];
 
 /// Opens the note sheet. Returns the new note (possibly empty), or null if
 /// dismissed without saving.
-Future<String?> showPayNoteSheet(BuildContext context, {String initial = ''}) {
+Future<String?> showPayNoteSheet(
+  BuildContext context, {
+  String initial = '',
+  bool requirePurpose = false,
+}) {
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _PayNoteSheet(initial: initial),
+    builder: (_) =>
+        _PayNoteSheet(initial: initial, requirePurpose: requirePurpose),
   );
 }
 
@@ -97,7 +111,8 @@ class PayNoteLine extends StatelessWidget {
 }
 
 class _PayNoteSheet extends ConsumerStatefulWidget {
-  const _PayNoteSheet({required this.initial});
+  const _PayNoteSheet({required this.initial, required this.requirePurpose});
+  final bool requirePurpose;
   final String initial;
 
   @override
@@ -115,9 +130,21 @@ class _PayNoteSheetState extends ConsumerState<_PayNoteSheet> {
     super.dispose();
   }
 
+  bool _empty = false;
+
+  void _save() {
+    final value = _controller.text.trim();
+    if (widget.requirePurpose && value.isEmpty) {
+      setState(() => _empty = true);
+      return;
+    }
+    Navigator.of(context).pop(value);
+  }
+
   void _addEmoji(String e) {
     final next = '${_controller.text}$e';
     if (next.length > kPayNoteMaxLength) return;
+    if (_empty) setState(() => _empty = false);
     _controller.value = TextEditingValue(
       text: next,
       selection: TextSelection.collapsed(offset: next.length),
@@ -154,7 +181,9 @@ class _PayNoteSheetState extends ConsumerState<_PayNoteSheet> {
             ),
             const SizedBox(height: 14),
             Text(
-              'Add a note',
+              widget.requirePurpose
+                  ? 'What is this payment for?'
+                  : 'Add a note',
               style: AzText.title.copyWith(color: colors.textPrimary),
             ),
             const SizedBox(height: 12),
@@ -166,9 +195,15 @@ class _PayNoteSheetState extends ConsumerState<_PayNoteSheet> {
               maxLines: 2,
               minLines: 1,
               textInputAction: TextInputAction.done,
-              onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+              onSubmitted: (_) => _save(),
+              onChanged: (text) {
+                if (_empty && text.trim().isNotEmpty) {
+                  setState(() => _empty = false);
+                }
+              },
               style: TextStyle(color: colors.textPrimary, fontSize: 16),
               decoration: InputDecoration(
+                errorText: _empty ? 'Enter a short purpose to continue.' : null,
                 hintText: 'Lunch, rent, thanks…',
                 hintStyle: TextStyle(color: colors.textTertiary),
                 counterText: '',
@@ -211,7 +246,7 @@ class _PayNoteSheetState extends ConsumerState<_PayNoteSheet> {
             const SizedBox(height: 14),
             ScaleTap(
               key: const ValueKey('pay-note-save'),
-              onTap: () => Navigator.of(context).pop(_controller.text.trim()),
+              onTap: _save,
               child: Container(
                 height: 52,
                 alignment: Alignment.center,

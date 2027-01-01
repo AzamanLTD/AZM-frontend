@@ -187,6 +187,17 @@ abstract final class NotificationActionDispatcher {
 
     // A payment made to a shop directly opens for the people who answer it.
     // Its `route` is for apps that do not know this page.
+    if (payload['type'] == 'VERIFY_PHONE') {
+      return const NotificationAction.navigable(AzRoutes.verifyPhone);
+    }
+    if (payload['type'] == 'ADD_RECEIVING_METHOD') {
+      return const NotificationAction.navigable(
+        '/payment-requests?setup=receiving',
+      );
+    }
+    if (payload['type'] == 'ANNOUNCEMENT') {
+      return const NotificationAction.informational();
+    }
     if (payload['type'] == 'OUTSIDE_PAYMENT') {
       if (payload['side'] == 'BUSINESS') {
         return NotificationAction.navigable(
@@ -663,6 +674,7 @@ abstract final class NotificationActionDispatcher {
     '/till-basket/:id',
     '/till-receipt/:id',
     '/payment-requests',
+    AzRoutes.verifyPhone,
     '/business-people',
     '/business-shifts',
     '/business-sales',

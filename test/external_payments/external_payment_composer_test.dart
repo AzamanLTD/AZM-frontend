@@ -115,6 +115,127 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
+  testWidgets(
+    'the receiving reminder opens saved details without creating a record',
+    (tester) async {
+      await open(tester, (request) async {
+        expect(request.method, 'GET');
+        expect(request.url.path, '/api/external-payments/method');
+        return response({'success': true, 'method': momo});
+      }, kind: 'RECEIVING');
+      expect(find.text('0240000001'), findsOneWidget);
+      expect(find.text('Save receiving details'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'an empty required purpose explains why Continue stopped and keeps the draft',
+    (tester) async {
+      await open(
+        tester,
+        (request) async => response(page('records', [])),
+        kind: 'SEND',
+        fromChat: true,
+      );
+      await key(tester, '8');
+      await tap(tester, 'Continue');
+      await tester.tap(find.byKey(const ValueKey('pay-note-save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a short purpose to continue.'), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('pay-note-field')),
+        'Supper',
+      );
+      await tester.tap(find.byKey(const ValueKey('pay-note-save')));
+      await tester.pumpAndSettle();
+      expect(find.text('Create payment record'), findsOneWidget);
+      expect(find.textContaining('Supper'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'a friend setting up while the reminder is open requires a fresh confirmation',
+    (tester) async {
+      var creates = 0;
+      await open(
+        tester,
+        (request) async {
+          if (request.url.path.endsWith('/phone-reminder')) {
+            return response({
+              'success': false,
+              'code': 'METHOD_ALREADY_ADDED',
+            }, 409);
+          }
+          if (request.method == 'POST') {
+            creates++;
+            return response({'success': false, 'code': 'METHOD_REQUIRED'}, 409);
+          }
+          return response(page('records', []));
+        },
+        kind: 'SEND',
+        fromChat: true,
+      );
+      await key(tester, '4');
+      await note(tester, 'Lunch');
+      await tap(tester, 'Continue');
+      await tap(tester, 'Create payment record');
+      await tap(tester, 'Ask to add a number');
+      expect(creates, 1);
+      expect(find.text('Ask to add a number'), findsNothing);
+      expect(find.textContaining('Reminder sent'), findsNothing);
+      expect(find.text('Create payment record'), findsOneWidget);
+    },
+  );
+
+  for (final code in ['METHOD_REQUIRED', 'CANNOT_CONTACT']) {
+    testWidgets(
+      'Send offers a private reminder only for a missing method: $code',
+      (tester) async {
+        var creates = 0;
+        var reminders = 0;
+        await open(
+          tester,
+          (request) async {
+            if (request.url.path == '/api/friends/friend-1/phone-reminder') {
+              reminders++;
+              expect(request.method, 'POST');
+              expect(request.body, '{}');
+              return response({'success': true});
+            }
+            if (request.method == 'POST') {
+              creates++;
+              return response({
+                'success': false,
+                'code': code,
+                'message': 'Not available.',
+              }, 409);
+            }
+            return response(page('records', []));
+          },
+          kind: 'SEND',
+          fromChat: true,
+        );
+        await key(tester, '1');
+        await note(tester, 'Lunch');
+        await tap(tester, 'Continue');
+        await tap(tester, 'Create payment record');
+        expect(reminders, 0);
+        if (code == 'METHOD_REQUIRED') {
+          await tap(tester, 'Ask to add a number');
+          expect(reminders, 1);
+          expect(
+            find.text('Reminder sent. No payment record was created.'),
+            findsOneWidget,
+          );
+          await tap(tester, 'Back to amount');
+          expect(find.text('Lunch'), findsOneWidget);
+        }
+        expect(find.text('Ask to add a number'), findsNothing);
+        expect(creates, 1);
+      },
+    );
+  }
+
   testWidgets('returning to Request cannot restore an older receiving number', (
     tester,
   ) async {
@@ -142,7 +263,8 @@ void main() {
     expect(find.text('Add receiving details'), findsOneWidget);
     old.complete(response({'success': true, 'method': momo}));
     await tester.pumpAndSettle();
-    expect(shownNumber(tester), '—');
+    expect(shownNumber(tester), 'Not set up');
+    expect(find.text('Copy number'), findsNothing);
     expect(find.text('Create payment request'), findsNothing);
     expect(find.text('Add receiving details'), findsOneWidget);
   });
@@ -235,7 +357,8 @@ void main() {
 
     // Nothing is created, and no number is claimed, before the member says so.
     expect(posts, isEmpty);
-    expect(shownNumber(tester), '—');
+    expect(shownNumber(tester), 'Private until confirmed');
+    expect(find.text('Copy number'), findsNothing);
 
     // Going back keeps what was chosen.
     await tester.tap(find.byKey(const ValueKey('composer-back')));
@@ -310,7 +433,8 @@ void main() {
     await key(tester, '5');
     await note(tester, 'Fuel');
     await tap(tester, 'Continue');
-    expect(shownNumber(tester), '—');
+    expect(shownNumber(tester), 'Not set up');
+    expect(find.text('Copy number'), findsNothing);
     expect(find.text('Create payment request'), findsNothing);
 
     await tap(tester, 'Add receiving details');

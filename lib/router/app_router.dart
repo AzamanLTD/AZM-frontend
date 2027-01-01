@@ -705,7 +705,11 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         child: MoneyRouteGuard(
           child: !(externalRecords ?? LaunchEdition.externalRecords)
               ? const PaymentRequestsScreen()
-              : const ExternalPaymentsScreen(),
+              : ExternalPaymentsScreen(
+                  initialKind: state.uri.queryParameters['setup'] == 'receiving'
+                      ? 'RECEIVING'
+                      : null,
+                ),
         ),
       ),
     ),
