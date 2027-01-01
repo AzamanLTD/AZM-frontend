@@ -20,7 +20,11 @@ import UserNotifications
     let unlocked = application.isProtectedDataAvailable
     ChatStorage.queue.async {
       _ = ChatStorage.protectFolder(create: false)
-      if unlocked { _ = ChatStorage.prepare(ChatStorage.historyKey) }
+      _ = ChatStorage.historyDirectory(create: false)
+      if unlocked {
+        _ = ChatStorage.prepare(ChatStorage.historyKey)
+        _ = ChatStorage.prepare(ChatStorage.databaseKey)
+      }
     }
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -186,6 +190,7 @@ enum ChatPdfPreview {
 
 enum ChatStorage {
   static let historyKey = "azm.chat.direct.v1"
+  static let databaseKey = "azm.chat.history.key.v2"
   static let queue = DispatchQueue(label: "com.azaman.app.chat-storage", qos: .userInitiated)
 
   static func protectFolder(create: Bool, under root: URL? = nil) -> Bool {
@@ -194,8 +199,8 @@ enum ChatStorage {
 
   // Exclude the directory before SQLite opens it, including any future
   // rollback journals, shared memory and write-ahead logs.
-  static func historyDirectory(under root: URL? = nil) -> URL? {
-    return protectedDirectory("chat_history", create: true, under: root)
+  static func historyDirectory(create: Bool = true, under root: URL? = nil) -> URL? {
+    return protectedDirectory("chat_history", create: create, under: root)
   }
 
   private static func protectedDirectory(_ name: String, create: Bool, under root: URL?) -> URL? {
@@ -223,7 +228,7 @@ enum ChatStorage {
   }
 
   static func accepts(_ key: String) -> Bool {
-    if key == "azm.chat.outbox" || key == historyKey || key == "azm.chat.history.key.v2" { return true }
+    if key == "azm.chat.outbox" || key == historyKey || key == databaseKey { return true }
     let prefix = "az.friend.device.1."
     guard key.hasPrefix(prefix) else { return false }
     let suffix = String(key.dropFirst(prefix.count))

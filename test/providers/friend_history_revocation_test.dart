@@ -40,6 +40,16 @@ class _Api extends Fake implements ApiClient {
 
 class _History extends Fake implements DirectHistory {
   final removed = <(String, String)>[];
+  final snapshots = <Map<String, String>>[];
+  @override
+  Future<void> reconcileFriends(
+    String user,
+    Map<String, String> members,
+  ) async {
+    expect(user, '$me');
+    snapshots.add(members);
+  }
+
   @override
   Future<List<Map<String, dynamic>>> savedConversations(String user) async =>
       [];
@@ -159,7 +169,77 @@ void main() {
     );
     await friends.fetchFriends();
     expect(history.removed, [('$me', 'f2')]);
+    expect(history.snapshots, isEmpty);
     expect(recent.of(chat), kept);
     expect(drafts.read(draft), isNotNull);
   });
+
+  test('an authoritative empty list retires offline and warm copies', () async {
+    api.list.complete(
+      http.Response(
+        '{"success":true,"friends":[],"count":0,"hasMore":false,"nextCursor":null}',
+        200,
+      ),
+    );
+    await friends.fetchFriends();
+    expect(history.snapshots, [isEmpty]);
+    expect(recent.of(chat), isNull);
+    expect(drafts.read(draft), isNull);
+    recent.keep(chat, kept);
+    expect(recent.of(chat), isNull);
+  });
+
+  test('only active thread and peer pairs survive a full snapshot', () async {
+    api.list.complete(
+      http.Response(
+        jsonEncode({
+          'success': true,
+          'friends': [
+            {
+              ...row,
+              'friend': {'id': friend},
+            },
+            {
+              'friendshipId': 'f2',
+              'friend': {'id': 8},
+              'blockedByMe': true,
+            },
+          ],
+          'count': 2,
+          'hasMore': false,
+          'nextCursor': null,
+        }),
+        200,
+      ),
+    );
+    await friends.fetchFriends();
+    expect(history.snapshots, [
+      {'f1': '$friend'},
+    ]);
+    expect(recent.of(chat), kept);
+    expect(drafts.read(draft), isNotNull);
+  });
+
+  for (final entry in {
+    'count mismatch': '{"friends":[],"count":1,"hasMore":false}',
+    'missing rows': '{"count":0,"hasMore":false}',
+    'missing peer':
+        '{"friends":[{"friendshipId":"f2"}],"count":1,"hasMore":false}',
+    'partial': '{"friends":[],"count":0,"hasMore":true}',
+    'contradictory cursor':
+        '{"friends":[],"count":0,"hasMore":false,"nextCursor":"x"}',
+  }.entries) {
+    test('${entry.key} cannot authorize pruning', () async {
+      api.list.complete(
+        http.Response(
+          jsonEncode({'success': true, ...jsonDecode(entry.value) as Map}),
+          200,
+        ),
+      );
+      await friends.fetchFriends();
+      expect(history.snapshots, isEmpty);
+      expect(recent.of(chat), kept);
+      expect(drafts.read(draft), isNotNull);
+    });
+  }
 }

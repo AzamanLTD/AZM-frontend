@@ -40,6 +40,8 @@ class _DeviceTextHistory {
     await db.execute(
       'CREATE TABLE IF NOT EXISTS labels (thread TEXT PRIMARY KEY, peer TEXT NOT NULL, payload BLOB NOT NULL)',
     );
+    await db.execute(_groupTable);
+    await db.execute(_groupLabelsTable);
     return _database = db;
   }
 
@@ -54,6 +56,8 @@ class _DeviceTextHistory {
       // An old database without its device-only key is not recoverable.
       await db.delete('labels');
       await db.delete('texts');
+      await db.delete('group_labels');
+      await db.delete('group_texts');
       record = {
         'owner': owner,
         'content': base64Encode(
@@ -84,6 +88,8 @@ class _DeviceTextHistory {
       final db = await _open();
       await db?.delete('labels');
       await db?.delete('texts');
+      await db?.delete('group_labels');
+      await db?.delete('group_texts');
     }
   }
 
@@ -183,6 +189,33 @@ class _DeviceTextHistory {
       }
     }
     return result;
+  }
+
+  Future<void> reconcileFriends(
+    Database db,
+    Map<String, String> members,
+  ) async {
+    final keep = {
+      for (final entry in members.entries)
+        _token('thread', entry.key): _token('peer', entry.value),
+    };
+    await db.transaction((tx) async {
+      final pairs = await tx.rawQuery(
+        'SELECT thread, peer FROM texts UNION SELECT thread, peer FROM labels',
+      );
+      final batch = tx.batch();
+      for (final row in pairs) {
+        if (keep[row['thread']] == row['peer']) continue;
+        for (final table in ['texts', 'labels']) {
+          batch.delete(
+            table,
+            where: 'thread=? AND peer=?',
+            whereArgs: [row['thread'], row['peer']],
+          );
+        }
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> remove(

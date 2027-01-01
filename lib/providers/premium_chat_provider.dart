@@ -869,7 +869,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   final _liveReads = <Set<String>>{};
 
   void _deliveredDuringRead(String id) {
-    if (!_direct || id.isEmpty) return;
+    if ((!_direct && !_groupHistory) || id.isEmpty) return;
     for (final ids in _liveReads) {
       ids.add(id);
     }
@@ -930,8 +930,121 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     );
   }
 
-  void _forgetDirect() {
+  bool get _groupHistory =>
+      _params.context == ChatContext.group && !AppConfig.demoMode;
+
+  String? _groupMembership() {
+    if (!_groupHistory ||
+        !_sameSession ||
+        state.noLongerMember ||
+        _ref.read(authProvider).user?.id.toString() != _myUserId) {
+      return null;
+    }
+    final id = _params.contextId;
+    final groups = _ref.exists(groupListProvider)
+        ? _ref.read(groupListProvider).valueOrNull
+        : null;
+    final details = groupDetailProvider(id);
+    final detail = _ref.exists(details) ? _ref.read(details) : null;
+    if (detail is AsyncData<GroupSummary?> && detail.value == null) return null;
+    final failure = detail?.error;
+    if (failure is ApiException &&
+        {401, 403, 404}.contains(failure.statusCode)) {
+      return null;
+    }
+    final listed = groups?.where((g) => g.id == id).firstOrNull;
+    final current = detail?.valueOrNull;
+    final key = listed?.historyMembership(_myUserId);
+    if (groups != null && key == null) return null;
+    if (current == null) return key;
+    final confirmed = current.historyMembership(_myUserId);
+    return current.id == id && (key == null || key == confirmed)
+        ? confirmed
+        : null;
+  }
+
+  String? _historyIdentity() {
+    if (_direct) return _displayPeer();
+    final verified = _groupMembership();
+    if (verified != null ||
+        !_groupHistory ||
+        !_ref.exists(offlineGroupsProvider) ||
+        state.noLongerMember ||
+        (_ref.exists(groupListProvider) &&
+            _ref.read(groupListProvider).hasValue)) {
+      return verified;
+    }
+    final details = groupDetailProvider(_params.contextId);
+    if (_ref.exists(details)) {
+      final detail = _ref.read(details);
+      final error = detail.error;
+      if (detail.hasValue ||
+          error is ApiException && {401, 403, 404}.contains(error.statusCode)) {
+        return null;
+      }
+    }
+    return _ref
+        .read(offlineGroupsProvider)
+        .unwrapPrevious()
+        .valueOrNull
+        ?.where((g) => g.thread == _params.contextId)
+        .firstOrNull
+        ?.membership;
+  }
+
+  void _storeGroup(
+    List<ChatMessage> rows,
+    String? membership, {
+    bool prepend = false,
+    bool older = false,
+    bool hasMore = false,
+  }) {
+    if (membership == null ||
+        _denied ||
+        state.disappearAfterSeconds != null ||
+        membership != _groupMembership()) {
+      return;
+    }
+    final details = groupDetailProvider(_params.contextId);
+    final group =
+        (_ref.exists(groupListProvider)
+            ? _ref
+                  .read(groupListProvider)
+                  .valueOrNull
+                  ?.where((g) => g.id == _params.contextId)
+                  .firstOrNull
+            : null) ??
+        (_ref.exists(details) ? _ref.read(details).valueOrNull : null);
+    unawaited(
+      _ref
+          .read(directHistoryProvider)
+          .saveGroup(
+            _myUserId,
+            _params.contextId,
+            membership,
+            rows,
+            name: group?.name,
+            muted: group?.muted ?? false,
+            archived: group?.archived ?? false,
+            prepend: prepend,
+            older: older,
+            hasMore: hasMore,
+          ),
+    );
+  }
+
+  void _forgetHistory() {
     _localBefore = null;
+    if (_groupHistory && _sameSession) {
+      _changes++;
+      _recent.forget(_params);
+      unawaited(
+        _ref
+            .read(directHistoryProvider)
+            .forgetGroup(_myUserId, _params.contextId),
+      );
+      _ref.invalidate(offlineGroupsProvider);
+    }
     if (!_direct) return;
     if (_verifiedPeer != null && _pilot && !kIsWeb && _sameSession) {
       final peer = int.tryParse(_verifiedPeer!);
@@ -1001,12 +1114,27 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
       return;
     }
+    // A direct link may open before either contact list is available.
+    // Never destroy or acknowledge local rows on an unverified peer alone.
+    if (peer == null &&
+        _displayPeer() == null &&
+        (!_ref.exists(friendProvider) ||
+            (!_ref.read(friendProvider).friendsRead &&
+                _ref.read(friendProvider).friends.isEmpty)) &&
+        friend is Map &&
+        friend['id'] != null &&
+        body['disappearAfterSeconds'] == null &&
+        body['success'] != false &&
+        !_privateOnly &&
+        !_privatePending) {
+      return;
+    }
     if (peer == null ||
         friend is! Map ||
         friend['id']?.toString() != peer ||
         body['disappearAfterSeconds'] != null ||
         body['success'] == false) {
-      _forgetDirect();
+      _forgetHistory();
       return;
     }
     _verifiedPeer = peer;
@@ -1091,12 +1219,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _syncedTo == null &&
         _ref.read(authProvider).user?.id.toString() == _myUserId;
     if (!eligible()) return;
-    final peer = _displayPeer();
+    final peer = _historyIdentity();
     if (peer == null) return;
-    final rows = await _ref
-        .read(directHistoryProvider)
-        .restore(_myUserId, _params.contextId, peer);
-    if (rows.isEmpty || !eligible() || _displayPeer() != peer) return;
+    final history = _ref.read(directHistoryProvider);
+    final rows = _direct
+        ? await history.restore(_myUserId, _params.contextId, peer)
+        : await history.restoreGroup(_myUserId, _params.contextId, peer);
+    if (rows.isEmpty || !eligible() || _historyIdentity() != peer) return;
     _localBefore = rows.length == DirectHistory.pageSize ? rows.last.id : null;
     final ids = {for (final m in state.messages) m.id};
     _fromLastVisit = {
@@ -1125,15 +1254,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         !_sameSession) {
       return;
     }
-    final peer = _displayPeer();
+    final peer = _historyIdentity();
     if (peer == null) return;
     final epoch = _historyEpoch;
     final changes = _changes;
     _readingLocal = true;
     try {
-      final rows = await _ref
-          .read(directHistoryProvider)
-          .older(_myUserId, _params.contextId, peer, cursor);
+      final history = _ref.read(directHistoryProvider);
+      final rows = _direct
+          ? await history.older(_myUserId, _params.contextId, peer, cursor)
+          : await history.restoreGroup(
+              _myUserId,
+              _params.contextId,
+              peer,
+              before: cursor,
+            );
       if (!mounted ||
           !_sameSession ||
           _localBefore != cursor ||
@@ -1144,7 +1279,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           state.noLongerMember ||
           _historyEpoch != epoch ||
           _changes != changes ||
-          _displayPeer() != peer ||
+          _historyIdentity() != peer ||
           _ref.read(authProvider).user?.id.toString() != _myUserId) {
         return;
       }
@@ -1173,7 +1308,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
                       _params.contextId &&
                   row['blockedByMe'] == true,
             )) {
-      _forgetDirect();
+      _forgetHistory();
       return;
     }
     final kept = _recent.of(_params);
@@ -1335,13 +1470,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     bool loadMore = false,
     ({FriendDevice device, String id, String localId, String text})? sent,
   }) async {
-    if (loadMore && _direct && _localBefore != null && _syncedTo == null) {
+    if (loadMore &&
+        (_direct || _groupHistory) &&
+        _localBefore != null &&
+        _syncedTo == null) {
       return _showOlderLocal(_localBefore!);
     }
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
+    final membership = _groupMembership();
+    final local = _direct || (_groupHistory && _historyIdentity() != null);
     final checkingPhone =
-        _direct && !loadMore && state.messages.isEmpty && _syncedTo == null;
+        local && !loadMore && state.messages.isEmpty && _syncedTo == null;
     state = state.copyWith(
       isLoading: true,
       readingPhone: checkingPhone,
@@ -1352,7 +1492,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final changes = _changes;
     // Read the phone and the server concurrently. Only the server confirms
     // membership, encryption mode, pagination and send permissions.
-    final stored = _direct && !loadMore
+    final stored = local && !loadMore
         ? _showStoredPage(changes, epoch).whenComplete(() {
             if (checkingPhone &&
                 mounted &&
@@ -1366,7 +1506,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (!loadMore) _gap = false;
     final updates = <String, Map<String, List<int>>>{};
     final live = <String>{};
-    if (_direct && !loadMore) _liveReads.add(live);
+    if (local && !loadMore) _liveReads.add(live);
     _reactionReads.add(updates);
     final content = <String, ChatMessage Function(ChatMessage)>{};
     _contentReads.add(content);
@@ -1405,7 +1545,26 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _localBefore = null;
         _syncedThrough(loaded);
       }
-      _rememberDirect(body, _diskPage(loaded, live), changes, older: loadMore);
+      if (_direct) {
+        _rememberDirect(
+          body,
+          _diskPage(loaded, live),
+          changes,
+          older: loadMore,
+        );
+      } else if (_groupHistory &&
+          changes == _changes &&
+          body['success'] != false &&
+          body['messages'] is List &&
+          body['disappearAfterSeconds'] == null) {
+        _denied = false;
+        _storeGroup(
+          _diskPage(loaded, live),
+          membership,
+          older: loadMore,
+          hasMore: _groupCursor != null,
+        );
+      }
       state = state.copyWith(
         messages: merged,
         hasMore: _params.context == ChatContext.group
@@ -1440,8 +1599,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (shut) {
         _denied = true;
         _forgetPictures();
-        _forgetDirect();
-      } else if (_direct &&
+        _forgetHistory();
+      } else if (local &&
           !loadMore &&
           (e is http.ClientException || e is TimeoutException)) {
         await stored;
@@ -1510,7 +1669,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final changes = _changes;
     final updates = <String, Map<String, List<int>>>{};
     final live = <String>{};
-    if (_direct) _liveReads.add(live);
+    final membership = _groupMembership();
+    if (_direct || membership != null) _liveReads.add(live);
     _reactionReads.add(updates);
     final content = <String, ChatMessage Function(ChatMessage)>{};
     _contentReads.add(content);
@@ -1535,6 +1695,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             body['success'] != false &&
             (body['messages'] ?? body['data']) is List) {
           _confirmMode(body);
+        }
+        if (group &&
+            changes == _changes &&
+            body['success'] != false &&
+            body['messages'] is List &&
+            body['disappearAfterSeconds'] == null) {
+          _storeGroup(
+            page == 1 ? _diskPage(loaded, live) : loaded.reversed.toList(),
+            membership,
+            older: page > 1,
+            hasMore: body['nextCursor'] != null,
+          );
         }
         _rememberDirect(
           body,
@@ -1582,12 +1754,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       unawaited(_sendNext());
     } catch (e) {
       if (!mounted) return;
-      if (_direct &&
+      if ((_direct || _groupHistory) &&
           e is ApiException &&
           {401, 403, 404}.contains(e.statusCode)) {
         _denied = true;
         _forgetPictures();
-        _forgetDirect();
+        _forgetHistory();
         _historyEpoch++;
         _syncedTo = null;
         state = state.copyWith(
@@ -1613,6 +1785,19 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
   }
 
+  void _loseGroupAccess() {
+    _denied = true;
+    _historyEpoch++;
+    _syncedTo = null;
+    _forgetPictures();
+    _forgetHistory();
+    state = state.copyWith(
+      noLongerMember: true,
+      hasMore: false,
+      messages: state.messages.where((m) => m.id.isEmpty).toList(),
+    );
+  }
+
   /// Asks the server whether this member is still in the group. Some refusals
   /// do not say which group they are about, so they are only a reason to ask.
   Future<void> _checkMembership() async {
@@ -1621,8 +1806,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       await apiClient.get('/group-chats/${_params.contextId}');
     } on ApiException catch (e) {
       if (mounted && (e.statusCode == 404 || e.statusCode == 403)) {
-        _forgetPictures();
-        state = state.copyWith(noLongerMember: true);
+        _loseGroupAccess();
       }
     } catch (_) {
       // Unknown: nothing to say.
@@ -2889,6 +3073,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       ],
     );
     _deliveredDuringRead(confirmed.id);
+    if (_groupHistory) {
+      _storeGroup([confirmed], _groupMembership(), prepend: true);
+    }
     final peer = _verifiedPeer;
     if (_direct &&
         _sameSession &&
@@ -3080,7 +3267,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         final member = data['member'] != false;
         if (member != state.noLongerMember) return;
-        if (!member) _forgetPictures();
+        if (!member) {
+          _loseGroupAccess();
+          return;
+        }
         state = state.copyWith(noLongerMember: !member);
         // Added back: the room was left, and messages were missed.
         if (member) {
@@ -3125,6 +3315,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
         _deliveredDuringRead(incoming.id);
+        if (_groupHistory) {
+          _storeGroup([incoming], _groupMembership(), prepend: true);
+        }
         _indexPictures([incoming]);
         if (incoming.isEncrypted) {
           unawaited(
@@ -3370,7 +3563,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     if (state.disappearAfterSeconds == seconds) return;
     if (seconds != null) {
       _forgetDraft();
-      _forgetDirect();
+      _forgetHistory();
     }
     state = state.copyWith(
       disappearAfterSeconds: seconds,
@@ -3679,6 +3872,15 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // the change on any response requested before the confirmation arrived.
   void _confirmedContent(String id, {String? text, Object? metadata}) {
     if (id.isEmpty) return;
+    if (_groupHistory && _sameSession) {
+      _changes++;
+      _recent.forgetMessage(id);
+      unawaited(
+        _ref
+            .read(directHistoryProvider)
+            .forgetGroupMessage(_myUserId, _params.contextId, id),
+      );
+    }
     if (_direct) {
       _changes++;
       _recent.forgetMessage(id);

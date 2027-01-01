@@ -74,6 +74,41 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test(
+    'a complete contact list retires stale texts and labels across restarts',
+    () async {
+      await history.save(_owner, _thread, _peer, _page(54, 1));
+      await history.save(_owner, 'f2', '303', [_message(55, sender: '303')]);
+      await history.save(_owner, 'f3', '404', [_message(56, sender: '404')]);
+      await history.refreshLabels(_owner, [
+        for (final pair in [(_thread, _peer), ('f2', '303'), ('f3', '404')])
+          {
+            'friendshipId': pair.$1,
+            'blockedByMe': false,
+            'friend': {'id': pair.$2},
+          },
+      ]);
+      await restart();
+      await history.reconcileFriends(_owner, {_thread: _peer, 'f3': '505'});
+      await restart();
+      expect(
+        (await history.savedConversations(_owner)).single['friendshipId'],
+        _thread,
+      );
+      expect(await history.restore(_owner, 'f2', '303'), isEmpty);
+      expect(await history.restore(_owner, 'f3', '404'), isEmpty);
+      expect((await recent()).length, 50);
+      expect((await history.older(_owner, _thread, _peer, 'm5')).length, 4);
+      final pending = recent();
+      await history.reconcileFriends(_owner, {});
+      expect(await pending, isEmpty);
+      await restart();
+      expect(await history.savedConversations(_owner), isEmpty);
+      expect(await recent(), isEmpty);
+      expect(await db.query('labels'), isEmpty);
+    },
+  );
+
   test('a damaged first page does not strand earlier messages', () async {
     await history.save(_owner, _thread, _peer, _page(103, 1));
     await db.execute(

@@ -66,7 +66,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('13 messages in 2 personal chats'), findsOneWidget);
+    expect(find.text('13 messages in 2 chats'), findsOneWidget);
     expect(find.text('2 KB'), findsOneWidget);
     await tapAction(tester);
     return owner;
@@ -87,13 +87,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(history.cleared, ['a']);
     expect(find.text('Offline copies cleared.'), findsNothing);
-    expect(find.text('13 messages in 2 personal chats'), findsOneWidget);
+    expect(find.text('13 messages in 2 chats'), findsOneWidget);
     history.result.complete(true);
     await tester.pumpAndSettle();
     expect(find.text('Offline copies cleared.'), findsOneWidget);
     expect(find.text('Clear offline messages'), findsNothing);
     expect(
-      find.text('No personal chat texts saved on this phone.'),
+      find.text('No personal or group texts saved on this phone.'),
       findsOneWidget,
     );
   });
@@ -108,7 +108,7 @@ void main() {
     await tester.tap(find.text('Clear offline copies'));
     await tester.pumpAndSettle();
     expect(history.cleared, isEmpty);
-    expect(find.text('13 messages in 2 personal chats'), findsNothing);
+    expect(find.text('13 messages in 2 chats'), findsNothing);
     expect(find.text('Clear offline messages'), findsNothing);
   });
 
@@ -124,7 +124,7 @@ void main() {
       find.textContaining('Could not clear all offline copies'),
       findsOneWidget,
     );
-    expect(find.text('13 messages in 2 personal chats'), findsOneWidget);
+    expect(find.text('13 messages in 2 chats'), findsOneWidget);
     expect(find.text('Clear offline messages'), findsOneWidget);
   });
 }

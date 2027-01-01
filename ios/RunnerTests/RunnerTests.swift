@@ -76,6 +76,32 @@ final class ChatStorageTests: XCTestCase {
     checkKeyUpgrade("az.friend.device.1.101")
   }
 
+  func testLaunchRepairsHistoryExclusionWithoutCreatingOrReplacingFiles() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    XCTAssertNil(ChatStorage.historyDirectory(create: false, under: root))
+    XCTAssertTrue(try files.contentsOfDirectory(atPath: root.path).isEmpty)
+
+    var folder = root.appendingPathComponent("chat_history", isDirectory: true)
+    try files.createDirectory(at: folder, withIntermediateDirectories: false)
+    let filesToKeep = ["", "-journal", "-wal", "-shm"].map {
+      folder.appendingPathComponent("azaman_history_v2.db" + $0)
+    }
+    let bytes = Data([1, 2, 3])
+    for file in filesToKeep { try bytes.write(to: file) }
+    var flags = URLResourceValues()
+    flags.isExcludedFromBackup = false
+    try folder.setResourceValues(flags)
+    for _ in 0..<2 {
+      let repaired = try XCTUnwrap(ChatStorage.historyDirectory(create: false, under: root))
+      XCTAssertEqual(repaired, folder)
+      XCTAssertEqual(try repaired.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+      for file in filesToKeep { XCTAssertEqual(try Data(contentsOf: file), bytes) }
+    }
+  }
+
   func testProtectsHistoryDirectoryAndRefusesRedirects() throws {
     let files = FileManager.default
     let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
