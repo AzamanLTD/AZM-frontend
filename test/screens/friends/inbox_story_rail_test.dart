@@ -176,6 +176,33 @@ List<Rect> _top(WidgetTester tester) => [
 ];
 
 void main() {
+  testWidgets('Money and Search share the far right without moving stories', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pump(tester, viewMedia: true);
+    final money = find.byKey(const ValueKey('inbox_money_button'));
+    final search = find.byKey(const ValueKey('inbox_search_button'));
+    final top = _top(tester);
+    expect(tester.getRect(search).right, 302);
+    expect(tester.getRect(money).right, tester.getRect(search).left - 8);
+    expect(tester.getSize(money), const Size.square(48));
+    expect(find.byKey(const ValueKey('inbox_action_group')), findsNothing);
+    await tester.tap(money);
+    await tester.pumpAndSettle();
+    expect(find.text('Send'), findsOneWidget);
+    expect(find.text('Request'), findsOneWidget);
+    expect(_top(tester), top);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Send'), findsNothing);
+    expect(find.text('Request'), findsNothing);
+    expect(_top(tester), top);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'only owners and employees see Work and losing access closes it',
     (tester) async {

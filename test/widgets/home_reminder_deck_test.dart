@@ -161,6 +161,45 @@ Iterable<Key> _dotKeys(WidgetTester tester) => tester
 
 void main() {
   testWidgets(
+    'an empty deck still opens its header and lifts one honest ticket',
+    (tester) async {
+      await _pumpDeck(tester, susuOpen: false);
+      final heading = find.text('Reminders');
+      final open = find.byKey(const ValueKey('reminder-spread-open'));
+      expect(tester.getSize(open).height, 48);
+      expect(find.byIcon(HugeIconsStroke.arrowUp01), findsOneWidget);
+      final start = tester.getTopLeft(heading).dy;
+      await tester.tapAt(tester.getCenter(heading));
+      await tester.pumpAndSettle();
+      expect(find.text('No reminders right now'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('reminder-expanded-empty')),
+        findsOneWidget,
+      );
+      expect(_dotKeys(tester), isEmpty);
+      await tester.tap(find.byKey(const ValueKey('reminder-spread-close')));
+      await tester.pumpAndSettle();
+      expect(find.text('No reminders right now'), findsNothing);
+      expect(tester.getTopLeft(heading).dy, start);
+    },
+  );
+
+  testWidgets('one reminder expands on its own without empty copy', (
+    tester,
+  ) async {
+    await _pumpDeck(tester, intent: _cartIntent);
+    await tester.tapAt(tester.getCenter(find.text('Reminders')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reminder-expanded-resume-biz-1')),
+      findsOneWidget,
+    );
+    expect(find.text('No reminders right now'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets(
     'the quiet heading spreads real reminders and opens the tapped preview',
     (tester) async {
       await _pumpDeck(

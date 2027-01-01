@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/theme/az_space.dart';
+import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/inbox/inbox_tone.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 
@@ -68,7 +69,18 @@ class InboxActionPills extends StatefulWidget {
     required this.onAction,
     this.actions = InboxAction.values,
     this.inHeader = false,
-  });
+  }) : _moneyMenu = false;
+
+  /// The chat header keeps a single trigger even on a wide display.
+  const InboxActionPills.money({
+    super.key,
+    required this.tone,
+    required this.onAction,
+  }) : actions = const [InboxAction.send, InboxAction.request],
+       inHeader = true,
+       _moneyMenu = true;
+
+  final bool _moneyMenu;
 
   final InboxTone tone;
   final ValueChanged<InboxAction> onAction;
@@ -159,6 +171,36 @@ class _InboxActionPillsState extends State<InboxActionPills> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget._moneyMenu) {
+      return LiquidDropdownMenu(
+        key: const ValueKey('inbox_money_button'),
+        colors: widget.tone.upper,
+        semanticLabel: 'Money',
+        size: 48,
+        trigger: DecoratedBox(
+          decoration: BoxDecoration(
+            color: widget.tone.chipFill,
+            shape: BoxShape.circle,
+          ),
+          child: SizedBox.square(
+            dimension: 40,
+            child: Icon(
+              HugeIconsSolid.wallet01,
+              size: 21,
+              color: widget.tone.upper.textPrimary,
+            ),
+          ),
+        ),
+        items: [
+          for (final action in widget.actions)
+            LiquidDropdownItem(
+              icon: action.icon,
+              label: action.label,
+              onTap: () => widget.onAction(action),
+            ),
+        ],
+      );
+    }
     if (widget.actions.isEmpty) {
       return const SizedBox(height: InboxActionPills.height);
     }

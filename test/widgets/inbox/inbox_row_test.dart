@@ -102,7 +102,7 @@ void main() {
     expect(find.text('0'), findsNothing);
   });
 
-  testWidgets('group avatar is two overlapping squircles, never circles', (
+  testWidgets('quiet group avatar keeps two overlapping circular portraits', (
     tester,
   ) async {
     GroupMember m(int id, String name) => GroupMember(
@@ -126,24 +126,34 @@ void main() {
     expect(back, findsOneWidget);
     expect(front, findsOneWidget);
 
-    // Both tiles are rounded squares (squircles), not ovals. The front
+    // Both tiles are circular. The front
     // face is the first member; the back tile is the second member, whose
     // initial sits in the corner the front tile leaves uncovered.
     final frontAvatar = tester.widget<ChatAvatar>(
       find.descendant(of: front, matching: find.byType(ChatAvatar)),
     );
-    expect(frontAvatar.circular, isFalse);
-    expect(frontAvatar.cornerRadius, isNotNull);
-    expect(frontAvatar.cornerRadius!, lessThan(frontAvatar.size / 2));
+    expect(frontAvatar.circular, isTrue);
+    expect(frontAvatar.cornerRadius, isNull);
+    expect(tester.getSize(front), Size.square(frontAvatar.size));
     final backTile = tester.widget<Container>(
       find.descendant(of: back, matching: find.byType(Container)).first,
     );
     final backBox = backTile.decoration! as BoxDecoration;
-    expect(backBox.shape, BoxShape.rectangle);
-    final backRadius = (backBox.borderRadius! as BorderRadius).topLeft.x;
-    expect(backRadius, greaterThan(0));
-    expect(backRadius, lessThan(tester.getSize(back).width / 2));
-    expect(find.byType(ClipOval), findsNothing);
+    expect(backBox.shape, BoxShape.circle);
+    expect(backBox.borderRadius, isNull);
+    expect(tester.getSize(back), Size.square(frontAvatar.size));
+    expect(
+      find.descendant(
+        of: front,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              w is ClipPath &&
+              w.clipper is ShapeBorderClipper &&
+              (w.clipper! as ShapeBorderClipper).shape is CircleBorder,
+        ),
+      ),
+      findsOneWidget,
+    );
 
     // They overlap: the front (bottom-left) covers part of the back
     // (top-right), and neither sits fully inside the other.
@@ -171,6 +181,7 @@ void main() {
     // colour, not a dark border.
     final gap = tester.widget<Container>(gapFinder);
     final gapBox = gap.decoration! as BoxDecoration;
+    expect(gapBox.shape, BoxShape.circle);
     expect(gapBox.border, isNull);
     expect(gap.padding, const EdgeInsets.all(2));
     final theme = ProviderScope.containerOf(
@@ -205,6 +216,8 @@ void main() {
           .widgetList<ChatAvatar>(find.byType(ChatAvatar))
           .toList();
       expect(faces, hasLength(4));
+      expect(faces.every((f) => f.circular), isTrue);
+      expect(faces.last.size, greaterThan(faces.first.size));
       expect(faces.last.imageUrl, group.avatarUrl);
       expect(faces.take(3).map((f) => f.name), [
         'reader3',
@@ -246,7 +259,7 @@ void main() {
           .widgetList<ChatAvatar>(find.byType(ChatAvatar))
           .toList();
       expect(faces.map((f) => f.name), ['member4', 'member2', 'Crew']);
-      expect(faces.every((f) => !f.circular), isTrue);
+      expect(faces.every((f) => f.circular), isTrue);
       expect(
         find.byKey(const ValueKey('inbox_row_member_count')),
         findsNothing,
