@@ -35,6 +35,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/widgets/az_floating_panel.dart';
 import 'package:azaman/theme/az_sheet.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 
@@ -257,9 +258,12 @@ abstract final class AzamanSheet {
     BuildContext context, {
     required Widget Function(BuildContext, ScrollController) builder,
     double initialFraction = AzSheetGeometry.panelRestFraction,
+    // Floating panels put the handle inside their scrolling content so it
+    // participates in the drag without moving the foot of the panel.
+    bool floating = false,
     bool isDismissible = true,
   }) {
-    final maxFraction = AzSheetGeometry.panelExtendedFraction;
+    const maxFraction = AzSheetGeometry.panelExtendedFraction;
     final minFraction = (AzSheetGeometry.panelRestFraction * 0.6).clamp(
       0.0,
       maxFraction,
@@ -268,7 +272,7 @@ abstract final class AzamanSheet {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      useSafeArea: false,
+      useSafeArea: floating,
       isDismissible: isDismissible,
       barrierColor: Colors.black.withValues(
         alpha: AzSheetGeometry.panelScrimOpacity,
@@ -278,10 +282,20 @@ abstract final class AzamanSheet {
         minChildSize: minFraction,
         maxChildSize: maxFraction,
         expand: false,
-        builder: (ctx, scrollController) => AzSheetSurface(
-          weight: AzSheetWeight.panel,
-          child: builder(ctx, scrollController),
-        ),
+        builder: (ctx, scrollController) => floating
+            ? Consumer(
+                builder: (_, ref, child) => AzFloatingPanel(
+                  color: ref.watch(
+                    themeProvider.select((t) => t.colors.surface),
+                  ),
+                  child: child!,
+                ),
+                child: builder(ctx, scrollController),
+              )
+            : AzSheetSurface(
+                weight: AzSheetWeight.panel,
+                child: builder(ctx, scrollController),
+              ),
       ),
     );
   }

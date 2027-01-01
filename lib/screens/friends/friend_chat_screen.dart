@@ -68,6 +68,7 @@ import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_message_menu.dart';
 import 'package:azaman/widgets/chat/chat_motion.dart';
+import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/chat/chat_day_navigator.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
@@ -385,37 +386,6 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
 
   void _closeSearch() {
     if (_searching) setState(() => _searching = false);
-  }
-
-  Future<void> _chatOptions(List<ChatHeaderAction> options) async {
-    _composerFocus.unfocus();
-    final chat = ref.read(premiumChatProvider(_chat).notifier);
-    final size = MediaQuery.sizeOf(context);
-    final y = MediaQuery.paddingOf(context).top + 54;
-    final action = await showMenu<ChatHeaderAction>(
-      context: context,
-      position: RelativeRect.fromLTRB(size.width - 60, y, 12, 0),
-      items: [
-        for (final option in options)
-          PopupMenuItem(
-            value: option,
-            child: Row(
-              children: [
-                Icon(option.icon, size: 19, color: option.color),
-                const SizedBox(width: 12),
-                Expanded(child: Text(option.tooltip)),
-              ],
-            ),
-          ),
-      ],
-    );
-    if (!mounted ||
-        action == null ||
-        !identical(chat, ref.read(premiumChatProvider(_chat).notifier)) ||
-        _ownerId != ref.read(authProvider).user?.id) {
-      return;
-    }
-    action.onTap();
   }
 
   /// The newest message from the friend that was reported as read.
@@ -1008,51 +978,90 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                             ? null
                             : presenceWords(presence, DateTime.now()),
                       ),
-                actions: searching
-                    ? const []
-                    : [
-                        ChatHeaderAction(
-                          icon: HugeIconsStroke.moreVertical,
-                          tooltip: 'Chat options',
-                          onTap: () => _chatOptions([
-                            if (!blocked)
+                trailing: searching
+                    ? null
+                    : Tooltip(
+                        message: 'Chat options',
+                        child: LiquidDropdownMenu(
+                          key: const ValueKey('chat_header_actions'),
+                          colors: c,
+                          semanticLabel: 'Chat options',
+                          size: 48,
+                          onOpening: _composerFocus.unfocus,
+                          trigger: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: tone.chipFill,
+                              shape: BoxShape.circle,
+                            ),
+                            child: SizedBox.square(
+                              dimension: 40,
+                              child: Icon(
+                                HugeIconsStroke.moreVertical,
+                                size: 19,
+                                color: tone.header.textPrimary,
+                              ),
+                            ),
+                          ),
+                          items: [
+                            for (final option in <ChatHeaderAction>[
+                              if (!blocked)
+                                ChatHeaderAction(
+                                  icon: HugeIconsStroke.search01,
+                                  tooltip: 'Search messages',
+                                  onTap: () {
+                                    if (_sameChat(thread)) {
+                                      setState(() => _searching = true);
+                                    }
+                                  },
+                                ),
+                              if (canReview)
+                                ChatHeaderAction(
+                                  icon: privateMode
+                                      ? HugeIconsStroke.lockKey
+                                      : HugeIconsStroke.settings02,
+                                  tooltip: 'Chat settings',
+                                  onTap: _chatSettings,
+                                )
+                              else if (!privateMode)
+                                ChatHeaderAction(
+                                  icon: HugeIconsStroke.timer02,
+                                  tooltip:
+                                      chatState.disappearAfterSeconds != null
+                                      ? 'Disappearing: ${chatState.disappearLabel}'
+                                      : 'Disappearing messages',
+                                  color: chatState.disappearAfterSeconds != null
+                                      ? c.accent
+                                      : null,
+                                  onTap: () =>
+                                      showDisappearTimerSheet(context, params),
+                                ),
                               ChatHeaderAction(
-                                icon: HugeIconsStroke.search01,
-                                tooltip: 'Search messages',
+                                icon: HugeIconsStroke.moreVertical,
+                                tooltip: 'Report or block',
+                                onTap: _openSafetyMenu,
+                              ),
+                            ])
+                              LiquidDropdownItem(
+                                icon: option.icon,
+                                label: option.tooltip,
                                 onTap: () {
-                                  if (_sameChat(thread)) {
-                                    setState(() => _searching = true);
+                                  if (!mounted ||
+                                      _ownerId !=
+                                          ref.read(authProvider).user?.id ||
+                                      !identical(
+                                        thread,
+                                        ref.read(
+                                          premiumChatProvider(_chat).notifier,
+                                        ),
+                                      )) {
+                                    return;
                                   }
+                                  option.onTap();
                                 },
                               ),
-                            if (canReview)
-                              ChatHeaderAction(
-                                icon: privateMode
-                                    ? HugeIconsStroke.lockKey
-                                    : HugeIconsStroke.settings02,
-                                tooltip: 'Chat settings',
-                                onTap: _chatSettings,
-                              )
-                            else if (!privateMode)
-                              ChatHeaderAction(
-                                icon: HugeIconsStroke.timer02,
-                                tooltip: chatState.disappearAfterSeconds != null
-                                    ? 'Disappearing: ${chatState.disappearLabel}'
-                                    : 'Disappearing messages',
-                                color: chatState.disappearAfterSeconds != null
-                                    ? c.accent
-                                    : null,
-                                onTap: () =>
-                                    showDisappearTimerSheet(context, params),
-                              ),
-                            ChatHeaderAction(
-                              icon: HugeIconsStroke.moreVertical,
-                              tooltip: 'Report or block',
-                              onTap: _openSafetyMenu,
-                            ),
-                          ]),
+                          ],
                         ),
-                      ],
+                      ),
               ),
               children: [
                 if (_reviewing)

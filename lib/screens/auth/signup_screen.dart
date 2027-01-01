@@ -439,12 +439,19 @@ class _SignUpScreenState extends ConsumerState<SignUpScreen> {
           : await svc.signInWithApple(ref, referredByCode: referredByCode);
 
       if (!mounted) return;
-      final needsSetup = await accountNeedsSetup(ref.read(apiClientProvider));
+      final setup = await pendingAccountSetup(
+        ref.read(apiClientProvider),
+        fresh: result.isNewUser,
+        owner: result.user.id,
+      );
       if (!mounted) return;
       await keepEntryCard(ref);
       if (!mounted) return;
-      if (!needsSetup) _deckKey.currentState?.sendHome();
-      context.go(needsSetup ? AzRoutes.onboarding : AzRoutes.shell);
+      if (setup == null) _deckKey.currentState?.sendHome();
+      context.go(
+        setup == null ? AzRoutes.shell : AzRoutes.onboarding,
+        extra: setup,
+      );
       ScaffoldMessenger.of(context).showSnackBar(
         azMessage(
           result.fullMessage,

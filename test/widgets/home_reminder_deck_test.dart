@@ -161,6 +161,63 @@ Iterable<Key> _dotKeys(WidgetTester tester) => tester
 
 void main() {
   testWidgets(
+    'the quiet heading spreads real reminders and opens the tapped preview',
+    (tester) async {
+      await _pumpDeck(
+        tester,
+        preview: true,
+        susu: [
+          _activeSusu(DateTime(2026, 10, 12), id: 's1', name: 'Circle Susu'),
+        ],
+        intent: _cartIntent,
+      );
+      final open = find.byKey(const ValueKey('reminder-spread-open'));
+      expect(tester.getSize(open).height, 48);
+      final home = tester.getRect(find.byType(HomeReminderDeck));
+      expect(tester.getTopLeft(open).dy, home.top);
+      await tester.tapAt(tester.getCenter(find.text('Reminders')));
+      await tester.pumpAndSettle();
+      final spread = find.byKey(const ValueKey('reminder-spread-list'));
+      final first = find.byKey(const ValueKey('reminder-expanded-susu-s1'));
+      final second = find.byKey(
+        const ValueKey('reminder-expanded-resume-biz-1'),
+      );
+      expect(spread, findsOneWidget);
+      expect(
+        tester.getTopLeft(second).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(first).dy),
+      );
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      expect(spread, findsNothing);
+      expect(find.byKey(const ValueKey('reminder-preview')), findsOneWidget);
+      expect(tester.getRect(find.byType(HomeReminderDeck)), home);
+    },
+  );
+
+  testWidgets(
+    'the reminder spread closes with back or its heading without rotating cards',
+    (tester) async {
+      await _pumpDeck(tester, intent: _cartIntent, reduceMotion: true);
+      final before = _cardKeys(tester).toList();
+      for (final back in [false, true]) {
+        await tester.tap(find.byKey(const ValueKey('reminder-spread-open')));
+        await tester.pumpAndSettle();
+        final close = find.byKey(const ValueKey('reminder-spread-close'));
+        expect(close, findsOneWidget);
+        if (back) {
+          await tester.binding.handlePopRoute();
+        } else {
+          await tester.tap(close);
+        }
+        await tester.pumpAndSettle();
+        expect(close, findsNothing);
+        expect(_cardKeys(tester).toList(), before);
+      }
+    },
+  );
+
+  testWidgets(
     'a reminder previews in place and swiping it away leaves Home visible',
     (tester) async {
       await _pumpDeck(

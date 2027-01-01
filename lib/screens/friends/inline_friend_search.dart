@@ -8,21 +8,35 @@ import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/chat/message_search_screen.dart'
     show findLoadedFriendMessages;
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/chat/message_input_style.dart';
 
 /// The parent keys this field by account, thread and search mode. A query
 /// typed for local-only search must never become a network request.
 class InlineFriendSearch extends ConsumerStatefulWidget {
   const InlineFriendSearch({
     required super.key,
-    required this.friendshipId,
+    required String friendshipId,
     required this.mode,
     required this.messages,
     required this.tone,
     required this.canOpen,
     required this.open,
-  });
+  }) : conversationId = friendshipId,
+       inGroup = false;
 
-  final String friendshipId;
+  const InlineFriendSearch.group({
+    required super.key,
+    required String groupId,
+    required this.tone,
+    required this.canOpen,
+    required this.open,
+  }) : conversationId = groupId,
+       inGroup = true,
+       mode = FriendSearch.server,
+       messages = const [];
+
+  final bool inGroup;
+  final String conversationId;
   final FriendSearch mode;
   final List<ChatMessage> messages;
   final ChatTone tone;
@@ -34,7 +48,23 @@ class InlineFriendSearch extends ConsumerStatefulWidget {
 }
 
 class _InlineFriendSearchState extends ConsumerState<InlineFriendSearch> {
+  final _field = TextEditingController();
+  final _focus = FocusNode();
   String _query = '';
+
+  @override
+  void dispose() {
+    _field.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _change(String text) => setState(() {
+    _revision++;
+    _query = text.trim();
+    _index = 0;
+  });
+
   int _index = 0;
   int _revision = 0;
 
@@ -48,13 +78,17 @@ class _InlineFriendSearchState extends ConsumerState<InlineFriendSearch> {
       );
     }
     final local = widget.mode == FriendSearch.onDevice;
-    final where = (words: _query, group: null, friendship: widget.friendshipId);
+    final where = (
+      words: _query,
+      group: widget.inGroup ? widget.conversationId : null,
+      friendship: widget.inGroup ? null : widget.conversationId,
+    );
     final results = _query.length < 2
         ? null
         : local
         ? AsyncData(
             findLoadedFriendMessages(
-              widget.friendshipId,
+              widget.conversationId,
               widget.messages,
               _query,
             ),
@@ -62,7 +96,9 @@ class _InlineFriendSearchState extends ConsumerState<InlineFriendSearch> {
         : ref.watch(foundMessagesProvider(where));
     final matches = <FoundText>[
       for (final row in results?.asData?.value ?? const <FoundText>[])
-        if (!row.inGroup && row.conversationId == widget.friendshipId) row,
+        if (row.inGroup == widget.inGroup &&
+            row.conversationId == widget.conversationId)
+          row,
     ];
     final index = _index.clamp(0, matches.isEmpty ? 0 : matches.length - 1);
     final match = matches.isEmpty ? null : matches[index];
@@ -82,36 +118,54 @@ class _InlineFriendSearchState extends ConsumerState<InlineFriendSearch> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        TextField(
-          key: const ValueKey('friend-search-field'),
-          autofocus: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          enableIMEPersonalizedLearning: false,
-          style: TextStyle(color: ink),
-          decoration: InputDecoration(
-            hintText: local ? 'Search on this phone' : 'Search this chat',
-            hintStyle: TextStyle(color: widget.tone.header.textSecondary),
-            filled: true,
-            fillColor: widget.tone.chipFill,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(20),
-              borderSide: BorderSide.none,
-            ),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 16,
-              vertical: 10,
-            ),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: widget.tone.chipFill,
+            borderRadius: BorderRadius.circular(24),
           ),
-          onChanged: (text) => setState(() {
-            _revision++;
-            _query = text.trim();
-            _index = 0;
-          }),
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) {
-            if (match != null) show(index);
-          },
+          child: TextField(
+            key: ValueKey(
+              widget.inGroup ? 'group-search-field' : 'friend-search-field',
+            ),
+            controller: _field,
+            focusNode: _focus,
+            autofocus: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            enableIMEPersonalizedLearning: false,
+            style: messageInputStyle(ink),
+            decoration:
+                messageInputDecoration(
+                  hint: local ? 'Search on this phone' : 'Search this chat',
+                  hintColor: widget.tone.header.textSecondary,
+                ).copyWith(
+                  prefixIcon: Icon(
+                    HugeIconsStroke.search01,
+                    color: ink,
+                    size: 19,
+                  ),
+                  suffixIcon: _field.text.isEmpty
+                      ? null
+                      : IconButton(
+                          tooltip: 'Clear search',
+                          onPressed: () {
+                            _field.clear();
+                            _change('');
+                            _focus.requestFocus();
+                          },
+                          icon: Icon(
+                            HugeIconsStroke.cancel01,
+                            color: ink,
+                            size: 19,
+                          ),
+                        ),
+                ),
+            onChanged: _change,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) {
+              if (match != null) show(index);
+            },
+          ),
         ),
         if (local)
           Text(

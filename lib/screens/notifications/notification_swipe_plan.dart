@@ -181,6 +181,15 @@ abstract final class NotificationSwipePlanner {
         r == NotificationActionResolution.delegated;
   }
 
+  /// System announcements can arrive with a social or payment action.
+  /// The payload may name a destination this app version cannot open.
+  static bool offersUndo(AppNotification n) =>
+      kindOf(n) == NotificationKind.system ||
+      kindOf(n) == NotificationKind.security ||
+      n.category == NotificationCategory.system ||
+      n.category == NotificationCategory.adminSystem ||
+      !opensSomething(n);
+
   /// The chat id in the payload a Mute would apply to, or null.
   static String? chatId(AppNotification n) {
     final p = n.actionPayload;
@@ -254,10 +263,11 @@ abstract final class NotificationSwipePlanner {
           end: const [NotificationSwipeAction.dismiss],
         );
       case NotificationKind.security:
-        // A security alert is never swiped away: it is reviewed. It has no
-        // payload today, so Review opens the account activity list.
+        // New security alerts must be reviewed first. Clearing a read
+        // alert never deletes the underlying account activity.
         return NotificationSwipePlan(
           start: opens ? NotificationSwipeAction.review : null,
+          end: [if (n.isRead) NotificationSwipeAction.delete],
         );
       // An order or booking the server let go of because it was not paid in
       // time. There is nothing left to track or pay, so it is read, then

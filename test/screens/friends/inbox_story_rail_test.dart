@@ -375,7 +375,9 @@ void main() {
         final field = tester.getRect(
           find.byKey(const ValueKey('inbox_search_field')),
         );
-        expect(field.topLeft, top.last.topLeft);
+        expect(field.top, top.last.top);
+        expect(field.left, lessThan(top.last.left));
+        expect(field.right, greaterThan(top.last.right));
         expect(field.height, top.last.height);
         expect(field.width, greaterThan(top.last.width));
         expect(tester.getRect(find.byType(StoryRailSlot)), top[2]);
@@ -397,9 +399,7 @@ void main() {
   );
 
   // M2: the open row is the row directly under the collapsed stories' place
-  // (the title row), at every phone size and at large text; the search field
-  // is pushed below it, and closing the row brings the search field back up
-  // under the title row.
+  // (the title row). The search button stays beside the title at every scale.
   for (final c in <(String, Size, double)>[
     ('360x640', const Size(360, 640), 1.0),
     ('390x844', const Size(390, 844), 1.0),
@@ -418,7 +418,7 @@ void main() {
       );
       expect(slot().top, closeTo(titleRow.bottom, 1.0));
       expect(slot().height, closeTo(StoryRailMetrics.height, 0.5));
-      expect(field().top, greaterThanOrEqualTo(slot().bottom - 1));
+      expect(field().bottom, lessThanOrEqualTo(slot().top + 1));
       final openFieldTop = field().top;
 
       await tester.drag(_scroll, const Offset(0, -150));
@@ -427,8 +427,8 @@ void main() {
       expect(slot().height, 0);
       expect(
         field().top,
-        closeTo(openFieldTop - StoryRailMetrics.height, 1.0),
-        reason: 'the search field comes back up as the row closes',
+        closeTo(openFieldTop, 1.0),
+        reason: 'the search button stays still as the row closes',
       );
       expect(tester.takeException(), isNull);
     });
@@ -455,7 +455,7 @@ void main() {
       expect(c.offset, -StoryRailMetrics.height);
       expect(c.position.minScrollExtent, -StoryRailMetrics.height);
       // M2: the open row is the row DIRECTLY under the collapsed stories'
-      // place, and the search field sits below it (pushed down), not above.
+      // place. The search button stays beside the title.
       expect(
         rail.top,
         closeTo(title.bottom, 1.0),
@@ -464,9 +464,11 @@ void main() {
       expect(rail.top, closeTo(slot.top, 0.5));
       expect(rail.height, closeTo(StoryRailMetrics.height, 1.0));
       expect(
-        tester.getRect(find.byKey(const ValueKey('inbox_search_button'))).top,
-        greaterThanOrEqualTo(rail.bottom - 1),
-        reason: 'the search field is pushed below the open rail',
+        tester
+            .getRect(find.byKey(const ValueKey('inbox_search_button')))
+            .bottom,
+        lessThanOrEqualTo(rail.top + 1),
+        reason: 'the search button stays above the open rail',
       );
       // Nothing later moves it — the rest stays open.
       await tester.pumpAndSettle();

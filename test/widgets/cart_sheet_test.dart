@@ -25,6 +25,7 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/utils/edition_money.dart';
+import 'package:azaman/widgets/az_floating_panel.dart';
 import 'package:azaman/widgets/marketplace/cart_sheet.dart';
 
 import '../support/money_access_test_support.dart';
@@ -114,8 +115,9 @@ class _Sheet {
     List<ReservationSummary> tables = const [],
     List<DineInTab> tabs = const [],
     MyInvoicesState bills = const MyInvoicesState(),
+    bool floating = false,
   }) async {
-    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.physicalSize = Size(390, floating ? 844 : 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     Widget page(String name) => Scaffold(body: Text('page $name'));
@@ -124,7 +126,12 @@ class _Sheet {
         GoRoute(
           path: '/',
           builder: (context, _) => Scaffold(
-            body: CartSheet(now: _now, onOpen: (go) => go(context)),
+            body: floating
+                ? TextButton(
+                    onPressed: () => showCartSheet(context),
+                    child: const Text('Open cart'),
+                  )
+                : CartSheet(now: _now, onOpen: (go) => go(context)),
           ),
         ),
         GoRoute(path: AzRoutes.cart, builder: (_, _) => page('cart')),
@@ -251,6 +258,68 @@ void main() {
     expect(_key('cart-nothing'), findsOneWidget);
     expect(_key('cart-unread'), findsNothing);
     expect(find.text('Baskets'), findsNothing);
+  });
+
+  testWidgets('expanding the floating cart keeps its lower corners anchored', (
+    tester,
+  ) async {
+    await _Sheet().pump(tester, floating: true);
+    await tester.tap(find.text('Open cart'));
+    await tester.pumpAndSettle();
+    final surface = find
+        .descendant(
+          of: find.byType(AzFloatingPanel),
+          matching: find.byWidgetPredicate(
+            (w) => w is Material && w.shape is ContinuousRectangleBorder,
+          ),
+        )
+        .first;
+    final before = tester.getRect(surface);
+    expect(before.left, 12);
+    expect(before.bottom, 832);
+    await tester.dragFrom(
+      before.topCenter + const Offset(0, 22),
+      const Offset(0, -260),
+    );
+    await tester.pumpAndSettle();
+    final after = tester.getRect(surface);
+    expect(after.top, lessThan(before.top - 100));
+    expect(after.bottom, closeTo(before.bottom, 0.5));
+    expect(after.width, before.width);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('closed purchases leave the cart and keep a route to history', (
+    tester,
+  ) async {
+    await _Sheet().pump(
+      tester,
+      orders: [
+        _order('done', status: 'COMPLETED'),
+        _order('served', status: 'FULFILLED'),
+        _order('collected', stage: 'HANDED_OVER'),
+      ],
+    );
+    expect(_key('cart-nothing'), findsOneWidget);
+    expect(find.textContaining('Sourdough'), findsNothing);
+    expect(find.text('Kofi Bakery'), findsNothing);
+    expect(find.text('On the way'), findsNothing);
+    await tester.tap(_key('cart-see-all'));
+    await tester.pumpAndSettle();
+    expect(find.text('page hub '), findsOneWidget);
+  });
+
+  testWidgets('an active delivery shows tracking instead of the ordered item', (
+    tester,
+  ) async {
+    await _Sheet().pump(
+      tester,
+      orders: [_order('active', stage: 'PACKING', fulfilment: 'DELIVERY')],
+    );
+    expect(_key('cart-record-active'), findsOneWidget);
+    expect(find.textContaining('AZM-active'), findsOneWidget);
+    expect(find.textContaining('Sourdough'), findsNothing);
+    expect(_key('cart-live'), findsNothing);
   });
 
   testWidgets('the basket being filled, those kept, and what is bought', (

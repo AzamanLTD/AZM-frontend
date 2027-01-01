@@ -38,6 +38,22 @@ void _add(CartNotifier cart, String id) {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues({}));
+  test('store metadata cannot revive a confirmed basket on restart', () async {
+    final cart = CartNotifier(ownerId: 'buyer');
+    _add(cart, 'shop');
+    final request = cart.beginCheckout()!;
+    cart.markTestingStore('shop', true);
+    expect(cart.ownsCheckout(request), isTrue);
+    expect(cart.finishCheckout(request, confirmed: true), isTrue);
+    expect(cart.state.isEmpty, isTrue);
+    cart.dispose();
+    await Future<void>.delayed(Duration.zero);
+    final restored = CartNotifier(ownerId: 'buyer');
+    addTearDown(restored.dispose);
+    await Future<void>.delayed(Duration.zero);
+    expect(restored.state.isEmpty, isTrue);
+  });
+
   for (final confirmed in [false, true]) {
     test(
       'a switched account never sees the previous basket (confirmed $confirmed)',

@@ -15,8 +15,6 @@
 // colour on the button, a squircle tile, no glow.
 // =============================================================================
 
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -27,6 +25,7 @@ import 'package:azaman/launch/early_access/launch_feature_style.dart';
 import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_text.dart';
+import 'package:azaman/widgets/az_floating_panel.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
@@ -86,34 +85,16 @@ class _EarlyAccessSheetState extends ConsumerState<EarlyAccessSheet> {
     final phase = ref.watch(earlyAccessSignupProvider).phaseOf(feature);
     final ink = tone.upper.textPrimary;
     final second = tone.upper.textSecondary;
-    // A modal safe area protects the top and sides, but not the bottom.
-    final bottom = math.max(
-      MediaQuery.paddingOf(context).bottom,
-      MediaQuery.viewInsetsOf(context).bottom,
-    );
     void close() => Navigator.of(context).maybePop();
 
     return Semantics(
       scopesRoute: true,
       explicitChildNodes: true,
       label: 'Get early access to ${feature.title}',
-      child: Container(
+      child: AzFloatingPanel(
         key: const ValueKey('early-access-sheet'),
-        margin: EdgeInsets.fromLTRB(12, 0, 12, bottom + 12),
+        color: tone.upperFill,
         padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
-        decoration: ShapeDecoration(
-          color: tone.upperFill,
-          shape: ContinuousRectangleBorder(
-            borderRadius: BorderRadius.circular(64),
-          ),
-          shadows: const [
-            BoxShadow(
-              color: Color(0x40000000),
-              blurRadius: 28,
-              offset: Offset(0, 10),
-            ),
-          ],
-        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

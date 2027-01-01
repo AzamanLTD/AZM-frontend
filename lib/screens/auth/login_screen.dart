@@ -517,7 +517,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       }
 
       if (!mounted) return;
-      final setup = accountNeedsSetup(ref.read(apiClientProvider));
+      final setup = pendingAccountSetup(
+        ref.read(apiClientProvider),
+        fresh: result.isNewUser,
+        owner: result.user.id,
+      );
       await _applyWelcomeCard();
       final needsSetup = await setup;
       if (!mounted) return;
@@ -537,8 +541,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       );
       // The same question the start-up page asks: a new account goes to setup
       // now, not at the second launch.
-      if (needsSetup) {
-        context.go(AzRoutes.onboarding);
+      if (needsSetup != null) {
+        context.go(AzRoutes.onboarding, extra: needsSetup);
         return;
       }
       _deckKey.currentState?.sendHome();

@@ -7,6 +7,47 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/fixed_tier_support.dart';
 
 void main() {
+  testWidgets('one sticker reaction shares the timestamp row', (tester) async {
+    Widget row(String id, bool reacted) => PremiumMessageBubble(
+      key: ValueKey(id),
+      message: ChatMessage(
+        id: id,
+        localId: id,
+        senderId: '1',
+        isMe: true,
+        text: '',
+        stickerAssetPath: 'assets/stickers/packs/BoysClub-01.tgs',
+        kind: MessageKind.sticker,
+        timestamp: DateTime.utc(2026),
+        status: MessageStatus.sent,
+        reactions: reacted
+            ? const {
+                'K': [1],
+              }
+            : const {},
+      ),
+      myUserId: 1,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [fixedTier(AzTier.still)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(children: [row('first', true), row('next', false)]),
+          ),
+        ),
+      ),
+    );
+    final delta =
+        tester.getSize(find.byKey(const ValueKey('first'))).height -
+        tester.getSize(find.byKey(const ValueKey('next'))).height;
+    expect(delta, lessThan(18));
+    expect(
+      tester.getSize(find.byKey(const ValueKey('reaction-K'))).shortestSide,
+      greaterThanOrEqualTo(48),
+    );
+  });
+
   for (final mine in [true, false]) {
     testWidgets(
       'Single emoji stays above the time and the reaction stays attached, outgoing $mine',

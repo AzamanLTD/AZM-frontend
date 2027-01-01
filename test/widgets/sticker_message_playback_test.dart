@@ -66,6 +66,25 @@ void main() {
     expect(_art(t).controller!.value, 0);
   });
 
+  testWidgets('elapsed time advances through the second loop before resting', (
+    t,
+  ) async {
+    await t.pumpWidget(_host(id: 'two'));
+    await t.pump();
+    final animation = _load(t);
+    await t.pumpWidget(_host(id: 'two'));
+    await t.pump();
+    // The interpolation finishes on the first frame past the duration.
+    await t.pump(const Duration(milliseconds: 1010));
+    expect(animation.isAnimating, isTrue);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(animation.value, closeTo(.3, .02));
+    await t.pump(const Duration(milliseconds: 710));
+    expect(animation.isAnimating, isFalse);
+    expect(animation.value, .5);
+  });
+
   testWidgets('a covered message pauses and reduced motion has no replay', (
     t,
   ) async {

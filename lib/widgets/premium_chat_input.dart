@@ -14,6 +14,9 @@ import 'package:azaman/widgets/chat_photo_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:image_picker_android/image_picker_android.dart';
+import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
+    show ImagePickerPlatform;
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/chat_files.dart';
@@ -83,7 +86,8 @@ class PremiumChatInput extends ConsumerStatefulWidget {
   ConsumerState<PremiumChatInput> createState() => _State();
 }
 
-class _State extends ConsumerState<PremiumChatInput> {
+class _State extends ConsumerState<PremiumChatInput>
+    with WidgetsBindingObserver {
   late TextEditingController _ctrl;
   late FocusNode _focus;
   late bool _hasText;
@@ -94,6 +98,7 @@ class _State extends ConsumerState<PremiumChatInput> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _attachController();
     _focus = widget.focusNode ?? FocusNode();
   }
@@ -138,6 +143,17 @@ class _State extends ConsumerState<PremiumChatInput> {
   @override
   void didUpdateWidget(covariant PremiumChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_choosingSticker &&
+        (oldWidget.controller != widget.controller ||
+            oldWidget.draft != widget.draft ||
+            widget.onSendSticker == null ||
+            widget.editBar != null ||
+            oldWidget.focusNode != widget.focusNode)) {
+      _draftVersion++;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _closeBoard();
+      });
+    }
     if (widget.controller != oldWidget.controller ||
         oldWidget.replyTo?.id != widget.replyTo?.id ||
         (oldWidget.editBar == null) != (widget.editBar == null)) {
@@ -170,6 +186,11 @@ class _State extends ConsumerState<PremiumChatInput> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _returnDelay?.cancel();
+    final entry = _entry;
+    _entry = null;
+    entry?.remove();
     _dismissDocumentReview();
     _ctrl.removeListener(_onTextChanged);
     if (widget.controller == null) _ctrl.dispose();
@@ -212,26 +233,139 @@ class _State extends ConsumerState<PremiumChatInput> {
   int _draftVersion = 0;
   bool _choosingSticker = false;
 
-  /// One sticker per opening of the sheet, sent once the sheet has closed.
-  Future<void> _pickSticker() async {
-    if (_choosingSticker) return;
-    _choosingSticker = true;
-    String? picked;
-    final version = _draftVersion;
+  LocalHistoryEntry? _entry;
+  Timer? _returnDelay;
+  int _boardVersion = 0;
+  double _boardHeight = 0;
+  bool _returning = false;
+  bool _searchBoard = false;
+  bool _previewing = false;
+
+  // Scaffold removes the keyboard inset from its body. Read the underlying
+  // view instead and fill only the space that the keyboard has vacated.
+  double get _ime {
+    final view = View.of(context);
+    return view.viewInsets.bottom / view.devicePixelRatio;
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!_choosingSticker || !mounted) return;
+    if (_returning && _ime >= _boardHeight - 1) {
+      _closeBoard();
+    } else {
+      setState(() {});
+    }
+  }
+
+  void _closeBoard() {
+    if (!_choosingSticker) return;
+    final entry = _entry;
+    _entry = null;
+    _returnDelay?.cancel();
+    setState(() {
+      _choosingSticker = _searchBoard = _previewing = _returning = false;
+    });
+    entry?.remove();
+  }
+
+  void _type() {
+    if (!_choosingSticker || _returning) return;
+    setState(() {
+      _searchBoard = false;
+      _returning = true;
+    });
+    _focus.requestFocus();
+    // Hardware keyboards may never send an inset.
+    _returnDelay = Timer(const Duration(milliseconds: 380), () {
+      if (mounted && _returning) _closeBoard();
+    });
+  }
+
+  void _pickSticker() {
+    if (_choosingSticker) {
+      _type();
+      return;
+    }
+    final height = _ime;
+    _boardHeight = height > 0
+        ? height
+        : (MediaQuery.sizeOf(context).height * .39).clamp(198.0, 336.0);
+    _boardVersion = _draftVersion;
+    _focus.unfocus();
+    final route = ModalRoute.of(context);
+    if (route != null) {
+      _entry = LocalHistoryEntry(
+        onRemove: () {
+          if (_entry == null) return;
+          _entry = null;
+          if (mounted) _closeBoard();
+        },
+      );
+      route.addLocalHistoryEntry(_entry!);
+    }
+    setState(() => _choosingSticker = true);
+  }
+
+  void _insert(String text) {
+    if (!_choosingSticker || _boardVersion != _draftVersion) return;
+    final value = _ctrl.value;
+    final selection = value.selection;
+    var start = selection.isValid ? selection.start : value.text.length;
+    final end = selection.isValid ? selection.end : value.text.length;
+    if (text.isEmpty && start == end && start > 0) {
+      start -= value.text.substring(0, start).characters.last.length;
+    }
+    _ctrl.value = TextEditingValue(
+      text: value.text.replaceRange(start, end, text),
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+  }
+
+  Widget _board() {
+    final inset = _ime;
+    final remaining = (_boardHeight - inset).clamp(0.0, _boardHeight);
+    final height = _searchBoard && remaining < 124 ? 124.0 : remaining;
+    return SizedBox(
+      key: const ValueKey('chat_sticker_keyboard'),
+      height: height,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.topCenter,
+          minHeight: _searchBoard ? height : _boardHeight,
+          maxHeight: _searchBoard ? height : _boardHeight,
+          child: IgnorePointer(
+            ignoring: _returning,
+            child: StickerSheet(
+              onInput: _insert,
+              onPreview: (open) => _previewing = open,
+              onSearch: (open) => setState(() => _searchBoard = open),
+              onSessionEnded: _closeBoard,
+              onStickerSelected: (path, _) {
+                if (!_choosingSticker || _boardVersion != _draftVersion) return;
+                _closeBoard();
+                widget.onSendSticker?.call(path);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<XFile?> _gallery(ImagePicker picker) async {
+    final platform = ImagePickerPlatform.instance;
+    final android = platform is ImagePickerAndroid ? platform : null;
+    final previous = android?.useAndroidPhotoPicker;
     try {
-      await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: false,
-        clipBehavior: Clip.antiAlias,
-        builder: (_) =>
-            StickerSheet(onStickerSelected: (path, _) => picked ??= path),
+      android?.useAndroidPhotoPicker = true;
+      return await picker.pickMedia(
+        maxWidth: 2160,
+        imageQuality: 88,
+        requestFullMetadata: false,
       );
     } finally {
-      _choosingSticker = false;
-    }
-    final path = picked;
-    if (path != null && mounted && version == _draftVersion) {
-      widget.onSendSticker?.call(path);
+      if (previous != null) android?.useAndroidPhotoPicker = previous;
     }
   }
 
@@ -243,7 +377,7 @@ class _State extends ConsumerState<PremiumChatInput> {
     try {
       final picker = ImagePicker();
       final file = source == ImageSource.gallery
-          ? await picker.pickMedia(maxWidth: 2160, imageQuality: 88)
+          ? await _gallery(picker)
           : video
           ? await picker.pickVideo(
               source: source,
@@ -406,10 +540,16 @@ class _State extends ConsumerState<PremiumChatInput> {
           key: const ValueKey('chat_composer_sticker'),
           dimension: _kShape,
           child: IconButton(
-            tooltip: 'Stickers',
+            tooltip: _choosingSticker ? 'Keyboard' : 'Stickers',
             padding: EdgeInsets.zero,
             onPressed: _pickSticker,
-            icon: Icon(HugeIconsStroke.smile, size: 22, color: c.textSecondary),
+            icon: Icon(
+              _choosingSticker
+                  ? HugeIconsStroke.keyboard
+                  : HugeIconsStroke.smile,
+              size: 22,
+              color: c.textSecondary,
+            ),
           ),
         ),
       ],
@@ -427,210 +567,222 @@ class _State extends ConsumerState<PremiumChatInput> {
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
     final bottom = MediaQuery.of(context).padding.bottom;
 
-    return BackdropGroup(
-      backdropKey: _glass,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // ── Reply preview ───────────────────────────────────────────────
-          // A small quoted card above the composer: who is being replied to
-          // and one line of what they said, in a soft glass fill. No side bar.
-          if (widget.replyTo != null && widget.editBar == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
-              child: ChatReplyPreview(
-                key: const ValueKey('chat_reply_preview'),
-                senderName: widget.replyTo!.senderUsername ?? 'Message',
-                text: widget.replyTo!.quoteText,
-                tone: tone,
-                onClose: widget.onClearReply,
+    return TapRegion(
+      onTapOutside: _choosingSticker
+          ? (_) {
+              if (!_previewing) _closeBoard();
+            }
+          : null,
+      child: BackdropGroup(
+        backdropKey: _glass,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // ── Reply preview ───────────────────────────────────────────────
+            // A small quoted card above the composer: who is being replied to
+            // and one line of what they said, in a soft glass fill. No side bar.
+            if (widget.replyTo != null && widget.editBar == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                child: ChatReplyPreview(
+                  key: const ValueKey('chat_reply_preview'),
+                  senderName: widget.replyTo!.senderUsername ?? 'Message',
+                  text: widget.replyTo!.quoteText,
+                  tone: tone,
+                  onClose: widget.onClearReply,
+                ),
               ),
-            ),
-          // ── Composer: three separate shapes ──────────────────────────────
-          // A round glass + (attachments and money), a rounded glass field,
-          // and a round accent mic (or send, once there is text). They sit
-          // apart on the ground instead of sharing one long pill.
-          Padding(
-            padding: EdgeInsets.fromLTRB(
-              12,
-              6,
-              12,
-              bottom > 0 ? bottom + 6 : 14,
-            ),
-            child: ListenableBuilder(
-              listenable: _voice,
-              builder: (context, _) {
-                final recording = _voice.active;
-                if (!recording && widget.editBar != null) {
-                  return widget.editBar!;
-                }
-                return Row(
-                  key: const ValueKey('chat_composer_row'),
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    // ── Attach (plus) button ── (out of the way while recording)
-                    if (!recording)
-                      KeyedSubtree(
-                        key: const ValueKey('chat_composer_plus'),
-                        child: LiquidDropdownMenu(
-                          colors: c,
-                          size: _kShape,
-                          glass: true,
-                          items: [
-                            LiquidDropdownItem(
-                              icon: HugeIconsStroke.camera01,
-                              label: 'Camera',
-                              onTap: () => _pickImage(ImageSource.camera),
-                            ),
-                            LiquidDropdownItem(
-                              icon: HugeIconsStroke.video01,
-                              label: 'Record video',
-                              onTap: () =>
-                                  _pickImage(ImageSource.camera, video: true),
-                            ),
-                            LiquidDropdownItem(
-                              icon: HugeIconsStroke.image01,
-                              label: 'Gallery',
-                              onTap: () => _pickImage(ImageSource.gallery),
-                            ),
-                            LiquidDropdownItem(
-                              icon: HugeIconsStroke.folder01,
-                              label: 'Document',
-                              onTap: _pickDocument,
-                            ),
-                            // Unified Send (2026-10-20): Send routes to the
-                            // shared composer; Request keeps the audited
-                            // transfer-modal request rail. Legacy onTransfer is
-                            // retained for other callers.
-                            if (widget.onSendMoney != null)
+            // ── Composer: three separate shapes ──────────────────────────────
+            // A round glass + (attachments and money), a rounded glass field,
+            // and a round accent mic (or send, once there is text). They sit
+            // apart on the ground instead of sharing one long pill.
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                12,
+                6,
+                12,
+                !_choosingSticker && bottom > 0 ? bottom + 6 : 14,
+              ),
+              child: ListenableBuilder(
+                listenable: _voice,
+                builder: (context, _) {
+                  final recording = _voice.active;
+                  if (!recording && widget.editBar != null) {
+                    return widget.editBar!;
+                  }
+                  return Row(
+                    key: const ValueKey('chat_composer_row'),
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      // ── Attach (plus) button ── (out of the way while recording)
+                      if (!recording)
+                        KeyedSubtree(
+                          key: const ValueKey('chat_composer_plus'),
+                          child: LiquidDropdownMenu(
+                            colors: c,
+                            size: _kShape,
+                            glass: true,
+                            items: [
                               LiquidDropdownItem(
-                                icon: HugeIconsStroke.arrowUpRight01,
-                                label: 'Send Money',
-                                onTap: widget.onSendMoney!,
+                                icon: HugeIconsStroke.camera01,
+                                label: 'Camera',
+                                onTap: () => _pickImage(ImageSource.camera),
                               ),
-                            if (widget.onRequestMoney != null)
                               LiquidDropdownItem(
-                                icon: HugeIconsStroke.arrowDownLeft01,
-                                label: 'Request Money',
-                                onTap: widget.onRequestMoney!,
+                                icon: HugeIconsStroke.video01,
+                                label: 'Record video',
+                                onTap: () =>
+                                    _pickImage(ImageSource.camera, video: true),
                               ),
-                            if (widget.onTransfer != null)
                               LiquidDropdownItem(
-                                icon:
-                                    HugeIconsStroke.arrowDataTransferHorizontal,
-                                label: 'Transfer',
-                                onTap: widget.onTransfer!,
+                                icon: HugeIconsStroke.image01,
+                                label: 'Gallery',
+                                onTap: () => _pickImage(ImageSource.gallery),
                               ),
-                            if (widget.onTickets != null)
                               LiquidDropdownItem(
-                                icon: HugeIconsStroke.ticket01,
-                                label: 'Tickets',
-                                onTap: widget.onTickets!,
+                                icon: HugeIconsStroke.folder01,
+                                label: 'Document',
+                                onTap: _pickDocument,
                               ),
-                          ],
-                        ),
-                      ),
-                    if (!recording) const SizedBox(width: 8),
-                    // ── Text field, or the recording strip in its place ──
-                    Expanded(
-                      child: recording
-                          ? VoiceRecordingStrip(
-                              controller: _voice,
-                              colors: c,
-                              height: _kShape,
-                            )
-                          : AzGlassSurface(
-                              key: const ValueKey('chat_composer_field'),
-                              tier: AzGlassTier.frosted,
-                              borderRadius: BorderRadius.circular(_kShape / 2),
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  minHeight: _kShape,
-                                  maxHeight: 120,
+                              // Unified Send (2026-10-20): Send routes to the
+                              // shared composer; Request keeps the audited
+                              // transfer-modal request rail. Legacy onTransfer is
+                              // retained for other callers.
+                              if (widget.onSendMoney != null)
+                                LiquidDropdownItem(
+                                  icon: HugeIconsStroke.arrowUpRight01,
+                                  label: 'Send Money',
+                                  onTap: widget.onSendMoney!,
                                 ),
-                                // heightFactor 1: the field grows with its text
-                                // (up to the cap) instead of filling the cap.
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  heightFactor: 1,
-                                  child: _withStickerButton(
-                                    c,
-                                    TextField(
-                                      controller: _ctrl,
-                                      focusNode: _focus,
-                                      maxLines: null,
-                                      textInputAction: TextInputAction.newline,
-                                      keyboardType: TextInputType.multiline,
-                                      style: messageInputStyle(c.textPrimary),
-                                      decoration: messageInputDecoration(
-                                        hintColor: c.textTertiary,
-                                        hasStickerButton:
-                                            widget.onSendSticker != null,
+                              if (widget.onRequestMoney != null)
+                                LiquidDropdownItem(
+                                  icon: HugeIconsStroke.arrowDownLeft01,
+                                  label: 'Request Money',
+                                  onTap: widget.onRequestMoney!,
+                                ),
+                              if (widget.onTransfer != null)
+                                LiquidDropdownItem(
+                                  icon: HugeIconsStroke
+                                      .arrowDataTransferHorizontal,
+                                  label: 'Transfer',
+                                  onTap: widget.onTransfer!,
+                                ),
+                              if (widget.onTickets != null)
+                                LiquidDropdownItem(
+                                  icon: HugeIconsStroke.ticket01,
+                                  label: 'Tickets',
+                                  onTap: widget.onTickets!,
+                                ),
+                            ],
+                          ),
+                        ),
+                      if (!recording) const SizedBox(width: 8),
+                      // ── Text field, or the recording strip in its place ──
+                      Expanded(
+                        child: recording
+                            ? VoiceRecordingStrip(
+                                controller: _voice,
+                                colors: c,
+                                height: _kShape,
+                              )
+                            : AzGlassSurface(
+                                key: const ValueKey('chat_composer_field'),
+                                tier: AzGlassTier.frosted,
+                                borderRadius: BorderRadius.circular(
+                                  _kShape / 2,
+                                ),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    minHeight: _kShape,
+                                    maxHeight: 120,
+                                  ),
+                                  // heightFactor 1: the field grows with its text
+                                  // (up to the cap) instead of filling the cap.
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    heightFactor: 1,
+                                    child: _withStickerButton(
+                                      c,
+                                      TextField(
+                                        controller: _ctrl,
+                                        focusNode: _focus,
+                                        onTap: _type,
+                                        maxLines: null,
+                                        textInputAction:
+                                            TextInputAction.newline,
+                                        keyboardType: TextInputType.multiline,
+                                        style: messageInputStyle(c.textPrimary),
+                                        decoration: messageInputDecoration(
+                                          hintColor: c.textTertiary,
+                                          hasStickerButton:
+                                              widget.onSendSticker != null,
+                                        ),
                                       ),
                                     ),
                                   ),
                                 ),
                               ),
-                            ),
-                    ),
-                    const SizedBox(width: 8),
-                    // ── Send / Voice button ──
-                    SizedBox(
-                      width: _kShape,
-                      height: _kShape,
-                      child: AnimatedSwitcher(
-                        key: const ValueKey('chat_composer_switch'),
-                        duration: switch (tier) {
-                          AzTier.full => const Duration(milliseconds: 180),
-                          AzTier.lite => const Duration(milliseconds: 120),
-                          AzTier.still => Duration.zero,
-                        },
-                        transitionBuilder: (child, anim) => switch (tier) {
-                          AzTier.full => ScaleTransition(
-                            scale: anim,
-                            child: child,
-                          ),
-                          AzTier.lite => FadeTransition(
-                            opacity: anim,
-                            child: child,
-                          ),
-                          AzTier.still => child,
-                        },
-                        child: _hasText
-                            ? AzamanSendButton(
-                                key: const ValueKey('chat_composer_send'),
-                                animate: tier == AzTier.full,
-                                accentColor: c.accent,
-                                outlineColor: c.onAccent,
-                                fillColor: c.onAccent,
-                                onSend: _handleSend,
-                                isDark: c.isDark,
-                                size: _kShape,
-                                margin: EdgeInsets.zero,
-                              )
-                            : AudioRecorderButton(
-                                key: const ValueKey('chat_composer_mic'),
-                                size: _kShape,
-                                solid: true,
-                                controller: _voice,
-                                onRecorded: (file, duration, peaks) =>
-                                    widget.onSendFile(
-                                      ChatFileToSend(
-                                        path: file.path,
-                                        kind: MessageKind.audio,
-                                        duration: duration,
-                                        waveformPeaks: peaks,
-                                      ),
-                                    ),
-                              ),
                       ),
-                    ),
-                  ],
-                );
-              },
+                      const SizedBox(width: 8),
+                      // ── Send / Voice button ──
+                      SizedBox(
+                        width: _kShape,
+                        height: _kShape,
+                        child: AnimatedSwitcher(
+                          key: const ValueKey('chat_composer_switch'),
+                          duration: switch (tier) {
+                            AzTier.full => const Duration(milliseconds: 180),
+                            AzTier.lite => const Duration(milliseconds: 120),
+                            AzTier.still => Duration.zero,
+                          },
+                          transitionBuilder: (child, anim) => switch (tier) {
+                            AzTier.full => ScaleTransition(
+                              scale: anim,
+                              child: child,
+                            ),
+                            AzTier.lite => FadeTransition(
+                              opacity: anim,
+                              child: child,
+                            ),
+                            AzTier.still => child,
+                          },
+                          child: _hasText
+                              ? AzamanSendButton(
+                                  key: const ValueKey('chat_composer_send'),
+                                  animate: tier == AzTier.full,
+                                  accentColor: c.accent,
+                                  outlineColor: c.onAccent,
+                                  fillColor: c.onAccent,
+                                  onSend: _handleSend,
+                                  isDark: c.isDark,
+                                  size: _kShape,
+                                  margin: EdgeInsets.zero,
+                                )
+                              : AudioRecorderButton(
+                                  key: const ValueKey('chat_composer_mic'),
+                                  size: _kShape,
+                                  solid: true,
+                                  controller: _voice,
+                                  onRecorded: (file, duration, peaks) =>
+                                      widget.onSendFile(
+                                        ChatFileToSend(
+                                          path: file.path,
+                                          kind: MessageKind.audio,
+                                          duration: duration,
+                                          waveformPeaks: peaks,
+                                        ),
+                                      ),
+                                ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
             ),
-          ),
-        ],
+            if (_choosingSticker) _board(),
+          ],
+        ),
       ),
     );
   }

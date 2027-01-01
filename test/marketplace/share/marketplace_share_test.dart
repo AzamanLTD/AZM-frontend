@@ -19,6 +19,8 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/sensory_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/business_service.dart';
+import 'package:azaman/widgets/chat_media_bubble.dart';
 
 const _productLink = '$_link?product=p1';
 const _link = 'https://azaman.tech/business/BIZ-SHOP01';
@@ -84,6 +86,11 @@ http.Response _receipt(
 }, 201);
 
 /// Friends arrive in the server's nested shape, over two pages.
+class _SharedStore extends BusinessService {
+  @override
+  Future<BusinessProfile?> getBusinessByBizId(String bizId) async => _store();
+}
+
 class _Client extends ApiClient {
   final List<String> gets = [];
   final List<(String, Map<String, dynamic>)> posts = [];
@@ -102,6 +109,9 @@ class _Client extends ApiClient {
     bool requireAuth = true,
   }) async {
     gets.add(endpoint);
+    if (endpoint == '/direct-messages/my-thread?businessId=biz-1') {
+      return _json({'success': true, 'messages': []});
+    }
     if (endpoint == '/friends?limit=100') {
       if (friendsFail) throw ApiException(message: 'down', statusCode: 500);
       return _json({
@@ -165,8 +175,84 @@ const _ama = ShareRecipient(id: 'f1', name: 'ama', isGroup: false);
 const _team = ShareRecipient(id: 'g1', name: 'Market Team', isGroup: true);
 
 void main() {
+  test('only a consistent plain store link grants chat card actions', () {
+    final share = MarketplaceShare.store(_store())!;
+    expect(
+      MarketplaceShare.storeTarget(
+        mediaUrl: share.link,
+        content: share.link,
+        previewUrl: share.preview.url,
+      ),
+      'BIZ-SHOP01',
+    );
+    expect(MarketplaceShare.storeTarget(content: share.link), 'BIZ-SHOP01');
+    expect(MarketplaceShare.storeTarget(previewUrl: share.link), isNull);
+    expect(
+      MarketplaceShare.storeTarget(mediaUrl: share.link, content: _productLink),
+      isNull,
+    );
+    expect(
+      MarketplaceShare.storeTarget(
+        mediaUrl: share.link,
+        previewUrl: '$_link-2',
+      ),
+      isNull,
+    );
+    for (final link in [
+      _productLink,
+      '$_link#payment',
+      '$_link?room=2',
+      'https://azaman.tech.example/business/BIZ-WEST',
+      'https://azaman.tech/business/BIZ-X%2Fmore',
+      'https://example.com@azaman.tech/business/BIZ-X',
+      'http://azaman.tech/business/BIZ-X',
+    ]) {
+      expect(
+        MarketplaceShare.storeTarget(mediaUrl: link),
+        isNull,
+        reason: link,
+      );
+    }
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  testWidgets(
+    'store chat checks the live identity and never sends a first message',
+    (t) async {
+      final client = _Client();
+      final member = _Member()..signIn('42');
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((ref) => member),
+            businessServiceProvider.overrideWithValue(_SharedStore()),
+            apiClientProvider.overrideWithValue(client),
+          ],
+          child: const MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: ChatMediaBubble(
+                  isMe: false,
+                  payload: ChatMediaPayload(
+                    type: 'LINK',
+                    url: _link,
+                    caption: _link,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(client.gets, isEmpty);
+      await t.tap(find.text('Chat'));
+      await t.pumpAndSettle();
+      expect(client.gets, ['/direct-messages/my-thread?businessId=biz-1']);
+      expect(client.posts, isEmpty);
+      expect(find.textContaining('ask about an item'), findsOneWidget);
+    },
+  );
 
   group('what is shared', () {
     test(

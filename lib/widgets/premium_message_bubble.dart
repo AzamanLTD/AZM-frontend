@@ -428,7 +428,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
     return name;
   }
 
-  Widget _reactionShelf(AzamanColors c, ChatTone tone, AzTier tier) {
+  Widget _reactionShelf(
+    AzamanColors c,
+    ChatTone tone,
+    AzTier tier, {
+    bool atFoot = false,
+  }) {
     final reactions = widget.message.reactions;
     if (reactions.isEmpty) return const SizedBox.shrink();
     final fresh = reactions.keys.where((k) => !_seenReactions.contains(k));
@@ -480,7 +485,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                         minHeight: 48,
                       ),
                       child: Align(
-                        alignment: Alignment.topCenter,
+                        alignment: atFoot
+                            ? Alignment.bottomCenter
+                            : Alignment.topCenter,
                         widthFactor: 1,
                         heightFactor: 1,
                         child: Container(
@@ -841,6 +848,27 @@ class _State extends ConsumerState<PremiumMessageBubble>
         msg.text.trim().isEmpty &&
         msg.replyToId == null &&
         !msg.isDeleted;
+    final plainSticker =
+        msg.kind == MessageKind.sticker &&
+        !msg.hasMedia &&
+        !msg.isDeleted &&
+        msg.text.isEmpty &&
+        !msg.isEncrypted;
+    final compactReaction =
+        plainSticker &&
+        msg.reactions.length == 1 &&
+        _participantsFor == null &&
+        msg.reactions.values.first.length < 100 &&
+        MediaQuery.textScalerOf(context).scale(13) <= 16;
+    final splitLink =
+        !msg.hasMedia &&
+        !msg.isEncrypted &&
+        !msg.isDeleted &&
+        msg.replyToId == null &&
+        msg.storyReply == null &&
+        msg.text.isNotEmpty &&
+        extractUrl(msg.text) != null;
+    final linkWidth = bubbleMaxWidth.clamp(0.0, 260.0);
     final emojiSize =
         msg.kind == MessageKind.text &&
             !msg.hasMedia &&
@@ -1042,6 +1070,15 @@ class _State extends ConsumerState<PremiumMessageBubble>
                               ),
                             ),
 
+                          if (splitLink)
+                            SizedBox(
+                              width: linkWidth,
+                              child: InlineLinkPreview(
+                                text: msg.text,
+                                isMe: _isMe,
+                                joined: true,
+                              ),
+                            ),
                           // Bubble body: fully rounded (a pill for one line),
                           // a neutral fill for incoming and the accent for
                           // outgoing; only bare media casts a small shadow.
@@ -1050,7 +1087,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                             duration: const Duration(milliseconds: 300),
                             curve: Curves.easeInOut,
                             constraints: BoxConstraints(
-                              maxWidth: bubbleMaxWidth,
+                              minWidth: splitLink ? linkWidth : 0,
+                              maxWidth: splitLink ? linkWidth : bubbleMaxWidth,
                             ),
                             clipBehavior: bareMedia
                                 ? Clip.antiAlias
@@ -1071,7 +1109,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                   : (_isMe
                                         ? tone.outgoingFill
                                         : tone.incomingFill),
-                              borderRadius: bubbleRadius,
+                              borderRadius: splitLink
+                                  ? BorderRadius.vertical(
+                                      top: const Radius.circular(6),
+                                      bottom: bubbleRadius.bottomLeft,
+                                    )
+                                  : bubbleRadius,
                               boxShadow: bareMedia ? mediaShadow : null,
                             ),
                             child: Padding(
@@ -1120,16 +1163,48 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         if (msg.kind == MessageKind.sticker &&
                                             (msg.mediaUrl ?? '').isEmpty &&
                                             !msg.isDeleted)
-                                          GestureDetector(
-                                            onDoubleTap: _canQuickReact
-                                                ? _quickReact
-                                                : null,
-                                            child: PersonalSticker(
-                                              msg.stickerAssetPath,
-                                              messageId: msg.localId.isEmpty
-                                                  ? msg.id
-                                                  : msg.localId,
-                                            ),
+                                          Stack(
+                                            alignment: Alignment.bottomCenter,
+                                            children: [
+                                              Padding(
+                                                padding: EdgeInsets.only(
+                                                  bottom: compactReaction
+                                                      ? 26
+                                                      : 0,
+                                                ),
+                                                child: GestureDetector(
+                                                  onDoubleTap: _canQuickReact
+                                                      ? _quickReact
+                                                      : null,
+                                                  child: PersonalSticker(
+                                                    msg.stickerAssetPath,
+                                                    messageId:
+                                                        msg.localId.isEmpty
+                                                        ? msg.id
+                                                        : msg.localId,
+                                                  ),
+                                                ),
+                                              ),
+                                              if (compactReaction)
+                                                SizedBox(
+                                                  width: 120,
+                                                  child: Wrap(
+                                                    alignment: WrapAlignment
+                                                        .spaceBetween,
+                                                    crossAxisAlignment:
+                                                        WrapCrossAlignment.end,
+                                                    children: [
+                                                      _reactionShelf(
+                                                        c,
+                                                        tone,
+                                                        tier,
+                                                        atFoot: true,
+                                                      ),
+                                                      _meta(c, tone),
+                                                    ],
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                         // Media bubble
                                         if (bareMedia)
@@ -1215,7 +1290,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         ],
                                         // Text with the time tucked in at the
                                         // end of the last line when it fits.
-                                        if (!msg.hasMedia)
+                                        if (!msg.hasMedia && !compactReaction)
                                           _textAndTime(
                                             standalone: emojiSize != null,
                                             children: [
@@ -1296,7 +1371,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                   ? tone.outgoingInk
                                                   : tone.incomingInk,
                                             ),
-                                        if (!msg.isEncrypted &&
+                                        if (!splitLink &&
+                                            !msg.isEncrypted &&
                                             msg.text.isNotEmpty &&
                                             !msg.hasMedia)
                                           InlineLinkPreview(
@@ -1311,7 +1387,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                             ),
                           ),
                           // Reactions shelf (below bubble)
-                          _reactionShelf(c, tone, tier),
+                          if (!compactReaction) _reactionShelf(c, tone, tier),
                         ],
                       ),
                     ),

@@ -69,6 +69,7 @@ class AzSwipeRow extends StatefulWidget {
     this.start,
     this.end = const [],
     this.openRow,
+    this.endCommitLimit,
     this.closeKeyPrefix = 'az_swipe_close_',
   }) : assert(end.length <= 2, 'at most two buttons fit behind a row');
 
@@ -81,6 +82,10 @@ class AzSwipeRow extends StatefulWidget {
 
   /// The left-swipe buttons, left to right. The last runs on a long swipe.
   final List<AzSwipeAction> end;
+
+  /// Optional maximum drag distance for a reversible trailing action.
+  /// The leading action always keeps its normal threshold.
+  final double? endCommitLimit;
 
   /// Opening one row closes whichever other row was open.
   final ValueNotifier<String?>? openRow;
@@ -157,6 +162,10 @@ class _AzSwipeRowState extends State<AzSwipeRow>
 
   /// Past this, letting go runs the side's main action.
   double get _fullSwipe => _width * 0.45;
+  double get _endCommit {
+    final limit = widget.endCommitLimit;
+    return limit != null && limit < _fullSwipe ? limit : _fullSwipe;
+  }
 
   void _onUpdate(DragUpdateDetails d) {
     var next = _dx.value + d.primaryDelta!;
@@ -166,7 +175,7 @@ class _AzSwipeRowState extends State<AzSwipeRow>
     final limit = _width * 0.8;
     next = next.clamp(-limit, limit);
     _dx.value = next;
-    final full = next.abs() >= _fullSwipe;
+    final full = next < 0 ? -next >= _endCommit : next >= _fullSwipe;
     if (full != _armedFull) {
       _armedFull = full;
       if (full) HapticFeedback.mediumImpact();
@@ -192,7 +201,7 @@ class _AzSwipeRowState extends State<AzSwipeRow>
       _settle(0, v);
       return;
     }
-    if (-x >= _fullSwipe || v < -1400) {
+    if (-x >= _endCommit || v < -1400) {
       _settle(0, v);
       widget.end.last.onTap();
     } else if (v <= 400 && (-x > -_endOpen / 2 || v < -400)) {
@@ -254,7 +263,7 @@ class _AzSwipeRowState extends State<AzSwipeRow>
                         width: -x,
                         child: _EndStrip(
                           actions: widget.end,
-                          full: -x >= _fullSwipe,
+                          full: -x >= _endCommit,
                           run: _run,
                         ),
                       ),

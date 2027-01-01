@@ -45,6 +45,7 @@ import 'package:azaman/work/work_tabs.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/work/work_directory.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart' show ToneSeam;
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 /// Opens Work mode over the app (no router page, so the app's own bottom band
@@ -492,6 +493,18 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
             Stack(
               fit: StackFit.passthrough,
               children: [
+                // Keep the gradient behind the moving crest, in the space
+                // already reserved below the header controls.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ToneSeam(
+                    key: const ValueKey('work-tone-seam'),
+                    upper: headerTone.upper,
+                    lower: colors.background,
+                  ),
+                ),
                 Positioned.fill(
                   child: ToneTide(
                     key: const ValueKey('work-tide-header'),
@@ -891,8 +904,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
   }
 }
 
-/// The stationary rounded paper stays below the wave. Clip only the
-/// foreground so both crests can reach the edges of the header.
+/// Carry the bottom colour of the shared seam all the way to the sides.
+/// Only the foreground clips, leaving both moving crests uninterrupted.
 class _WorkSheet extends StatelessWidget {
   const _WorkSheet({
     required this.upper,
@@ -908,9 +921,7 @@ class _WorkSheet extends StatelessWidget {
     return Stack(
       fit: StackFit.expand,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(color: lower, borderRadius: corners),
-        ),
+        ColoredBox(color: lower),
         ToneTide(
           key: const ValueKey('work-tide-sheet'),
           upper: upper,

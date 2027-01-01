@@ -10,6 +10,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderImage;
 import 'package:flutter/services.dart';
 import 'package:video_player/video_player.dart';
 import 'package:azaman/services/chat_media_export.dart';
@@ -48,6 +49,7 @@ class MediaViewerItem {
   final String url;
   final String type; // IMAGE | VIDEO
   final String? caption;
+  final Size? pixels;
 
   /// The phone's own copy, used instead of the address while it is there.
   final String? file;
@@ -56,6 +58,7 @@ class MediaViewerItem {
     required this.url,
     required this.type,
     this.caption,
+    this.pixels,
     this.file,
   });
 }
@@ -183,6 +186,9 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
             onTap: _toggleUI,
             child: PageView.builder(
               controller: _pageController,
+              physics: widget.items.length == 1
+                  ? const NeverScrollableScrollPhysics()
+                  : const ClampingScrollPhysics(),
               itemCount: widget.items.length,
               onPageChanged: (i) {
                 setState(() => _currentIndex = i);
@@ -201,6 +207,7 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
                   );
                 }
                 return _ImageViewer(
+                  pixels: item.pixels,
                   url: _resolveUrl(item.url),
                   file: item.file,
                   heroTag: isCurrent ? '${widget.heroTag}_$i' : null,
@@ -330,12 +337,106 @@ class _MediaViewerScreenState extends State<MediaViewerScreen>
 // ─────────────────────────────────────────────────────────────────────────────
 // IMAGE VIEWER — pinch-zoom with InteractiveViewer + Hero transition
 // ─────────────────────────────────────────────────────────────────────────────
+class ChatPhotoViewport extends StatefulWidget {
+  const ChatPhotoViewport({
+    super.key,
+    required this.viewport,
+    required this.pixels,
+    required this.child,
+  });
+  final Size viewport;
+  final Size? pixels;
+  final Widget child;
+
+  @override
+  State<ChatPhotoViewport> createState() => _ChatPhotoViewportState();
+}
+
+class _ChatPhotoViewportState extends State<ChatPhotoViewport> {
+  late final _transform = _PhotoTransform(widget.viewport, widget.pixels);
+
+  @override
+  void dispose() {
+    _transform.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => InteractiveViewer(
+    transformationController: _transform,
+    // Legacy attachments can lack dimensions. Use the already decoded photo
+    // once per gesture so neither local nor cached images need a second fetch.
+    onInteractionStart: (_) {
+      if (widget.pixels != null && !widget.pixels!.isEmpty) return;
+      Size? size;
+      void visit(RenderObject node) {
+        if (node is RenderImage && node.image != null) {
+          final photo = node.image!;
+          size = Size(photo.width.toDouble(), photo.height.toDouble());
+        } else {
+          node.visitChildren(visit);
+        }
+      }
+
+      context.findRenderObject()?.visitChildren(visit);
+      if (size != null) {
+        _transform.fitted = applyBoxFit(
+          BoxFit.contain,
+          size!,
+          widget.viewport,
+        ).destination;
+      }
+    },
+    minScale: 1,
+    maxScale: 5,
+    child: widget.child,
+  );
+}
+
+// BoxFit.contain leaves empty bands for tall or wide images. Constrain the
+// actual picture, including inertial motion, instead of panning those bands.
+class _PhotoTransform extends TransformationController {
+  _PhotoTransform(this.viewport, Size? pixels)
+    : fitted = pixels == null || pixels.isEmpty
+          ? viewport
+          : applyBoxFit(BoxFit.contain, pixels, viewport).destination;
+
+  final Size viewport;
+  Size fitted;
+
+  @override
+  set value(Matrix4 next) {
+    final scale = next.getMaxScaleOnAxis();
+    double bound(double span, double image, double proposed) {
+      final center = span * (1 - scale) / 2;
+      final travel = (image * scale - span) / 2;
+      return travel <= 0
+          ? center
+          : proposed.clamp(center - travel, center + travel);
+    }
+
+    final adjusted = next.clone();
+    adjusted.storage[12] = bound(
+      viewport.width,
+      fitted.width,
+      next.storage[12],
+    );
+    adjusted.storage[13] = bound(
+      viewport.height,
+      fitted.height,
+      next.storage[13],
+    );
+    super.value = adjusted;
+  }
+}
+
 class _ImageViewer extends StatelessWidget {
   final String url;
   final String? file;
   final String? heroTag;
 
-  const _ImageViewer({required this.url, this.file, this.heroTag});
+  final Size? pixels;
+  const _ImageViewer({required this.url, this.file, this.heroTag, this.pixels});
 
   @override
   Widget build(BuildContext context) {
@@ -365,13 +466,17 @@ class _ImageViewer extends StatelessWidget {
             errorBuilder: (_, __, ___) => fromServer,
           );
 
-    // Wrap in InteractiveViewer for pinch-zoom
-    image = InteractiveViewer(
-      minScale: 0.8,
-      maxScale: 5.0,
-      panEnabled: true,
-      boundaryMargin: const EdgeInsets.all(double.infinity),
-      child: image,
+    final picture = image;
+    image = LayoutBuilder(
+      builder: (_, constraints) {
+        final viewport = constraints.biggest;
+        return ChatPhotoViewport(
+          key: ValueKey((url, file, viewport, pixels)),
+          viewport: viewport,
+          pixels: pixels,
+          child: picture,
+        );
+      },
     );
 
     // Hero transition for smooth enter/exit

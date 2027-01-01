@@ -171,12 +171,22 @@ void main() {
     await end(tester);
   });
 
-  testWidgets('a group goes to a found message too', (tester) async {
+  testWidgets('group search stays in the chat and goes to the found message', (
+    tester,
+  ) async {
     await open(tester, const GroupChatScreen(groupId: 'g1'));
-    await tester.tap(find.byTooltip('Search messages'));
+    await tester.tap(find.byTooltip('Chat options'));
     await settle(tester);
-    expect(find.byType(MessageSearchScreen), findsOneWidget);
-    await tester.enterText(find.byType(TextField).last, 'message 77');
+    await tester.tap(find.text('Search messages'));
+    await settle(tester);
+    expect(find.byType(MessageSearchScreen), findsNothing);
+    expect(find.byType(ChatMessageList), findsOneWidget);
+    final field = find.byKey(const ValueKey('group-search-field'));
+    expect(
+      tester.widget<TextField>(field).decoration?.focusedBorder,
+      InputBorder.none,
+    );
+    await tester.enterText(field, 'message 77');
     await settle(tester);
     expect(server.searches, [
       {'query': 'message 77', 'context': 'group', 'conversationId': 'g1'},
@@ -186,6 +196,11 @@ void main() {
     expect(find.byType(MessageSearchScreen), findsNothing);
     expectOnScreen(tester, 77);
     expect(lit(tester, 77), isTrue);
+    await tester.tap(find.byKey(const ValueKey('chat_header_back')));
+    await settle(tester);
+    expect(field, findsNothing);
+    expect(find.byTooltip('Chat options'), findsOneWidget);
+    expect(find.byType(GroupChatScreen), findsOneWidget);
     await end(tester);
   });
 
@@ -221,6 +236,11 @@ void main() {
       await settle(tester);
       await tester.tap(find.text('Search messages'));
       await settle(tester);
+      final field = tester.widget<TextField>(
+        find.byKey(const ValueKey('friend-search-field')),
+      );
+      expect(field.decoration?.focusedBorder, InputBorder.none);
+      expect(field.decoration?.enabledBorder, InputBorder.none);
       final id = local ? 213 : 77;
       expect(find.byType(MessageSearchScreen), findsNothing);
       expect(find.byType(ChatMessageList), findsOneWidget);

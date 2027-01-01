@@ -26,7 +26,8 @@ import 'package:azaman/safety/safety_sheets.dart';
 import 'package:azaman/widgets/typing_indicator_bubble.dart';
 import 'package:azaman/widgets/disappearing_message_timer_sheet.dart';
 import 'package:azaman/screens/chat/forward_dialog.dart';
-import 'package:azaman/screens/chat/message_search_screen.dart';
+import 'package:azaman/screens/friends/inline_friend_search.dart';
+import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
@@ -160,15 +161,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     ),
   );
 
-  Future<void> _openSearch() async {
-    final id = await pushWithVerticalTransition<String>(
-      context,
-      MessageSearchScreen(
-        conversationId: widget.groupId,
-        conversationContext: 'group',
-      ),
-    );
-    if (id != null && mounted) _goTo(id);
+  bool _searching = false;
+
+  void _closeSearch() {
+    if (_searching) setState(() => _searching = false);
   }
 
   @override
@@ -465,7 +461,19 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
         ? 0
         : group.members.where((m) => m.removedAt == null).length;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
+    final available =
+        currentMember != null &&
+        currentMember == _myUserId &&
+        !headerState.noLongerMember &&
+        group?.id == widget.groupId;
+    final searching = _searching && available;
+    bool current() =>
+        mounted &&
+        ref.read(authProvider).user?.id == _myUserId &&
+        params.contextId == widget.groupId &&
+        identical(thread, ref.read(premiumChatProvider(params).notifier)) &&
+        !ref.read(premiumChatProvider(params)).noLongerMember;
+    final page = AnnotatedRegion<SystemUiOverlayStyle>(
       value:
           (colors.isDark
                   ? SystemUiOverlayStyle.light
@@ -478,8 +486,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
           child: ChatConversationLayout(
             header: ChatConversationHeader(
               tone: tone,
-              onBack: () => Navigator.pop(context),
-              onTitleTap: group == null
+              onBack: searching ? _closeSearch : () => Navigator.pop(context),
+              onTitleTap: group == null || searching
                   ? null
                   : () async {
                       HapticFeedback.selectionClick();
@@ -491,14 +499,39 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                         Navigator.pop(context);
                       }
                     },
-              avatar: group == null
+              avatar: searching
+                  ? const SizedBox.shrink()
+                  : group == null
                   ? const SizedBox(width: 40, height: 40)
                   : ChatAvatar(
                       imageUrl: group.avatarUrl,
                       name: group.name,
                       size: 40,
                     ),
-              title: group == null
+              title: searching
+                  ? InlineFriendSearch.group(
+                      key: ValueKey((currentMember, widget.groupId)),
+                      groupId: widget.groupId,
+                      tone: tone,
+                      canOpen: (id) => _searching && current() && id.isNotEmpty,
+                      open: (id, valid) async {
+                        final result = await thread.bringIn(id);
+                        if (!context.mounted || !valid()) return;
+                        if (result == FoundMessage.here) {
+                          await WidgetsBinding.instance.endOfFrame;
+                          if (valid()) _finder.show(id);
+                        } else {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            azMessage(
+                              result == FoundMessage.gone
+                                  ? 'That message is no longer here.'
+                                  : 'Could not reach that message. Try again.',
+                            ),
+                          );
+                        }
+                      },
+                    )
+                  : group == null
                   ? const SizedBox()
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -530,23 +563,51 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                         ),
                       ],
                     ),
-              actions: [
-                ChatHeaderAction(
-                  icon: HugeIconsStroke.search01,
-                  tooltip: 'Search messages',
-                  onTap: _openSearch,
-                ),
-                ChatHeaderAction(
-                  icon: HugeIconsStroke.timer02,
-                  tooltip: headerState.disappearAfterSeconds != null
-                      ? 'Disappearing: ${headerState.disappearLabel}'
-                      : 'Disappearing messages',
-                  color: headerState.disappearAfterSeconds != null
-                      ? colors.accent
-                      : null,
-                  onTap: () => showDisappearTimerSheet(context, params),
-                ),
-              ],
+              trailing: searching || !available
+                  ? null
+                  : Tooltip(
+                      message: 'Chat options',
+                      child: LiquidDropdownMenu(
+                        colors: colors,
+                        semanticLabel: 'Chat options',
+                        size: 48,
+                        onOpening: () => FocusScope.of(context).unfocus(),
+                        trigger: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: tone.chipFill,
+                            shape: BoxShape.circle,
+                          ),
+                          child: SizedBox.square(
+                            dimension: 40,
+                            child: Icon(
+                              HugeIconsStroke.moreVertical,
+                              size: 19,
+                              color: tone.header.textPrimary,
+                            ),
+                          ),
+                        ),
+                        items: [
+                          LiquidDropdownItem(
+                            icon: HugeIconsStroke.search01,
+                            label: 'Search messages',
+                            onTap: () {
+                              if (current()) setState(() => _searching = true);
+                            },
+                          ),
+                          LiquidDropdownItem(
+                            icon: HugeIconsStroke.timer02,
+                            label: headerState.disappearAfterSeconds != null
+                                ? 'Disappearing: ${headerState.disappearLabel}'
+                                : 'Disappearing messages',
+                            onTap: () {
+                              if (current()) {
+                                showDisappearTimerSheet(context, params);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
             ),
             children: [
               _SusuBanner(groupId: widget.groupId),
@@ -997,6 +1058,13 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
           ),
         ),
       ),
+    );
+    return PopScope(
+      canPop: !searching,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && searching) _closeSearch();
+      },
+      child: page,
     );
   }
 

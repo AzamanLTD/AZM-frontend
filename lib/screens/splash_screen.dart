@@ -211,6 +211,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final router = GoRouter.of(context);
     final messenger = ScaffoldMessenger.of(context);
     String? elsewhere;
+    AccountSetup? progress;
     var opened = false;
 
     void goTo(String place, {required bool late}) {
@@ -230,17 +231,30 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           ),
         );
       }
-      router.go(place);
+      router.go(place, extra: place == AzRoutes.onboarding ? progress : null);
     }
 
-    final answer = _ask(auth, version).then((place) {
-      elsewhere = place;
-      if (opened && place != null) goTo(place, late: true);
-    });
-    // Without a name Home would open on a blank greeting, so this one start
-    // waits for the server, within reason.
-    if (!greeted) {
-      await answer.timeout(const Duration(seconds: 8), onTimeout: () {});
+    final answer =
+        _ask(auth, version, (setup) {
+          progress = setup;
+        }).then((place) {
+          elsewhere = place;
+          if (opened && place != null) goTo(place, late: true);
+        });
+    // Only nameless or unfinished accounts wait for a network decision.
+    // If the connection stalls, a pending member stays in setup.
+    final requiredSetup = await PendingIdentity.read(person);
+    if (!mounted) return;
+    if (!greeted || requiredSetup != null) {
+      await answer.timeout(
+        const Duration(seconds: 8),
+        onTimeout: () {
+          if (requiredSetup != null && auth.user?.id == person) {
+            progress = requiredSetup;
+            elsewhere = AzRoutes.onboarding;
+          }
+        },
+      );
       if (!mounted) return;
     }
     await _launchDone();
@@ -253,8 +267,15 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   /// Everything the server has to say about this start, asked at once.
   /// Returns the page that must be shown instead of Home, if there is one.
-  Future<String?> _ask(AuthProvider auth, Future<String?> version) async {
-    final setup = accountNeedsSetup(ref.read(apiClientProvider));
+  Future<String?> _ask(
+    AuthProvider auth,
+    Future<String?> version,
+    void Function(AccountSetup) onSetup,
+  ) async {
+    final setup = pendingAccountSetup(
+      ref.read(apiClientProvider),
+      owner: auth.user?.id,
+    );
     unawaited(
       loadPreferences(
         ref.read(apiClientProvider),
@@ -268,7 +289,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
     final update = await version;
     if (update != null) return update;
     if (!await allowed) return AzRoutes.login;
-    return await setup ? AzRoutes.onboarding : null;
+    final progress = await setup;
+    if (progress == null) return null;
+    onSetup(progress);
+    return AzRoutes.onboarding;
   }
 
   /// The forced-update page, or null. It shows what the server said.

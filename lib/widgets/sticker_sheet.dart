@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:azaman/config.dart';
+import 'package:azaman/widgets/chat/message_input_style.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:azaman/services/sticker_delivery.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -162,7 +163,9 @@ class PersonalSticker extends ConsumerWidget {
                         errorBuilder: (_, __, ___) => Text(name),
                       );
                     },
-                    frameRate: const FrameRate(30),
+                    frameRate: messageId != null && tier == AzTier.full
+                        ? FrameRate.composition
+                        : const FrameRate(30),
                     onLoaded: loaded,
                     controller:
                         playback ??
@@ -189,7 +192,7 @@ class PersonalSticker extends ConsumerWidget {
         return _MessagePlayback(
           identity: ('chat-sticker', messageId!, asset),
           play: play,
-          passes: loop && tier == AzTier.full ? 2 : 1,
+          passes: loop ? 2 : 1,
           artwork: artwork,
         );
       },
@@ -274,8 +277,14 @@ class _MessagePlaybackState extends State<_MessagePlayback>
       _bucket?.writeState(context, _completed, identifier: widget.identity);
     }
     _manual = false;
-    _controller.reset();
-    _sync();
+    // Never flash the first frame between the last pass and the resting pose.
+    // A live second pass starts immediately at the original frame rate.
+    if (_completed >= widget.passes) {
+      _controller.value = .5;
+    } else {
+      _controller.reset();
+      _sync();
+    }
   }
 
   void _replay() {
@@ -358,7 +367,18 @@ class StickerFile extends AssetLottie {
 
 class StickerSheet extends ConsumerStatefulWidget {
   final void Function(String assetPath, bool isAnimated) onStickerSelected;
-  const StickerSheet({super.key, required this.onStickerSelected});
+  final ValueChanged<String>? onInput;
+  final ValueChanged<bool>? onSearch;
+  final ValueChanged<bool>? onPreview;
+  final VoidCallback? onSessionEnded;
+  const StickerSheet({
+    super.key,
+    required this.onStickerSelected,
+    this.onInput,
+    this.onSearch,
+    this.onPreview,
+    this.onSessionEnded,
+  });
 
   @override
   ConsumerState<StickerSheet> createState() => _StickerSheetState();
@@ -379,6 +399,142 @@ final _history = Provider<StickerHistory>((ref) {
 
 class _StickerSheetState extends ConsumerState<StickerSheet> {
   bool sent = false;
+  bool emoji = false;
+  bool searching = false;
+  String query = '';
+
+  bool get docked => widget.onInput != null;
+
+  void search(bool value) {
+    if (!value) FocusScope.of(context).unfocus();
+    setState(() {
+      searching = value;
+      emoji = false;
+      query = '';
+    });
+    widget.onSearch?.call(value);
+  }
+
+  Widget tools(AzamanColors colors) {
+    if (searching) {
+      return Row(
+        children: [
+          Expanded(
+            child: TextField(
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              enableIMEPersonalizedLearning: false,
+              decoration: messageInputDecoration(
+                hint: 'Search both packs',
+                hintColor: colors.textSecondary,
+              ),
+              style: messageInputStyle(colors.textPrimary),
+              onChanged: (s) => setState(() => query = s.trim().toLowerCase()),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Close sticker search',
+            icon: const Icon(HugeIconsStroke.cancel01),
+            onPressed: () => search(false),
+          ),
+        ],
+      );
+    }
+    Widget tool(
+      String label,
+      IconData icon,
+      VoidCallback action, [
+      bool selected = false,
+    ]) => IconButton(
+      tooltip: label,
+      constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
+      color: selected ? colors.accent : colors.textSecondary,
+      icon: Icon(icon, size: 22),
+      onPressed: action,
+    );
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        tool(
+          'Emoji',
+          HugeIconsStroke.smile,
+          () => setState(() => emoji = true),
+          emoji,
+        ),
+        tool(
+          'Stickers',
+          HugeIconsStroke.image01,
+          () => setState(() => emoji = false),
+          !emoji,
+        ),
+        tool('Search stickers', HugeIconsStroke.search01, () => search(true)),
+        tool(
+          'Backspace',
+          HugeIconsStroke.eraser,
+          () => widget.onInput?.call(''),
+        ),
+      ],
+    );
+  }
+
+  Widget emojiGrid() => GridView.extent(
+    maxCrossAxisExtent: 60,
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    children: [
+      for (final glyph in const [
+        '😀',
+        '😂',
+        '🥹',
+        '🤣',
+        '😍',
+        '🥰',
+        '😘',
+        '😎',
+        '🙌',
+        '👏',
+        '🙏',
+        '🤝',
+        '👍',
+        '💪',
+        '❤️',
+        '💕',
+        '💔',
+        '🔥',
+        '🎉',
+        '💯',
+        '😅',
+        '🤔',
+        '😉',
+        '😜',
+        '😭',
+        '😢',
+        '😤',
+        '🥳',
+        '🤗',
+        '👋',
+        '🤞',
+        '🤩',
+        '🫶',
+        '🥲',
+        '😋',
+        '😇',
+        '💛',
+        '💚',
+        '🖤',
+        '💙',
+        '👀',
+        '🇬🇭',
+      ])
+        InkWell(
+          onTap: () => widget.onInput?.call(glyph),
+          child: Center(
+            child: Text(glyph, style: const TextStyle(fontSize: 26)),
+          ),
+        ),
+    ],
+  );
+
   bool sessionEnded = false;
 
   bool get activeSession =>
@@ -400,6 +556,10 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (docked) {
+          widget.onSessionEnded?.call();
+          return;
+        }
         final route = ModalRoute.of(context);
         if (route is ModalBottomSheetRoute && route.isActive) {
           Navigator.of(context).removeRoute(route);
@@ -415,10 +575,12 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
   void show(String path) {
     if (!activeSession || preview == path) return;
     setState(() => preview = path);
+    widget.onPreview?.call(true);
     portal.show();
   }
 
   void dismiss() {
+    widget.onPreview?.call(false);
     portal.hide();
     setState(() => preview = null);
   }
@@ -442,15 +604,87 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
     final colors = ref.watch(themeProvider).colors;
     if (!activeSession) return const SizedBox.shrink();
     final history = ref.watch(_history);
-    final storage = !kIsWeb && member != null && !AppConfig.demoMode;
-    final tabs = {
-      ...stickerTabs,
-      for (final entry in {
-        'Recent': history.recent,
-        'Favourites': history.favourites,
-      }.entries)
-        entry.key: {for (final path in entry.value) path: chatStickers[path]!},
-    };
+    final storage =
+        !searching && !kIsWeb && member != null && !AppConfig.demoMode;
+    final tabs = searching
+        ? {
+            'Results': {
+              for (final entry in chatStickers.entries)
+                if (entry.value.toLowerCase().contains(query))
+                  entry.key: entry.value,
+            },
+          }
+        : {
+            ...stickerTabs,
+            for (final entry in {
+              'Recent': history.recent,
+              'Favourites': history.favourites,
+            }.entries)
+              entry.key: {
+                for (final path in entry.value) path: chatStickers[path]!,
+              },
+          };
+    final bar = TabBar(
+      labelColor: colors.textPrimary,
+      unselectedLabelColor: colors.textSecondary,
+      indicatorColor: colors.accent,
+      isScrollable: true,
+      tabAlignment: TabAlignment.start,
+      labelPadding: EdgeInsets.symmetric(horizontal: docked ? 8 : 16),
+      tabs: [
+        for (final title in tabs.keys)
+          if (!docked)
+            Tab(height: 52, text: title)
+          else if (title == 'Recent' || title == 'Favourites')
+            Tab(
+              height: 48,
+              child: Tooltip(
+                message: title,
+                child: SizedBox(
+                  width: 34,
+                  child: Icon(
+                    title == 'Recent'
+                        ? HugeIconsStroke.clock01
+                        : HugeIconsStroke.star,
+                    size: 20,
+                  ),
+                ),
+              ),
+            )
+          else
+            Tab(
+              height: 48,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Image.asset(
+                    tabs[title]!.keys.first
+                        .replaceFirst('/packs/', '/previews/')
+                        .replaceFirst('.tgs', '.png'),
+                    width: 26,
+                    height: 26,
+                    errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(title),
+                ],
+              ),
+            ),
+        if (storage)
+          docked
+              ? const Tab(
+                  height: 48,
+                  child: Tooltip(
+                    message: 'Manage stickers',
+                    child: SizedBox(
+                      width: 34,
+                      child: Icon(HugeIconsStroke.settings02, size: 20),
+                    ),
+                  ),
+                )
+              : const Tab(height: 52, text: 'Storage'),
+      ],
+    );
     final path = preview;
     final saved = history.favourites.contains(path);
     return PopScope(
@@ -527,98 +761,103 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
           child: SafeArea(
             top: false,
             child: DefaultTabController(
+              key: ValueKey(searching),
               length: tabs.length + (storage ? 1 : 0),
               child: Container(
-                height: 330,
+                height: docked ? null : 330,
                 color: colors.surface,
                 child: Column(
                   children: [
-                    TabBar(
-                      labelColor: colors.textPrimary,
-                      unselectedLabelColor: colors.textSecondary,
-                      indicatorColor: colors.accent,
-                      isScrollable: true,
-                      tabAlignment: TabAlignment.start,
-                      tabs: [
-                        for (final title in tabs.keys)
-                          Tab(height: 52, text: title),
-                        if (storage) const Tab(height: 52, text: 'Storage'),
-                      ],
-                    ),
+                    if (docked) tools(colors) else bar,
                     Expanded(
-                      child: TabBarView(
-                        children: [
-                          for (final tab in tabs.entries)
-                            if (tab.value.isEmpty)
-                              Center(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(16),
-                                  child: Text(
-                                    tab.key == 'Recent'
-                                        ? 'Stickers you choose will appear here.'
-                                        : 'Hold a sticker to add it to favourites.',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      color: colors.textSecondary,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else
-                              GridView.extent(
-                                scrollCacheExtent:
-                                    const ScrollCacheExtent.pixels(100),
-                                maxCrossAxisExtent: 100,
-                                padding: const EdgeInsets.all(12),
-                                children: [
-                                  for (final entry in tab.value.entries)
-                                    GestureDetector(
-                                      key: cells.putIfAbsent(
-                                        '${tab.key}/${entry.key}',
-                                        () => GlobalKey(),
-                                      ),
-                                      onLongPressStart: (_) => show(entry.key),
-                                      onLongPressMoveUpdate: (event) =>
-                                          slide(tab.key, event.globalPosition),
-                                      onLongPressCancel: () {
-                                        if (preview != null) dismiss();
-                                      },
-                                      child: TooltipTheme(
-                                        data: TooltipTheme.of(context).copyWith(
-                                          triggerMode:
-                                              TooltipTriggerMode.manual,
+                      child: emoji
+                          ? emojiGrid()
+                          : TabBarView(
+                              children: [
+                                for (final tab in tabs.entries)
+                                  if (tab.value.isEmpty)
+                                    Center(
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(16),
+                                        child: Text(
+                                          searching
+                                              ? 'No matching stickers'
+                                              : tab.key == 'Recent'
+                                              ? 'Stickers you choose will appear here.'
+                                              : 'Hold a sticker to add it to favourites.',
+                                          textAlign: TextAlign.center,
+                                          style: TextStyle(
+                                            color: colors.textSecondary,
+                                          ),
                                         ),
-                                        child: IconButton(
-                                          tooltip:
-                                              'Send ${entry.value} sticker',
-                                          icon: ExcludeSemantics(
-                                            child: PersonalSticker(
-                                              entry.key,
-                                              size: 72,
+                                      ),
+                                    )
+                                  else
+                                    GridView.extent(
+                                      scrollCacheExtent:
+                                          const ScrollCacheExtent.pixels(100),
+                                      maxCrossAxisExtent: docked ? 76 : 100,
+                                      padding: EdgeInsets.all(docked ? 4 : 12),
+                                      children: [
+                                        for (final entry in tab.value.entries)
+                                          GestureDetector(
+                                            key: cells.putIfAbsent(
+                                              '${tab.key}/${entry.key}',
+                                              () => GlobalKey(),
+                                            ),
+                                            onLongPressStart: (_) =>
+                                                show(entry.key),
+                                            onLongPressMoveUpdate: (event) =>
+                                                slide(
+                                                  tab.key,
+                                                  event.globalPosition,
+                                                ),
+                                            onLongPressCancel: () {
+                                              if (preview != null) dismiss();
+                                            },
+                                            child: TooltipTheme(
+                                              data: TooltipTheme.of(context)
+                                                  .copyWith(
+                                                    triggerMode:
+                                                        TooltipTriggerMode
+                                                            .manual,
+                                                  ),
+                                              child: IconButton(
+                                                tooltip:
+                                                    'Send ${entry.value} sticker',
+                                                icon: ExcludeSemantics(
+                                                  child: PersonalSticker(
+                                                    entry.key,
+                                                    size: 72,
+                                                  ),
+                                                ),
+                                                onPressed: () {
+                                                  if (sent || preview != null) {
+                                                    return;
+                                                  }
+                                                  if (!activeSession) return;
+                                                  sent = true;
+                                                  unawaited(
+                                                    history.remember(entry.key),
+                                                  );
+                                                  if (!docked) {
+                                                    Navigator.pop(context);
+                                                  }
+                                                  widget.onStickerSelected(
+                                                    entry.key,
+                                                    animatedSticker(entry.key),
+                                                  );
+                                                },
+                                              ),
                                             ),
                                           ),
-                                          onPressed: () {
-                                            if (sent || preview != null) return;
-                                            if (!activeSession) return;
-                                            sent = true;
-                                            unawaited(
-                                              history.remember(entry.key),
-                                            );
-                                            Navigator.pop(context);
-                                            widget.onStickerSelected(
-                                              entry.key,
-                                              animatedSticker(entry.key),
-                                            );
-                                          },
-                                        ),
-                                      ),
+                                      ],
                                     ),
-                                ],
-                              ),
-                          if (storage) const StickerStorage(),
-                        ],
-                      ),
+                                if (storage) const StickerStorage(),
+                              ],
+                            ),
                     ),
+                    if (docked && !searching && !emoji) bar,
                   ],
                 ),
               ),

@@ -372,6 +372,9 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
 
   // Cached per build (inherited lookups stay inside build).
   bool _travelAllowed = true;
+  bool _inspecting = false;
+  AzTier _tier = AzTier.still;
+  List<HomeReminderCardData> _liveCards = const [];
 
   static const _commitDx = 92.0;
   static const _commitVelocity = 700.0;
@@ -535,6 +538,8 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
   Widget build(BuildContext context) {
     final cards = _deckCards();
     _travelAllowed = AzMotion.of(context).travel;
+    _tier = azTierOf(context, ref);
+    _liveCards = cards.where((c) => c.id != _terminalId).toList();
 
     // PLACEHOLDER PASS — the slot is never blank (owner direction,
     // 2026-10-05): with no signal and no demo seeds the deck renders
@@ -605,7 +610,7 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
 
     // fromProperties keeps the custom action readable at the widget level
     // (the plain Semantics constructor folds it into a private config).
-    return Semantics.fromProperties(
+    final deck = Semantics.fromProperties(
       properties: SemanticsProperties(
         label: 'Reminders',
         customSemanticsActions: swipable
@@ -620,7 +625,9 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
             children: [
               // The small premium section separator immediately above the
               // deck — kept from the PR #142 visual pass (review-protected).
-              HomeDeckSeparator(colors: homeColors(context, ref)),
+              ExcludeSemantics(
+                child: HomeDeckSeparator(colors: homeColors(context, ref)),
+              ),
               SizedBox(
                 height: _bandH,
                 child: AnimatedBuilder(
@@ -630,6 +637,24 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
                 ),
               ),
             ],
+          ),
+          // Keep the existing band geometry and stay below the Home controls.
+          Align(
+            alignment: Alignment.topCenter,
+            heightFactor: 1,
+            child: Center(
+              heightFactor: 1,
+              child: Semantics(
+                button: true,
+                label: 'Show all reminders',
+                child: GestureDetector(
+                  key: const ValueKey('reminder-spread-open'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _inspect(cards[_front].id),
+                  child: const SizedBox(width: 114, height: 48),
+                ),
+              ),
+            ),
           ),
           // One-shot celebration burst (never loops, never replays on
           // rebuild; absent entirely under reduced motion — the terminal
@@ -650,11 +675,67 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
         ],
       ),
     );
+    return Opacity(opacity: _inspecting ? 0 : 1, child: deck);
+  }
+
+  Future<void> _inspect(String frontId) async {
+    if (_inspecting || _travel.isAnimating) return;
+    final box = context.findRenderObject() as RenderBox;
+    final navigator = Navigator.of(context);
+    final start = box.localToGlobal(
+      Offset(
+        0,
+        box.size.height -
+            _cardH -
+            _DeckGeometry.dotsGap -
+            _DeckGeometry.dotsHeight,
+      ),
+      ancestor: navigator.overlay!.context.findRenderObject(),
+    );
+    final tier = _travelAllowed ? _tier : AzTier.still;
+    final colors =
+        HomePanelScope.maybeOf(context) ?? ref.read(themeProvider).colors;
+    final width = box.size.width;
+    final height = _cardH;
+    final route = RawDialogRoute<String>(
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: const Color(0xA8171913),
+      transitionDuration: switch (tier) {
+        AzTier.full => const Duration(milliseconds: 410),
+        AzTier.lite => const Duration(milliseconds: 160),
+        AzTier.still => Duration.zero,
+      },
+      transitionBuilder: (_, __, ___, child) => child,
+      pageBuilder: (_, animation, __) => _ReminderSpread(
+        frontId: frontId,
+        animation: animation,
+        colors: colors,
+        tier: tier,
+        start: start,
+        width: width,
+        cardHeight: height,
+      ),
+    );
+    setState(() => _inspecting = true);
+    final id = await navigator.push(route);
+    await route.completed;
+    if (!mounted) return;
+    setState(() => _inspecting = false);
+    // Never open a stale offer or a reminder removed during the animation.
+    if (id == null || ModalRoute.isCurrentOf(context) == false) return;
+    final selected = _liveCards.where((c) => c.id == id).firstOrNull;
+    if (selected == null || selected.onTap == null) return;
+    if (widget.previewOnTap) {
+      await _previewReminder(selected);
+    } else {
+      selected.onTap!();
+    }
   }
 
   Future<void> _previewReminder(HomeReminderCardData card) async {
-    final colors = homeColors(context, ref);
-    final tier = azTierOf(context, ref);
+    final colors =
+        HomePanelScope.maybeOf(context) ?? ref.read(themeProvider).colors;
+    final tier = _tier;
     final open = await showModalBottomSheet<bool>(
       context: context,
       backgroundColor: colors.card,
@@ -954,6 +1035,166 @@ class _HomeReminderDeckState extends ConsumerState<HomeReminderDeck>
   }
 
   static double _lerp(double a, double b, double t) => a + (b - a) * t;
+}
+
+/// The front reminder travels from its measured Home position. The other
+/// tickets separate beneath it, and keep their real content and destinations.
+class _ReminderSpread extends ConsumerWidget {
+  const _ReminderSpread({
+    required this.frontId,
+    required this.animation,
+    required this.colors,
+    required this.tier,
+    required this.start,
+    required this.width,
+    required this.cardHeight,
+  });
+
+  final String frontId;
+  final Animation<double> animation;
+  final AzamanColors colors;
+  final AzTier tier;
+  final Offset start;
+  final double width;
+  final double cardHeight;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = homeReminderCards(ref, context);
+    final first = math.max(0, live.indexWhere((c) => c.id == frontId));
+    final cards = [...live.skip(first), ...live.take(first)];
+    final variant = ref.watch(themeProvider.select((t) => t.cardVariant));
+    final insets = MediaQuery.paddingOf(context);
+    final screen = MediaQuery.sizeOf(context);
+    final pageWidth = math.min(width, screen.width - 24);
+    final top = insets.top + 12;
+    final height = cardHeight.clamp(120.0, 168.0);
+    const header = 56.0;
+    final stride = height + 12;
+    void close([String? id]) {
+      if (ModalRoute.isCurrentOf(context) == true) {
+        Navigator.of(context).pop(id);
+      }
+    }
+
+    return Material(
+      type: MaterialType.transparency,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: () => close(),
+        child: Padding(
+          padding: EdgeInsets.only(top: top),
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: pageWidth,
+              child: Column(
+                children: [
+                  SizedBox(
+                    height: header,
+                    child: AnimatedBuilder(
+                      animation: animation,
+                      builder: (_, child) => Transform.translate(
+                        offset: Offset(
+                          0,
+                          tier == AzTier.full
+                              ? (start.dy - top - header) *
+                                    (1 -
+                                        Curves.easeOutCubic.transform(
+                                          animation.value,
+                                        ))
+                              : 0,
+                        ),
+                        child: child,
+                      ),
+                      child: TextButton.icon(
+                        key: const ValueKey('reminder-spread-close'),
+                        onPressed: () => close(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(114, 48),
+                        ),
+                        iconAlignment: IconAlignment.end,
+                        icon: const Icon(HugeIconsStroke.arrowDown01, size: 16),
+                        label: const Text('Reminders'),
+                      ),
+                    ),
+                  ),
+                  if (cards.isEmpty)
+                    const Text(
+                      'No reminders right now',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  Expanded(
+                    child: ListView.builder(
+                      key: const ValueKey('reminder-spread-list'),
+                      padding: EdgeInsets.only(bottom: 20 + insets.bottom),
+                      itemCount: cards.length,
+                      itemExtent: stride,
+                      itemBuilder: (context, index) {
+                        final card = cards[index];
+                        return AnimatedBuilder(
+                          key: ValueKey('reminder-expanded-${card.id}'),
+                          animation: animation,
+                          builder: (_, child) {
+                            final delay = math.min(index, 4) * .045;
+                            final fraction =
+                                ((animation.value - delay) / (1 - delay)).clamp(
+                                  0.0,
+                                  1.0,
+                                );
+                            final t = Curves.easeOutCubic.transform(fraction);
+                            final travel = tier == AzTier.full ? 1 - t : 0.0;
+                            return Transform.translate(
+                              offset: Offset(
+                                (start.dx - (screen.width - pageWidth) / 2) *
+                                    travel,
+                                (start.dy - top - header - index * stride) *
+                                    travel,
+                              ),
+                              child: Opacity(
+                                opacity: index == 0 && tier == AzTier.full
+                                    ? 1
+                                    : t,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: HomeReminderTicketFace(
+                              card: HomeReminderCardData(
+                                id: card.id,
+                                eyebrow: card.eyebrow,
+                                title: card.title,
+                                subtitle: card.subtitle,
+                                icon: card.icon,
+                                onTap: card.onTap == null
+                                    ? null
+                                    : () => close(card.id),
+                              ),
+                              colors: colors,
+                              height: height,
+                              toneIndex: homeTicketToneIndex(
+                                id: card.id,
+                                allIds: live.map((c) => c.id),
+                              ),
+                              cardVariant: variant,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 enum _TravelKind { none, flight, settle }

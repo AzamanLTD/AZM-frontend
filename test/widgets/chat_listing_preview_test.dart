@@ -154,6 +154,47 @@ Future<_Stores> _open(
 }
 
 void main() {
+  testWidgets(
+    'shared store without preview opens the exact storefront from the card',
+    (t) async {
+      SharedPreferences.setMockInitialValues({});
+      const url = 'https://azaman.tech$store';
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const Scaffold(
+              body: Center(
+                child: ChatMediaBubble(
+                  isMe: false,
+                  payload: ChatMediaPayload(
+                    type: 'LINK',
+                    url: url,
+                    caption: url,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '/business/:biz',
+            builder: (_, state) => Scaffold(body: Text(state.uri.path)),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await t.pumpWidget(
+        ProviderScope(child: MaterialApp.router(routerConfig: router)),
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Chat'), findsOneWidget);
+      expect(find.text('BIZ-WEST'), findsOneWidget);
+      expect(find.text(url), findsNothing);
+      await t.tap(find.text('Open store'));
+      await t.pumpAndSettle();
+      expect(find.text(store), findsOneWidget);
+    },
+  );
   for (final pasted in [false, true]) {
     testWidgets(
       'collection opens exactly and returns to chat, pasted $pasted',

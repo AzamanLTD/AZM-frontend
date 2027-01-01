@@ -86,3 +86,37 @@ Text personLabel(
     semanticsLabel: name,
   );
 }
+
+/// Unlike static labels, editable text must preserve the exact UTF-16 offsets
+/// reported by the keyboard. Never add presentation selectors while editing.
+class PersonNameController extends TextEditingController {
+  PersonNameController({super.text});
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    if (!_picture.hasMatch(text) ||
+        (withComposing &&
+            value.isComposingRangeValid &&
+            !value.composing.isCollapsed)) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+    return TextSpan(
+      style: style,
+      children: [
+        for (final cluster in text.characters)
+          TextSpan(
+            text: cluster,
+            style: _colour(cluster) ? _nativeEmoji : null,
+          ),
+      ],
+    );
+  }
+}
