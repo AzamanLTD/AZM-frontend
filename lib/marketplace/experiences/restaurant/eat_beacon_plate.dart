@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/az_logo_mark.dart';
 
@@ -29,14 +30,10 @@ class _PlateState extends State<EatBeaconPlate>
     duration: const Duration(milliseconds: 1320),
   );
   void sync() {
-    if (widget.running &&
-        widget.tier != AzTier.still &&
-        !MediaQuery.disableAnimationsOf(context)) {
-      if (!pulse.isAnimating) pulse.repeat();
-    } else {
-      pulse.stop();
-      pulse.value = 0;
-    }
+    pulse.loopInMotion(
+      context,
+      when: widget.running && widget.tier != AzTier.still,
+    );
   }
 
   @override

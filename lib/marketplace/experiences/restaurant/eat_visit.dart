@@ -20,6 +20,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_category_pill.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'eat_dish_photo.dart';
@@ -341,8 +342,9 @@ class _VisitState extends ConsumerState<EatVisit> {
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(22),
             ),
-            leading: const CircleAvatar(
-              backgroundColor: Color(0xff1d654a),
+            leading: const AzSquircle(
+              side: 40,
+              color: Color(0xff1d654a),
               child: Icon(HugeIconsStroke.tick02, color: Colors.white),
             ),
             title: Semantics(
@@ -366,7 +368,7 @@ class _VisitState extends ConsumerState<EatVisit> {
           seatAction(
             'Scan table QR',
             'Use the code on your table',
-            Icons.qr_code_scanner_rounded,
+            HugeIconsStroke.qrCodeScan,
             () => join(scan: true),
           ),
           seatAction(
@@ -618,10 +620,13 @@ class _VisitState extends ConsumerState<EatVisit> {
                     Positioned(
                       right: 8,
                       bottom: 8,
-                      child: CircleAvatar(
-                        radius: 18,
-                        backgroundColor: c.surface,
-                        child: Icon(Icons.add, color: c.textPrimary),
+                      child: AzSquircle(
+                        side: 36,
+                        color: c.surface,
+                        child: Icon(
+                          HugeIconsStroke.add01,
+                          color: c.textPrimary,
+                        ),
                       ),
                     ),
                 ],
@@ -710,7 +715,7 @@ class _VisitState extends ConsumerState<EatVisit> {
               onPressed: busy || uncertain
                   ? null
                   : () => setState(() => lines.remove(line)),
-              icon: const Icon(Icons.remove_circle_outline),
+              icon: const Icon(HugeIconsStroke.minusSignCircle),
             ),
           ),
         if (lines.isNotEmpty)
@@ -926,7 +931,7 @@ class _VisitState extends ConsumerState<EatVisit> {
                               Icon(
                                 error == null
                                     ? HugeIconsStroke.checkmarkCircle02
-                                    : Icons.info_outline,
+                                    : HugeIconsStroke.informationCircle,
                                 size: 20,
                               ),
                               const SizedBox(width: 8),
