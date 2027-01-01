@@ -1,0 +1,75 @@
+name: iOS Simulator
+
+# Independent from the device release. The simulator never needs signing
+# credentials, Firebase configuration or production server settings.
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/ios-simulator.yml'
+      - 'tool/ci/check_ios_simulator.py'
+      - 'tool/ci/test_ios_simulator.py'
+
+permissions:
+  contents: read
+
+jobs:
+  simulator:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check simulator packaging and missing Firebase configuration
+        run: python3 -m unittest tool.ci.test_ios_simulator tool.ci.test_ios_firebase_config
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.5'
+
+      - name: Build for a Mac-local API
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test ! -e ios/Runner/GoogleService-Info.plist
+          test ! -e ios/Flutter/Owner.xcconfig
+          flutter pub get
+          flutter build ios --simulator --debug --no-codesign --no-pub \
+            --dart-define=ENV=dev --dart-define=API_SCHEME=http \
+            --dart-define=API_HOST=localhost --dart-define=API_PORT=3000
+
+      - name: Verify, package and launch the extracted app
+        run: |
+          set -euo pipefail
+          app=build/ios/iphonesimulator/Runner.app
+          python3 tool/ci/check_ios_simulator.py "$app"
+          python3 tool/ci/check_chat_sounds.py "$app"
+          ditto -c -k --keepParent "$app" Azaman-Simulator-arm64.zip
+          unpacked="$(mktemp -d)"
+          ditto -x -k Azaman-Simulator-arm64.zip "$unpacked"
+          device="$(xcrun simctl list devices available --json | python3 tool/ci/check_ios_simulator.py --device)"
+          trap 'xcrun simctl shutdown "$device" || true' EXIT
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl install "$device" "$unpacked/Runner.app"
+          launch="$(xcrun simctl launch "$device" com.azaman.app)"
+          echo "$launch"
+          pid="${launch##* }"
+          [[ "$pid" =~ ^[1-9][0-9]*$ ]]
+          sleep 8
+          kill -0 "$pid"
+
+      # Keep the inner zip. Uploading the .app directory directly loses
+      # executable permissions and can break embedded frameworks.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Azaman-Simulator-arm64-${{ github.sha }}
+          path: Azaman-Simulator-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
