@@ -1492,51 +1492,33 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     final surface = Stack(
       fit: StackFit.expand,
       children: [
-        if (vertical == null)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: Container(
-              key: const ValueKey('marketplace-tone-blend'),
-              height: 10,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [panel, lower],
+        // The main rail and the category banners share the same water.
+        // Follow explicit story expansion too, even when the list stays deep.
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 20,
+          child: ColoredBox(
+            color: panel,
+            child: AnimatedBuilder(
+              animation: vertical == null ? _storyMotion : _scrollOffset,
+              builder: (context, _) => StoreCrest(
+                paintKey: const ValueKey('marketplace-sheet-crest'),
+                painter: StoreWaterline.entrance(
+                  upper: panel,
+                  lower: lower,
+                  progress: vertical == null
+                      ? 1 - _storyRailRatio(context)
+                      : _fold,
+                  tier: waterTier,
                 ),
               ),
             ),
           ),
-        if (vertical != null)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 20,
-            child: ColoredBox(
-              color: panel,
-              child: ValueListenableBuilder<double>(
-                valueListenable: _scrollOffset,
-                builder: (context, offset, _) => StoreCrest(
-                  paintKey: const ValueKey('marketplace-sheet-crest'),
-                  painter: StoreWaterline.entrance(
-                    upper: panel,
-                    lower: lower,
-                    progress: offset / _heroHeight,
-                    tier: waterTier,
-                  ),
-                ),
-              ),
-            ),
-          ),
+        ),
         Positioned.fill(
-          child: ToneTide(
-            upper: panel,
-            lower: lower,
-            fromTop: vertical == null ? 5 : 10,
-          ),
+          child: ToneTide(upper: panel, lower: lower, fromTop: 10),
         ),
         TideArrival(lower: true, child: child),
       ],

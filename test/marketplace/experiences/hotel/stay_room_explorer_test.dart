@@ -300,7 +300,7 @@ void main() {
     expect(picked.roomId, 'r101');
     expect(picked.checkIn, _from);
 
-    // The sticky bar starts without a room.
+    // The inline summary starts without a room.
     await t.tap(find.byKey(const Key('stay-choose-dates')));
     expect(c.read(stayDecisionProvider(_biz)).roomId, isNull);
   });

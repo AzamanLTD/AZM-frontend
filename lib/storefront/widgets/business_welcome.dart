@@ -146,9 +146,9 @@ class BusinessWelcome extends StatelessWidget {
                           ),
                           builder: (context, t, child) {
                             final shown = full
-                                ? const Interval(
-                                    .60,
-                                    .98,
+                                ? Interval(
+                                    entering ? .36 : .60,
+                                    entering ? .76 : .98,
                                     curve: Curves.easeOut,
                                   ).transform(t)
                                 : t;

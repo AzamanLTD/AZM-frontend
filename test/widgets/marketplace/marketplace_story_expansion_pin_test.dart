@@ -26,6 +26,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show StoreCrest;
+import 'package:azaman/visual/az_tier.dart';
+import '../../support/fixed_tier_support.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/business_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
@@ -170,6 +174,7 @@ Future<(ScrollController, _MutableFollowing)> _pumpHome(
   double width = 360,
   double height = 740,
   bool reducedMotion = false,
+  AzTier? tier,
   MarketplaceBookingService? booking,
 }) async {
   tester.view.physicalSize = Size(width, height);
@@ -197,6 +202,7 @@ Future<(ScrollController, _MutableFollowing)> _pumpHome(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        if (tier != null) fixedTier(tier),
         // The fixture was posted on October 24. Exercise the real viewer
         // before its deadline, independent of the day the suite runs.
         storyExpiryClockProvider.overrideWithValue(
@@ -253,6 +259,28 @@ double _extentHeight(WidgetTester tester) => tester
 // ── Tests ─────────────────────────────────────────────────────────────────────
 
 void main() {
+  for (final reduced in [false, true]) {
+    testWidgets('the main crest follows the story rail, reduced $reduced', (
+      tester,
+    ) async {
+      final (ctrl, _) = await _pumpHome(
+        tester,
+        reducedMotion: reduced,
+        tier: AzTier.full,
+      );
+      double travel() =>
+          tester.widget<StoreCrest>(find.byType(StoreCrest)).painter.travel;
+      expect(travel(), 0);
+      ctrl.jumpTo(StoryRailCollapse.travelPx * 1.5);
+      await _settleFrames(tester, frames: 6);
+      expect(travel(), reduced ? 0 : 1);
+      await _pinOpen(tester, ctrl);
+      expect(travel(), 0);
+      expect(ctrl.offset, greaterThan(StoryRailCollapse.travelPx));
+      await _teardownHome(tester);
+    });
+  }
+
   testWidgets('tapping the collapsed affordance expands IN PLACE — the page '
       'NEVER returns to the top', (tester) async {
     final (ctrl, _) = await _pumpHome(tester);

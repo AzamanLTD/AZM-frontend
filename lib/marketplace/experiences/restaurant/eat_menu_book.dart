@@ -34,6 +34,7 @@ import 'package:azaman/widgets/az_category_pill.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
+import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 /// One printed page: a run of one section's dishes.
@@ -336,7 +337,7 @@ class _EatMenuBookState extends ConsumerState<EatMenuBook> {
                           borderRadius: BorderRadius.circular(16),
                         ),
                       ),
-                      onPressed: () => Navigator.of(context).maybePop(),
+                      onPressed: () => openStoreBag(context),
                       child: Text(
                         '${cart.itemCount} in basket · ${total ?? '—'}',
                         maxLines: 1,
