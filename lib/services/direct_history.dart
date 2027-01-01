@@ -130,15 +130,25 @@ class DirectHistory {
     return _run(() => _storage.delete(key: key));
   }
 
-  Future<void> _evict(String user, _Eviction matches) {
+  Future<void> _evict(String user, _Eviction matches, {String? messageId}) {
     for (final page in _pending) {
       if (page.user == user) page.evictions.add(matches);
     }
     return _run(() async {
       final chats = await _read(user);
-      final before = chats.length;
-      chats.removeWhere(matches);
-      if (before != chats.length) await _write(user, chats);
+      var changed = false;
+      chats.removeWhere((thread, chat) {
+        if (!matches(thread, chat)) return false;
+        changed = true;
+        if (messageId == null) return true;
+        // Pending readers still drop the stale snapshot. On disk the rows
+        // contain no reply previews, so unrelated messages can safely stay
+        // available offline with their original expiry and order.
+        final rows = chat['rows'] as List;
+        rows.removeWhere((row) => row['id'] == messageId);
+        return rows.isEmpty;
+      });
+      if (changed) await _write(user, chats);
     });
   }
 
@@ -150,9 +160,8 @@ class DirectHistory {
 
   Future<void> forgetMessage(String user, String id) => _evict(
     user,
-    (_, chat) =>
-        chat['rows'] is! List ||
-        (chat['rows'] as List).any((row) => row is! Map || row['id'] == id),
+    (_, chat) => (chat['rows'] as List).any((row) => row['id'] == id),
+    messageId: id,
   );
 
   Future<void> save(

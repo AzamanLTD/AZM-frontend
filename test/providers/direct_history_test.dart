@@ -547,6 +547,40 @@ void main() {
   );
 
   testWidgets(
+    'a closed chat keeps unaffected texts offline after edits and deletions',
+    (tester) async {
+      final warm = session();
+      await settle(tester);
+      warm.dispose();
+      final inbox = session(open: false);
+      final before = jsonDecode(kept[DirectHistory.key]!)['chats']['f1']['at'];
+      for (final event in ['message_deleted', 'message_edited']) {
+        socket.receive(event, {
+          'context': 'friend',
+          'contextId': 'f1',
+          'messageId': event == 'message_deleted' ? 'm2' : 'm3',
+          if (event == 'message_edited') 'newContent': 'unverified edit',
+        });
+      }
+      await settle(tester);
+      inbox.dispose();
+      final record = kept[DirectHistory.key]!;
+      expect(jsonDecode(record)['chats']['f1']['at'], before);
+      expect(record, isNot(contains('Message 2')));
+      expect(record, isNot(contains('Message 3')));
+      expect(record, isNot(contains('unverified edit')));
+      server.offline = true;
+      final reopened = session();
+      await settle(tester);
+      expect(
+        reopened.read(premiumChatProvider(params)).messages.map((m) => m.id),
+        ['m1'],
+      );
+      reopened.dispose();
+    },
+  );
+
+  testWidgets(
     'a slow disk read cannot restore rows after the server returns an empty page',
     (tester) async {
       final delayed = _DelayedHistory();
