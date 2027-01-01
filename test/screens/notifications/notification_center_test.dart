@@ -242,7 +242,7 @@ void main() {
       expect(rig.notes.read, isEmpty);
       expect(find.text(n.title), refused ? findsOneWidget : findsNothing);
       expect(
-        find.textContaining("Couldn't clear this"),
+        find.text("Couldn't remove that. It is back in your list."),
         refused ? findsOneWidget : findsNothing,
       );
     });

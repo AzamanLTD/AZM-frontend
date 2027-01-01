@@ -583,7 +583,7 @@ void main() {
     );
   });
 
-  testWidgets('tapping an unsupported action tells the truth via a snackbar', (
+  testWidgets('unsupported notice expands in place and explains the unavailable action', (
     tester,
   ) async {
     final visited = <String>[];
@@ -603,7 +603,7 @@ void main() {
     await tester.pump();
 
     expect(
-      find.textContaining("isn't available yet"),
+      find.text('The linked action is unavailable.'),
       findsOneWidget,
       reason: 'unsupported actions must not navigate and must not be silent',
     );
