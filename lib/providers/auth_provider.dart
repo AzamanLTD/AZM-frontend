@@ -38,6 +38,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/config.dart';
+import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_outbox.dart';
 import 'package:azaman/services/direct_history.dart';
@@ -178,6 +179,9 @@ class AuthProvider with ChangeNotifier {
     _status = AuthStatus.loading;
     _error = null;
     _publish();
+    final setup = await PendingIdentity.read(loginUser.id);
+    if (session != _sessionGeneration) return _status;
+    AuthGuard.bindIdentity(loginUser.id, setup);
     await fetchUserDetails();
     if (session == _sessionGeneration && _status == AuthStatus.authenticated) {
       unawaited(syncFcmToken());
@@ -406,7 +410,9 @@ class AuthProvider with ChangeNotifier {
     } catch (e) {
       debugPrint('[Auth] could not read the session profile: $e');
     }
+    final setup = await PendingIdentity.read(user.id);
     if (session != _sessionGeneration) return;
+    AuthGuard.bindIdentity(user.id, setup);
     if (_user != null && _user!.id != user.id) {
       SocketService.instance.disconnect();
       _resetBalanceStateForIdentityBoundary();

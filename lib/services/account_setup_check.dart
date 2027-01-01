@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
@@ -15,16 +16,18 @@ class PendingIdentity {
 
   static Future<void> remember(String owner, Map flags) async {
     if (owner.isEmpty) return;
-    await _store.write(
-      key: _key(owner),
-      value: jsonEncode({
-        'handleChosen': flags['handleChosen'] == true,
-        'phoneVerified': flags['phoneVerified'] == true,
-      }),
-    );
+    final progress = {
+      'handleChosen': flags['handleChosen'] == true,
+      'phoneVerified': flags['phoneVerified'] == true,
+    };
+    AuthGuard.updateIdentity(owner, {'identityRequired': true, ...progress});
+    await _store.write(key: _key(owner), value: jsonEncode(progress));
   }
 
-  static Future<void> clear(String owner) => _store.delete(key: _key(owner));
+  static Future<void> clear(String owner) async {
+    await _store.delete(key: _key(owner));
+    AuthGuard.updateIdentity(owner, null);
+  }
 
   static Future<AccountSetup?> read(String? owner) async {
     if (owner == null || owner.isEmpty) return null;
@@ -66,18 +69,25 @@ Future<AccountSetup?> pendingAccountSetup(
       if (data['completed'] == false || data['identityRequired'] == true) {
         // During a rolling upgrade an older server can report incomplete
         // onboarding without the identity fields. Keep the local requirement.
-        if (!fresh && data['identityRequired'] == null) {
-          final pending = await PendingIdentity.read(owner);
-          if (pending != null) return pending;
+        final pending = await PendingIdentity.read(owner);
+        if (data['identityRequired'] == null && pending != null) {
+          return pending;
         }
-        if (owner != null && (fresh || data['identityRequired'] == true)) {
-          await PendingIdentity.remember(owner, data);
-        }
-        return {
+        final setup = {
           'identityRequired': fresh || data['identityRequired'] == true,
-          'handleChosen': data['handleChosen'] == true,
-          'phoneVerified': data['phoneVerified'] == true,
+          'handleChosen':
+              (data['handleChosen'] ?? pending?['handleChosen']) == true,
+          'phoneVerified':
+              (data['phoneVerified'] ?? pending?['phoneVerified']) == true,
         };
+        if (owner != null) {
+          if (setup['identityRequired'] == true) {
+            await PendingIdentity.remember(owner, setup);
+          } else if (data['identityRequired'] == false) {
+            await PendingIdentity.clear(owner);
+          }
+        }
+        return setup;
       }
     }
   } catch (_) {

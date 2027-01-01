@@ -182,6 +182,31 @@ void main() {
     return requests;
   }
 
+  testWidgets(
+    'Ghana prefix is never doubled on a compact phone with larger type',
+    (t) async {
+      t.view
+        ..physicalSize = const Size(320, 640)
+        ..devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      final requests = await setup(t);
+      final phone = find.byKey(const ValueKey('identity-phone'));
+      expect(find.text('+233  '), findsOneWidget);
+      for (final raw in ['0244123456', '233244123456', '+233 24 412 3456']) {
+        await t.enterText(phone, raw);
+        await t.pump();
+        expect(find.text('+233  '), findsNothing);
+        expect(find.textContaining('+233244123456'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      }
+      await tap(t, 'Send code');
+      expect(requests, isEmpty);
+      expect(find.text('Entered home'), findsNothing);
+    },
+  );
+
   testWidgets('changing the phone never reclaims a handle or reuses a code', (
     t,
   ) async {

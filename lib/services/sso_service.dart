@@ -317,10 +317,12 @@ class SsoService {
       );
     }
     final user = User.fromJson({...u, 'token': token});
+    final fresh = (data['isNewUser'] ?? nested['isNewUser']) == true;
     if (u['onboardingCompleted'] == true) {
       await PendingIdentity.clear(user.id);
-    } else if (u['identityRequired'] == true || data['isNewUser'] == true) {
-      await PendingIdentity.remember(user.id, u);
+    } else if (u['identityRequired'] == true || fresh) {
+      final progress = await PendingIdentity.read(user.id);
+      await PendingIdentity.remember(user.id, {...?progress, ...u});
     }
     final ssoRefreshToken = data['refreshToken'] ?? nested['refreshToken'];
     ApiClient.sessionChanged();
@@ -352,7 +354,7 @@ class SsoService {
     final referral = describeReferral(data['referral']);
     return SsoResult(
       user: user,
-      isNewUser: data['isNewUser'] == true,
+      isNewUser: fresh,
       referralApplied: referral?.applied,
       referralNote: referral?.note,
       backupCodesLeft: data['backupCodesLeft'] is int
@@ -360,9 +362,7 @@ class SsoService {
           : null,
       message:
           data['message']?.toString() ??
-          (data['isNewUser'] == true
-              ? 'Account created via SSO.'
-              : 'Login successful.'),
+          (fresh ? 'Account created via SSO.' : 'Login successful.'),
     );
   }
 }

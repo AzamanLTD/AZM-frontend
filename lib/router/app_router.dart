@@ -321,6 +321,14 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
         PendingDeepLink.hold(state.uri);
         return '/';
       }
+      if (AuthGuard.requiredSetup != null &&
+          path != AzRoutes.onboarding &&
+          path != AzRoutes.accountDelete &&
+          path != AzRoutes.support &&
+          !path.startsWith('${AzRoutes.support}/')) {
+        PendingDeepLink.hold(state.uri);
+        return AzRoutes.onboarding;
+      }
     } catch (e) {
       debugPrint('[Router] auth guard threw for "$path" ($e) → /');
       return '/';
@@ -401,7 +409,9 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
       path: AzRoutes.onboarding,
       name: AzRouteNames.onboarding,
       builder: (context, state) {
-        final setup = state.extra;
+        final setup = AppConfig.demoMode
+            ? state.extra
+            : AuthGuard.requiredSetup ?? state.extra;
         if (setup is Map && setup['identityRequired'] == true) {
           return IdentitySetupScreen(
             handleChosen: setup['handleChosen'] == true,

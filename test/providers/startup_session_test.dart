@@ -23,6 +23,7 @@ import 'package:azaman/providers/hologram_provider.dart';
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/splash_screen.dart';
+import 'package:azaman/services/account_setup_check.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/connectivity_service.dart';
 import 'package:azaman/services/intro_store.dart';
@@ -198,6 +199,33 @@ void main() {
     );
   });
   tearDown(() => AuthGuard.isAuthenticated = false);
+
+  test(
+    'resumed setup belongs to this member until the server confirms it',
+    () async {
+      final (auth, _) = _auth((_) async => _profile());
+      await PendingIdentity.remember('u1', {'handleChosen': true});
+      await auth.resumeStoredSession(_storedUser);
+      expect(AuthGuard.requiredSetup, {
+        'identityRequired': true,
+        'handleChosen': true,
+        'phoneVerified': false,
+      });
+      await PendingIdentity.clear('another');
+      expect(AuthGuard.requiredSetup, isNotNull);
+      await PendingIdentity.remember('u1', {
+        'handleChosen': true,
+        'phoneVerified': true,
+      });
+      expect(AuthGuard.requiredSetup?['phoneVerified'], isTrue);
+      await PendingIdentity.clear('u1');
+      expect(AuthGuard.requiredSetup, isNull);
+      await PendingIdentity.remember('u1', {'handleChosen': true});
+      AuthGuard.isAuthenticated = false;
+      AuthGuard.isAuthenticated = true;
+      expect(AuthGuard.requiredSetup, isNull);
+    },
+  );
 
   final outOfReach = <String, _Reply>{
     'no network': (_) async => throw http.ClientException('no network'),
