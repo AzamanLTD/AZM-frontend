@@ -77,6 +77,27 @@ class ParcelRequestPage extends ParcelPage<ParcelRequest> {
   }
 }
 
+// The station saves an international number. Accept formatted local input,
+// but never discard extra digits or a second number to make a reply match.
+String? parcelCollectorPhone(String raw) {
+  final text = raw.trim();
+  if (!RegExp(r'^\+?[0-9 ().-]{9,30}$').hasMatch(text)) return null;
+  var digits = text.replaceAll(RegExp(r'\D'), '');
+  if (RegExp(r'^0\d{9}$').hasMatch(digits) && !text.startsWith('+')) {
+    digits = '233${digits.substring(1)}';
+  } else if (!text.startsWith('+') && !digits.startsWith('233')) {
+    return null;
+  }
+  if (RegExp(r'^2330\d{9}$').hasMatch(digits)) {
+    digits = '233${digits.substring(4)}';
+  }
+  if (digits.startsWith('233') &&
+      !RegExp(r'^233[235]\d{8}$').hasMatch(digits)) {
+    return null;
+  }
+  return RegExp(r'^[1-9]\d{8,14}$').hasMatch(digits) ? '+$digits' : null;
+}
+
 class ParcelRequestApi {
   const ParcelRequestApi(this._api);
   final ApiClient _api;
@@ -99,9 +120,19 @@ class ParcelRequestApi {
   }
 
   Future<ParcelRequest> send(Map<String, dynamic> fields) async {
+    final collector = parcelCollectorPhone(fields['receiverPhone'] as String);
+    if (collector == null) throw const FormatException();
     final response = await _api.post(path, fields);
     final saved = ParcelRequest.fromJson(_confirmed(response.body)['request']);
-    if (saved.transitTripId != fields['transitTripId']) {
+    // Several requests can share a departure. A different parcel must not
+    // take this customer out of review, even after an interrupted send.
+    if (saved.transitTripId != fields['transitTripId'] ||
+        saved.receiverName != fields['receiverName'] ||
+        parcelCollectorPhone(saved.receiverPhone) != collector ||
+        saved.description != fields['description'] ||
+        saved.size != fields['size'] ||
+        saved.weightKg != fields['weightKg'] ||
+        saved.fragile != fields['fragile']) {
       throw const FormatException();
     }
     return saved;

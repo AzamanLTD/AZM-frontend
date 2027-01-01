@@ -121,6 +121,21 @@ class RecommendationFeedbackService {
     );
   }
 
+  Future<int> resetShowLess(String member) async {
+    final response = await _api.post('/recommendation-feedback/reset', {
+      'expectedMember': member,
+    });
+    final body = _decode(response);
+    final removed = body['removed'];
+    if (body['success'] != true ||
+        body['state'] != 'NONE' ||
+        removed is! int ||
+        removed < 0) {
+      throw ShowLessContractException(response.statusCode, 'unconfirmed reset');
+    }
+    return removed;
+  }
+
   /// GET /api/recommendation-feedback/check/:id — the authoritative
   /// per-business suppression state for THIS caller only.
   Future<bool> check(String businessProfileId) async {
@@ -128,7 +143,10 @@ class RecommendationFeedbackService {
       '/recommendation-feedback/check/$businessProfileId',
     );
     final body = _decode(r);
-    return body['applied'] as bool? ?? false;
+    if (body['success'] != true || body['applied'] is! bool) {
+      throw ShowLessContractException(r.statusCode, 'unknown preference');
+    }
+    return body['applied'] as bool;
   }
 }
 

@@ -14,6 +14,8 @@ import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/services/connectivity_service.dart';
+import 'package:azaman/services/recommendation_feedback_service.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// Who can find the person, who can reach them, and what they see.
@@ -162,6 +164,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     final findable = _findable ?? card.valueOrNull?.discoverable;
     final blocked = ref.watch(blockedPeopleProvider);
     final failed = _failed;
+    final member = ref.watch(storeInterestAccountProvider);
     final interests = ref.watch(storeInterestsProvider);
     final preferences = ref.read(storeInterestsProvider.notifier);
 
@@ -264,7 +267,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
               onRetry: ref.read(privacyChoicesProvider.notifier).reload,
             ),
           ],
-          if (ref.watch(storeInterestAccountProvider) != null) ...[
+          if (member != null) ...[
             SettingsGroupTitle('Marketplace', look: look),
             SettingsCard(
               tone: tone,
@@ -284,6 +287,11 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
                       : null,
                   onChanged: preferences.setEnabled,
                 ),
+                _ResetRanking(
+                  key: ValueKey(member),
+                  member: member,
+                  look: look,
+                ),
                 if (interests.enabled && interests.counts.isNotEmpty)
                   SettingsRow(
                     look: look,
@@ -299,4 +307,63 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
       ),
     );
   }
+}
+
+class _ResetRanking extends ConsumerStatefulWidget {
+  const _ResetRanking({super.key, required this.member, required this.look});
+  final String member;
+  final SettingsLook look;
+
+  @override
+  ConsumerState<_ResetRanking> createState() => _ResetRankingState();
+}
+
+class _ResetRankingState extends ConsumerState<_ResetRanking> {
+  bool busy = false;
+  String? result;
+
+  Future<void> reset() async {
+    if (busy) return;
+    final member = widget.member;
+    bool current() =>
+        mounted && ref.read(storeInterestAccountProvider) == member;
+    setState(() {
+      busy = true;
+      result = null;
+    });
+    try {
+      final approved = await AzamanConfirmSheet.show(
+        context,
+        title: 'Reset Show less choices?',
+        message:
+            'Stores you asked to see less often can appear in their usual place again on all your devices. Your saved stores and interests stay as they are.',
+        confirmLabel: 'Reset choices',
+        confirmKey: const Key('reset-ranking-confirm'),
+      );
+      if (approved != true || !current()) return;
+      final removed = await ref
+          .read(recommendationFeedbackServiceProvider)
+          .resetShowLess(member);
+      if (current()) {
+        result = removed == 0
+            ? 'No stores were marked Show less.'
+            : 'Choices reset. Your next search will use the usual ranking.';
+      }
+    } catch (_) {
+      if (current()) result = 'Could not confirm the reset. Tap to try again.';
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => SettingsRow(
+    key: const Key('reset-ranking'),
+    look: widget.look,
+    icon: HugeIconsStroke.refresh,
+    title: 'Reset Show less choices',
+    subtitle:
+        result ?? 'Restore the usual search ranking for stores on all devices.',
+    onTap: busy ? null : reset,
+  );
 }

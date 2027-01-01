@@ -2,6 +2,8 @@
 // Work: one tap away, and only for people who have some.
 
 import 'dart:async';
+import 'package:azaman/services/api_client.dart';
+import 'package:http/http.dart' as http;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,6 +20,25 @@ import 'package:azaman/screens/settings/settings_destination.dart';
 import 'package:azaman/screens/settings/work_card.dart';
 import 'package:azaman/screens/settings_screen.dart' show SettingsScreen;
 import 'package:azaman/widgets/az_toggle.dart';
+
+class _RankingApi extends ApiClient {
+  final calls = <Map<String, dynamic>>[];
+  final answer = Completer<http.Response>();
+
+  @override
+  Future<http.Response> post(
+    String endpoint,
+    Map<String, dynamic> body, {
+    Map<String, String>? headers,
+    bool requireAuth = true,
+    String? idempotencyKey,
+  }) {
+    expect(endpoint, '/recommendation-feedback/reset');
+    expect(requireAuth, isTrue);
+    calls.add(body);
+    return answer.future;
+  }
+}
 
 class _Card implements AzamanIdRepository {
   _Card(this.found, {this.loads = true});
@@ -76,6 +97,53 @@ void main() {
 
   bool toggled(WidgetTester tester) =>
       tester.widget<AzToggle>(find.byType(AzToggle)).value;
+
+  for (final valid in [true, false]) {
+    testWidgets(
+      'ranking reset waits for scoped confirmation and a valid count ($valid)',
+      (tester) async {
+        final api = _RankingApi();
+        await _pump(
+          tester,
+          const PrivacyScreen(),
+          overrides: [
+            storeInterestAccountProvider.overrideWithValue('42'),
+            apiClientProvider.overrideWithValue(api),
+            azamanIdRepositoryProvider.overrideWithValue(_Card(true)),
+            safetyServiceProvider.overrideWithValue(_Safety(() async => [])),
+          ],
+        );
+        await tester.pump();
+        final row = find.byKey(const Key('reset-ranking'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(api.calls, isEmpty);
+        await tester.tap(find.byKey(const Key('reset-ranking-confirm')));
+        await tester.pumpAndSettle();
+        expect(api.calls, [
+          {'expectedMember': '42'},
+        ]);
+        expect(find.textContaining('Choices reset.'), findsNothing);
+        api.answer.complete(
+          http.Response(
+            valid
+                ? '{"success":true,"state":"NONE","removed":2}'
+                : '{"success":true,"state":"NONE","removed":-1}',
+            200,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            valid ? 'Choices reset.' : 'Could not confirm the reset.',
+          ),
+          findsOneWidget,
+        );
+        expect(api.calls, hasLength(1));
+      },
+    );
+  }
 
   testWidgets(
     'Marketplace interests are optional and can be cleared independently',

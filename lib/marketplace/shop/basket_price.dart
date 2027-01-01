@@ -93,6 +93,7 @@ typedef BasketCode = ({String code, bool applied, String? message});
 
 typedef CartOffer = ({
   String id,
+  String subtotal,
   String total,
   DateTime expiresAt,
   bool accepted,
@@ -103,21 +104,36 @@ CartOffer? _offer(Json basket) {
   final offer = readMap(basket['cartOffer']);
   final id = offer['id'];
   final value = offer['offeredTotalGhs'];
-  final expiresAt = readTime(offer['expiresAt']);
+  final expiresAt = DateTime.tryParse('${offer['expiresAt']}');
+  final subtotal = readCedis(basket['subtotalGhs']);
+  final total = readCedis(basket['totalGhs']);
+  final off = readCedis(basket['discountGhs']);
+  final accepted = offer['accepted'] == true;
   if (id is! String ||
       id.trim().isEmpty ||
       value is! String ||
       !RegExp(r'^\d{1,12}\.\d{2}$').hasMatch(value) ||
       pesewasOf(value)! <= 0 ||
+      subtotal == null ||
+      total == null ||
+      off == null ||
+      offer['accepted'] is! bool ||
+      basket['canOrder'] != true ||
+      pesewasOf(subtotal)! - pesewasOf(off)! != pesewasOf(total) ||
+      (accepted
+          ? value != total || pesewasOf(off)! <= 0
+          : pesewasOf(value)! >= pesewasOf(total)!) ||
       expiresAt == null ||
+      !expiresAt.isUtc ||
       !expiresAt.isAfter(DateTime.now())) {
     return null;
   }
   return (
     id: id,
     total: value,
-    expiresAt: expiresAt,
-    accepted: offer['accepted'] == true,
+    subtotal: subtotal,
+    expiresAt: expiresAt.toLocal(),
+    accepted: accepted,
   );
 }
 
@@ -231,10 +247,11 @@ final basketPriceProvider = FutureProvider.autoDispose
       final timer = Timer(basketRest, rest.complete);
       ref.onDispose(timer.cancel);
       await rest.future;
+      final items = jsonDecode(ask.items) as List;
       final res = await ref
           .read(apiClientProvider)
           .post('/storefront/${Uri.encodeComponent(ask.shop)}/basket', {
-            'items': jsonDecode(ask.items),
+            'items': items,
             'promotionCode': ?ask.code,
             'cartOfferId': ?ask.selected?.id,
           });
@@ -246,6 +263,23 @@ final basketPriceProvider = FutureProvider.autoDispose
       final price = BasketPrice.fromJson(basket);
       final selected = ask.selected;
       final offer = price.cartOffer;
+      // A price alone cannot establish that the server counted this basket.
+      // The storefront returns the product and quantity in request order.
+      if (offer != null) {
+        final lines = basket['lines'];
+        if (lines is! List || lines.length != items.length) {
+          throw const FormatException('The quoted basket changed.');
+        }
+        for (var i = 0; i < items.length; i++) {
+          final line = readMap(lines[i]);
+          final item = readMap(items[i]);
+          if (line['productId'] != item['productId'] ||
+              line['quantity'] != item['quantity'] ||
+              line['problem'] != null) {
+            throw const FormatException('The quoted items changed.');
+          }
+        }
+      }
       if (selected != null) {
         if (ask.code != null ||
             price.code != null ||
@@ -253,6 +287,8 @@ final basketPriceProvider = FutureProvider.autoDispose
             offer.id != selected.id ||
             !offer.accepted ||
             offer.total != selected.total ||
+            offer.subtotal != selected.subtotal ||
+            price.offers.isNotEmpty ||
             !offer.expiresAt.isAtSameMomentAs(selected.expiresAt) ||
             price.total != selected.total ||
             !price.canOrder ||
