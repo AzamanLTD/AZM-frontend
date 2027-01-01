@@ -5,8 +5,8 @@
 // flies into), then the name and the facts, the host, what the place has, the
 // building to walk floor by floor and door by door, or each place in turn when
 // the manager published that instead (StayRoomExplorer), the
-// room types as large photo cards, how guests rated it, where it is, and a sticky
-// bar that always carries the price and the way to pick dates. In a retreat the
+// room types as large photo cards, how guests rated it, where it is, and an inline
+// section that carries the price and the way to pick dates. In a retreat the
 // bar speaks for the stay on show and takes it to booking.
 //
 // A manager who published a storefront design gets that instead at the top
@@ -42,7 +42,7 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/safety/store_report.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StoreIdentityPill, StoreWaterline, storefrontCoverHeroTag;
+    show StoreIdentityPill, StoreCrest, StoreWaterline, storefrontCoverHeroTag;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart'
@@ -115,7 +115,7 @@ List<int> stayRatingCounts(List<BusinessReview> reviews) {
   return counts;
 }
 
-/// "From GH₵ 350.00" for the sticky bar: the lowest confirmed cedi rate
+/// "From GH₵ 350.00" for the booking summary: the lowest confirmed cedi rate
 /// across the hotel's open rooms, else null.
 String? stayFromPriceLabel(List<HotelRoom> rooms) {
   if (rooms.isEmpty) return null;
@@ -306,13 +306,17 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
       key: BusinessTide.sheetKeyOf(context),
       child: ListenableBuilder(
         listenable: _scroll,
-        builder: (context, _) => CustomPaint(
-          key: const Key('stay-waterline'),
+        builder: (context, _) => StoreCrest(
+          paintKey: const Key('stay-waterline'),
           painter: StoreWaterline(
+            settle: tier == AzTier.full,
             front: colors.background,
             rear: Color.lerp(colors.background, colors.accent, .24)!,
             strength: design == null ? 1 : .28,
             swell: tier == AzTier.full ? math.sin(progress() * math.pi) : 0,
+            travel: tier == AzTier.still
+                ? 0
+                : progress() * (tier == AzTier.full ? 1 : .35),
           ),
         ),
       ),
@@ -328,28 +332,33 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
       widget.onBook();
     }
 
+    final booking = Padding(
+      padding: EdgeInsets.fromLTRB(
+        design == null ? 0 : 16,
+        12,
+        design == null ? 0 : 16,
+        6,
+      ),
+      child: _BookingSummary(
+        colors: colors,
+        price: rooms.valueOrNull == null
+            ? null
+            : forDay
+            ? stayFromDayPriceLabel(rooms.valueOrNull!)
+            : stayFromPriceLabel(rooms.valueOrNull!),
+        forDay: forDay,
+        offer: offer,
+        loading: rooms.isLoading,
+        hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
+        onTap: () {
+          _carryRoom(offer?.room.id);
+          widget.onBook();
+        },
+      ),
+    );
     return Scaffold(
       key: const Key('stay-hotel-page'),
       backgroundColor: colors.background,
-      bottomNavigationBar: Padding(
-        padding: EdgeInsets.fromLTRB(12, 4, 12, clearance + 6),
-        child: _StickyBar(
-          colors: colors,
-          price: rooms.valueOrNull == null
-              ? null
-              : forDay
-              ? stayFromDayPriceLabel(rooms.valueOrNull!)
-              : stayFromPriceLabel(rooms.valueOrNull!),
-          forDay: forDay,
-          offer: offer,
-          loading: rooms.isLoading,
-          hasRooms: (rooms.valueOrNull ?? const []).isNotEmpty,
-          onTap: () {
-            _carryRoom(offer?.room.id);
-            widget.onBook();
-          },
-        ),
-      ),
       body: Stack(
         children: [
           CustomScrollView(
@@ -417,22 +426,33 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                     key: const Key('stay-designed-sheet'),
                     color: colors.background,
                     // Loading, failed and empty are said by the room list.
-                    child: listed.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                            child: roomTypes,
-                          )
-                        : StayStorefront(
-                            presentation: design,
-                            business: b,
-                            rooms: listed,
-                            colors: colors,
-                            initialRoomId: widget.initialRoomId,
-                            initialLeadId: _leadId,
-                            onLead: (r) => setState(() => _leadId = r.id),
-                            onContinue: continueWith,
-                            onAboutType: _openRoom,
-                          ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        booking,
+                        listed.isEmpty
+                            ? Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  12,
+                                  20,
+                                  0,
+                                ),
+                                child: roomTypes,
+                              )
+                            : StayStorefront(
+                                presentation: design,
+                                business: b,
+                                rooms: listed,
+                                colors: colors,
+                                initialRoomId: widget.initialRoomId,
+                                initialLeadId: _leadId,
+                                onLead: (r) => setState(() => _leadId = r.id),
+                                onContinue: continueWith,
+                                onAboutType: _openRoom,
+                              ),
+                      ],
+                    ),
                   ),
                 ),
                 if (widget.onOpenSections case final open?)
@@ -461,7 +481,13 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                   key: const Key('stay-facts-sheet'),
                   color: colors.background,
                   padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
-                  child: _Facts(business: b, colors: colors, rooms: rooms),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _Facts(business: b, colors: colors, rooms: rooms),
+                      if (design == null) booking,
+                    ],
+                  ),
                 ),
               ),
               SliverToBoxAdapter(
@@ -536,7 +562,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                             label: const Text('Report this place'),
                           ),
                         ),
-                        const SizedBox(height: 24),
+                        SizedBox(height: clearance + 24),
                       ],
                     ),
                   ),
@@ -1943,14 +1969,14 @@ class _StreetsPainter extends CustomPainter {
       old.seed != seed || old.ground != ground || old.road != road;
 }
 
-// ── Sticky bar ─────────────────────────────────────────────────────────────
+// ── Booking summary ─────────────────────────────────────────────────────────────
 
 /// Black or white, whichever reads on [ground].
 Color _inkOn(Color ground) =>
     ground.computeLuminance() > .179 ? Colors.black : Colors.white;
 
-class _StickyBar extends StatelessWidget {
-  const _StickyBar({
+class _BookingSummary extends StatelessWidget {
+  const _BookingSummary({
     required this.colors,
     required this.price,
     required this.forDay,

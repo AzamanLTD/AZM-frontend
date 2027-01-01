@@ -1,6 +1,7 @@
-import 'package:azaman/storefront/widgets/store_entry.dart';
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/storefront/widgets/business_tide.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -9,6 +10,7 @@ import 'package:azaman/theme/merchant_identity.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 /// An unavailable service keeps its explanation but has no action.
 @immutable
@@ -78,7 +80,13 @@ class BusinessWelcome extends StatelessWidget {
               : AzTier.still;
           final full = tier == AzTier.full;
           final duration = switch (tier) {
-            AzTier.full => const Duration(milliseconds: 940),
+            // A Marketplace route already owns the rise. Start showing the
+            // merchant straight away, even if the route finished while the
+            // store details were in flight.
+            AzTier.full =>
+              entering
+                  ? ToneTideHost.duration
+                  : const Duration(milliseconds: 940),
             AzTier.lite => const Duration(milliseconds: 250),
             AzTier.still => Duration.zero,
           };
@@ -108,6 +116,8 @@ class BusinessWelcome extends StatelessWidget {
                           palette,
                           safe,
                           full,
+                          entering,
+                          duration,
                           title,
                           place,
                         ),
@@ -131,18 +141,14 @@ class BusinessWelcome extends StatelessWidget {
                             },
                             curve: AzMotion.tokens(context).decelerate,
                             child: preparing
-                                ? Semantics(
-                                    liveRegion: true,
-                                    label: 'Checking available services',
-                                    child: const SizedBox.shrink(),
-                                  )
+                                ? const SizedBox.shrink()
                                 : _body(palette, safe, inset),
                           ),
                           builder: (context, t, child) {
                             final shown = full
-                                ? const Interval(
-                                    .60,
-                                    .98,
+                                ? Interval(
+                                    entering ? .36 : .60,
+                                    entering ? .76 : .98,
                                     curve: Curves.easeOut,
                                   ).transform(t)
                                 : t;
@@ -156,6 +162,14 @@ class BusinessWelcome extends StatelessWidget {
                             );
                           },
                         ),
+                        if (preparing)
+                          Padding(
+                            padding: EdgeInsets.symmetric(horizontal: inset),
+                            child: _WaitingLabel(
+                              'Checking available services…',
+                              color: palette.muted,
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -216,6 +230,8 @@ class BusinessWelcome extends StatelessWidget {
     _Colors palette,
     EdgeInsets safe,
     bool full,
+    bool entering,
+    Duration duration,
     String title,
     String place,
   ) => ConstrainedBox(
@@ -230,14 +246,15 @@ class BusinessWelcome extends StatelessWidget {
       child: Center(
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: full ? 0.0 : 1.0, end: 1.0),
-          duration: full ? const Duration(milliseconds: 940) : Duration.zero,
+          duration: full ? duration : Duration.zero,
           builder: (context, t, child) {
-            final shown = const Interval(
-              .37,
+            final shown = Interval(
+              entering ? 0 : .37,
               .83,
               curve: Curves.easeOutCubic,
             ).transform(t);
             return Opacity(
+              key: const ValueKey('welcome-identity'),
               alwaysIncludeSemantics: true,
               opacity: shown,
               child: Transform.translate(
@@ -251,6 +268,8 @@ class BusinessWelcome extends StatelessWidget {
             children: [
               _mark(
                 full,
+                entering,
+                duration,
                 WelcomeMark(
                   key: source,
                   paper: palette.paper,
@@ -348,32 +367,40 @@ class BusinessWelcome extends StatelessWidget {
     ),
   );
 
-  Widget _mark(bool full, Widget logo) => TweenAnimationBuilder<double>(
-    duration: full ? const Duration(milliseconds: 940) : Duration.zero,
-    tween: Tween(begin: full ? 0.0 : 1.0, end: 1.0),
-    curve: Interval(
-      .33,
-      .87,
-      curve: motion == 'reveal'
-          ? const Cubic(.2, .7, .1, 1)
-          : const Cubic(.26, .79, .3, 1),
-    ),
-    builder: (context, t, mark) {
-      if (!full || t == 1) return mark!;
-      if (motion == 'reveal') {
-        return ClipRect(clipper: _Reveal(t), child: mark);
-      }
-      final y = t < .7 ? 14 - 16 * t / .7 : -2 * (1 - t) / .3;
-      return Opacity(
-        opacity: t,
-        child: Transform.translate(
-          offset: Offset(0, y),
-          child: Transform.scale(scale: 1 - y * .005, child: mark),
+  Widget _mark(bool full, bool entering, Duration duration, Widget logo) =>
+      TweenAnimationBuilder<double>(
+        duration: full ? duration : Duration.zero,
+        tween: Tween(begin: full ? 0.0 : 1.0, end: 1.0),
+        curve: Interval(
+          entering ? 0 : .33,
+          .87,
+          curve: motion == 'reveal'
+              ? const Cubic(.2, .7, .1, 1)
+              : const Cubic(.26, .79, .3, 1),
         ),
+        builder: (context, t, mark) {
+          if (!full || t == 1) return mark!;
+          final y = t < .7 ? 14 - 16 * t / .7 : -2 * (1 - t) / .3;
+          final settling = Opacity(
+            opacity: t,
+            child: Transform.translate(
+              offset: Offset(0, y),
+              child: Transform.scale(scale: 1 - y * .005, child: mark),
+            ),
+          );
+          // On a routed visit the page already has a moving waterline. Let
+          // Curtain uncover the mark itself without starting another page wipe.
+          if (template == 'curtain' || motion == 'reveal') {
+            return ClipPath(
+              key: const ValueKey('welcome-mark-edge'),
+              clipper: _Reveal(t, curtain: template == 'curtain'),
+              child: motion == 'reveal' ? mark : settling,
+            );
+          }
+          return settling;
+        },
+        child: logo,
       );
-    },
-    child: logo,
-  );
 
   Widget _logo(String title, _Colors palette, double side) {
     final url = logoUrl?.trim() ?? '';
@@ -522,26 +549,56 @@ class OpeningStore extends StatelessWidget {
                 ),
               ),
             ),
-            Center(
-              child: TweenAnimationBuilder<double>(
-                duration: const Duration(milliseconds: 920),
-                tween: Tween(begin: 0, end: 1),
-                builder: (context, t, _) => t < .78
-                    ? const SizedBox.shrink()
-                    : Semantics(
-                        liveRegion: true,
-                        child: Text(
-                          'Opening store…',
-                          style: TextStyle(color: palette.ink),
-                        ),
-                      ),
-              ),
-            ),
+            Center(child: _WaitingLabel('Opening store…', color: palette.ink)),
           ],
         ),
       ),
     );
   }
+}
+
+/// Keep slow connections understandable without scheduling animation frames
+/// during the wait. A fast response cancels the label before it can flash.
+class _WaitingLabel extends StatefulWidget {
+  const _WaitingLabel(this.label, {required this.color});
+  final String label;
+  final Color color;
+
+  @override
+  State<_WaitingLabel> createState() => _WaitingLabelState();
+}
+
+class _WaitingLabelState extends State<_WaitingLabel> {
+  late final Timer _timer;
+  bool _visible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 720), () {
+      setState(() => _visible = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    label: widget.label,
+    excludeSemantics: true,
+    child: _visible
+        ? Text(
+            widget.label,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: widget.color),
+          )
+        : const SizedBox.shrink(),
+  );
 }
 
 class _Colors {
@@ -573,12 +630,30 @@ class _Colors {
   late final Color muted;
 }
 
-class _Reveal extends CustomClipper<Rect> {
-  const _Reveal(this.progress);
+class _Reveal extends CustomClipper<Path> {
+  const _Reveal(this.progress, {required this.curtain});
   final double progress;
+  final bool curtain;
   @override
-  Rect getClip(Size size) =>
-      Rect.fromLTWH(0, 0, size.width * progress, size.height);
+  Path getClip(Size size) {
+    final path = Path()..moveTo(0, size.height);
+    final level = size.height * (1 - progress);
+    final energy = math.sin(math.pi * progress) * (curtain ? 1.3 : 1);
+    final phase = progress * (curtain ? -1.75 : 1.75);
+    for (var i = 0; i <= 24; i++) {
+      final x = i / 24;
+      final a = 6.8 * x + phase;
+      path.lineTo(
+        x * size.width,
+        level + energy * (7 * math.sin(a) + 2 * math.sin(2 * a + .7)),
+      );
+    }
+    return path
+      ..lineTo(size.width, size.height)
+      ..close();
+  }
+
   @override
-  bool shouldReclip(_Reveal old) => old.progress != progress;
+  bool shouldReclip(_Reveal old) =>
+      old.progress != progress || old.curtain != curtain;
 }

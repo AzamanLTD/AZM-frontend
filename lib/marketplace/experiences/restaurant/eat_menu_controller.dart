@@ -55,9 +55,20 @@ class EatMenuController extends ChangeNotifier {
   }
 
   bool _disposed = false;
+  int _jumpRevision = 0;
+  bool _jumping = false;
+  String? _endSelection;
 
   void _measure() {
-    if (_order.isEmpty) return;
+    if (_order.isEmpty || _jumping) return;
+    // Several short sections can share the same final scroll offset.
+    if (_endSelection != null &&
+        _active == _endSelection &&
+        scrollController.hasClients &&
+        scrollController.position.extentAfter < 1) {
+      return;
+    }
+    _endSelection = null;
     String? current;
     for (final id in _order) {
       final top = _topOf(id);
@@ -78,24 +89,39 @@ class EatMenuController extends ChangeNotifier {
     return box.localToGlobal(Offset.zero).dy;
   }
 
-  Future<void> jumpTo(String id) async {
+  Future<void> jumpTo(String id, {bool animate = true}) async {
     final box = _keys[id]?.currentContext?.findRenderObject();
     if (box == null || !scrollController.hasClients) return;
     final viewport = RenderAbstractViewport.maybeOf(box);
     if (viewport == null) return;
     final reveal = viewport.getOffsetToReveal(box, 0).offset;
     final position = scrollController.position;
-    final target = (reveal - pinnedExtent).clamp(
+    // The viewport already accounts for both pinned slivers.
+    final target = reveal.clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
     );
+    final revision = ++_jumpRevision;
+    _jumping = true;
+    _endSelection = target == position.maxScrollExtent ? id : null;
     _active = id;
     notifyListeners();
-    await scrollController.animateTo(
-      target,
-      duration: const Duration(milliseconds: 320),
-      curve: Curves.easeOutCubic,
-    );
+    try {
+      if (!animate) {
+        scrollController.jumpTo(target);
+        return;
+      }
+      await scrollController.animateTo(
+        target,
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      if (!_disposed && revision == _jumpRevision) {
+        _jumping = false;
+        _spy();
+      }
+    }
   }
 
   @override

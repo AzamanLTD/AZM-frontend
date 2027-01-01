@@ -240,6 +240,58 @@ Future<ValueNotifier<int>> _open(
 }
 
 void main() {
+  for (final tier in [AzTier.full, AzTier.lite]) {
+    testWidgets('visible services respond before route completion in $tier', (
+      tester,
+    ) async {
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [fixedTier(tier)],
+          child: MaterialApp(
+            navigatorKey: navigator,
+            home: const Scaffold(body: Text('Marketplace')),
+          ),
+        ),
+      );
+      var taps = 0;
+      pushStoreEntry(
+        tester.element(find.text('Marketplace')),
+        BusinessWelcome(
+          name: 'Palm',
+          brand: Colors.blue,
+          template: 'signature',
+          motion: 'reveal',
+          question: 'Your visit?',
+          choices: [
+            WelcomeChoice(
+              label: 'Pick up',
+              detail: 'Order ahead',
+              icon: const Icon(Icons.shopping_bag),
+              onTap: () => taps++,
+            ),
+          ],
+          browseLabel: 'Browse',
+          onBrowse: () {},
+          onBack: () {},
+        ),
+      );
+      await tester.pump();
+      final choice = find.text('Pick up');
+      expect(choice.hitTestable(), findsNothing);
+      await tester.pump(
+        Duration(milliseconds: tier == AzTier.full ? 530 : 280),
+      );
+      await tester.tap(choice);
+      expect(taps, 1);
+      navigator.currentState!.pop();
+      await tester.pump();
+      expect(choice.hitTestable(), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Marketplace'), findsOneWidget);
+    });
+  }
+
   for (final slow in [false, true]) {
     testWidgets(
       'the route takes over the source tide once, slow profile = $slow',

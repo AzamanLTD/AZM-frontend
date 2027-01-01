@@ -17,7 +17,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
-    show StoreIdentityPill, StoreWaterline;
+    show StoreIdentityPill, StoreCrest, StoreWaterline;
 import 'package:azaman/theme/merchant_identity.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
@@ -291,9 +291,10 @@ class _StationHeader extends SliverPersistentHeaderDelegate {
               right: 0,
               bottom: 0,
               height: 44,
-              child: CustomPaint(
-                key: const ValueKey('station-water'),
+              child: StoreCrest(
+                paintKey: const ValueKey('station-water'),
                 painter: StoreWaterline(
+                  settle: tier == AzTier.full,
                   front: tone.upperFill,
                   rear: Color.lerp(
                     tone.upperFill,
@@ -301,6 +302,7 @@ class _StationHeader extends SliverPersistentHeaderDelegate {
                     .24,
                   )!,
                   swell: full ? math.sin(c * math.pi) : 0,
+                  travel: tier == AzTier.still ? 0 : c * (full ? 1 : .35),
                 ),
               ),
             ),

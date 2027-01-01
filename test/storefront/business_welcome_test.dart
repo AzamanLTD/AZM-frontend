@@ -1,4 +1,6 @@
 import 'package:azaman/storefront/widgets/business_welcome.dart';
+import 'package:azaman/storefront/widgets/store_entry.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/material.dart';
@@ -14,6 +16,7 @@ Future<List<String>> _show(
   AzTier tier = AzTier.full,
   bool reduced = false,
   bool preparing = false,
+  bool routed = false,
   Size size = const Size(390, 844),
   double scale = 1,
   String template = 'signature',
@@ -38,31 +41,36 @@ Future<List<String>> _show(
             disableAnimations: reduced,
             textScaler: TextScaler.linear(scale),
           ),
-          child: BusinessWelcome(
-            preparing: preparing,
-            name: name,
-            location: location,
-            logoUrl: logoUrl,
-            brand: brand,
-            template: template,
-            motion: motion,
-            question: 'Your visit?',
-            choices: [
-              WelcomeChoice(
-                label: 'Pick up',
-                detail: 'Order ahead',
-                icon: const Icon(HugeIconsStroke.arrowLeft01),
-                onTap: () => actions.add('collect'),
-              ),
-              const WelcomeChoice(
-                label: 'Dine in',
-                detail: 'Closed today',
-                icon: Icon(HugeIconsStroke.arrowLeft01),
-              ),
-            ],
-            browseLabel: 'View menu',
-            onBrowse: () => actions.add('browse'),
-            onBack: () => actions.add('back'),
+          child: Builder(
+            builder: (context) {
+              final welcome = BusinessWelcome(
+                preparing: preparing,
+                name: name,
+                location: location,
+                logoUrl: logoUrl,
+                brand: brand,
+                template: template,
+                motion: motion,
+                question: 'Your visit?',
+                choices: [
+                  WelcomeChoice(
+                    label: 'Pick up',
+                    detail: 'Order ahead',
+                    icon: const Icon(HugeIconsStroke.arrowLeft01),
+                    onTap: () => actions.add('collect'),
+                  ),
+                  const WelcomeChoice(
+                    label: 'Dine in',
+                    detail: 'Closed today',
+                    icon: Icon(HugeIconsStroke.arrowLeft01),
+                  ),
+                ],
+                browseLabel: 'View menu',
+                onBrowse: () => actions.add('browse'),
+                onBack: () => actions.add('back'),
+              );
+              return routed ? StoreEntrySurface(child: welcome) : welcome;
+            },
           ),
         ),
       ),
@@ -73,6 +81,62 @@ Future<List<String>> _show(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('slow services show progress without an idle animation', (
+    tester,
+  ) async {
+    await _show(tester, preparing: true, reduced: true, routed: true);
+    final status = find.text('Checking available services…');
+    expect(status, findsNothing);
+    expect(tester.binding.transientCallbackCount, 0);
+    await tester.pump(const Duration(milliseconds: 750));
+    expect(status, findsOneWidget);
+    expect(find.text('Pick up'), findsNothing);
+    await _show(tester, reduced: true, routed: true);
+    expect(status, findsNothing);
+    expect(find.text('Pick up'), findsOneWidget);
+  });
+
+  for (final template in ['signature', 'curtain']) {
+    testWidgets('routed $template shows the merchant without a second rise', (
+      tester,
+    ) async {
+      await _show(tester, routed: true, template: template);
+      await tester.pump(const Duration(milliseconds: 100));
+      final identity = find.byKey(const ValueKey('welcome-identity'));
+      expect(tester.widget<Opacity>(identity).opacity, inExclusiveRange(0, 1));
+      expect(find.byKey(const Key('welcome-fill')), findsNothing);
+      final edge = find.byKey(const ValueKey('welcome-mark-edge'));
+      if (template == 'curtain') {
+        final path = tester
+            .widget<ClipPath>(edge)
+            .clipper!
+            .getClip(const Size.square(106));
+        expect(path.contains(const Offset(53, 105)), isTrue);
+        expect(path.contains(const Offset(53, 1)), isFalse);
+      } else {
+        expect(edge, findsNothing);
+      }
+      await tester.pump(ToneTideHost.duration);
+      expect(tester.widget<Opacity>(identity).opacity, 1);
+      expect(edge, findsNothing);
+      expect(tester.binding.transientCallbackCount, 0);
+    });
+  }
+
+  testWidgets('routed curtain respects reduced motion on arrival', (
+    tester,
+  ) async {
+    await _show(tester, routed: true, template: 'curtain', reduced: true);
+    expect(find.byKey(const ValueKey('welcome-mark-edge')), findsNothing);
+    expect(
+      tester
+          .widget<Opacity>(find.byKey(const ValueKey('welcome-identity')))
+          .opacity,
+      1,
+    );
+    expect(tester.binding.transientCallbackCount, 0);
+  });
 
   testWidgets('store resolution and welcome share a chevron and back target', (
     tester,
