@@ -7,6 +7,7 @@ import 'package:azaman/storefront/core/collection_products.dart';
 import 'package:azaman/storefront/models/storefront_models.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/storefront/widgets/product_grid_widget.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_pull_to_refresh.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
@@ -225,7 +226,7 @@ class _SharedCollectionState extends ConsumerState<SharedCollection>
       ],
       body: state.when(
         skipLoadingOnRefresh: false,
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => const AzLoadingRows(label: 'Loading collection'),
         error: (_, _) => _problem('This collection could not be loaded.'),
         data: (view) {
           if (view == null) return _problem('This collection is unavailable.');
