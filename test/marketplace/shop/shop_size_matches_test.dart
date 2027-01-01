@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 BusinessProduct item({
   bool sold = false,
+  String? countedGroup,
+  bool? soldVariant,
   bool active = true,
   String kind = 'shirts',
   Map<String, List<int>>? mm,
@@ -18,6 +20,11 @@ BusinessProduct item({
   'isActive': active,
   'soldOut': sold,
   'stockState': sold ? 'SOLD_OUT' : 'IN_STOCK',
+  if (soldVariant != null)
+    'stockBySize': [
+      {'name': 'M', 'soldOut': soldVariant},
+    ],
+  if (countedGroup != null) 'countedGroup': countedGroup,
   'variants': [
     {
       'name': 'M',
@@ -113,6 +120,15 @@ void main() {
       expect(sizeMatches(item(active: false), values), isEmpty);
     },
   );
+  test('a fit excludes only a known sold-out option in its own group', () {
+    const values = {'Bust or chest': 970, 'Arm length': 590};
+    expect(sizeMatches(item(soldVariant: true), values), isEmpty);
+    expect(sizeMatches(item(soldVariant: false), values), ['M']);
+    expect(
+      sizeMatches(item(soldVariant: true, countedGroup: 'Colour'), values),
+      ['M'],
+    );
+  });
   test(
     'Footwear compares the longer foot only when both lengths are known',
     () {

@@ -247,6 +247,10 @@ void main() {
           'tee',
           extra: {
             'category': 'RETAIL',
+            'stockBySize': [
+              {'name': 'M', 'soldOut': true},
+              {'name': 'L', 'left': 1},
+            ],
             'variants': [
               {
                 'name': 'M',
@@ -283,6 +287,7 @@ void main() {
       await t.enterText(find.byKey(const Key('measure-value')), '96');
       await t.pump();
       expect(find.textContaining('Within this store'), findsOneWidget);
+      expect(find.textContaining('M \u00b7 Sold out'), findsOneWidget);
       expect(find.textContaining('Outside range'), findsOneWidget);
       await t.ensureVisible(find.text('Save sizes'));
       await t.tap(find.text('Save sizes'));
