@@ -51,6 +51,10 @@ void main() {
 
       await render(false);
       final input = find.byKey(field);
+      expect(
+        tester.widget<TextField>(input).textCapitalization,
+        TextCapitalization.sentences,
+      );
       final draft = tester.widget<TextField>(input).controller!;
       expect(find.byKey(const ValueKey('chat_composer_sticker')), findsNothing);
       expect(find.byKey(const ValueKey('chat_composer_mic')), findsNothing);

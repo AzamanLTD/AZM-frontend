@@ -662,6 +662,7 @@ class _StoryEditorScreenState extends ConsumerState<StoryEditorScreen> {
                       children: [
                         Expanded(
                           child: TextField(
+                            textCapitalization: TextCapitalization.sentences,
                             controller: _textController,
                             autofocus: true,
                             maxLength: 200,

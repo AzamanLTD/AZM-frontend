@@ -187,6 +187,7 @@ class _StoryCreationScreenState extends ConsumerState<StoryCreationScreen> {
                           ),
                         ),
                       TextField(
+                        textCapitalization: TextCapitalization.sentences,
                         controller: _captionController,
                         style: const TextStyle(color: Colors.white),
                         decoration: const InputDecoration(

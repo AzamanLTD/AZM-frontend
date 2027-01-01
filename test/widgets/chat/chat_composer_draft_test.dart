@@ -54,6 +54,10 @@ void main() {
       final button = find.byKey(const ValueKey('chat_composer_send'));
       bool ready() => tester.widget<AzamanSendButton>(button).ready;
       expect(ready(), isFalse);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).textCapitalization,
+        TextCapitalization.sentences,
+      );
       await tester.tap(find.byType(TextField));
       await tester.pump();
       expect(ready(), isFalse);

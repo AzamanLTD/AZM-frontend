@@ -457,6 +457,7 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                         child: Center(
                           heightFactor: 1,
                           child: TextField(
+                            textCapitalization: TextCapitalization.sentences,
                             autofocus: true,
                             controller: _text,
                             readOnly: _sending,

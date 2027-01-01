@@ -255,6 +255,7 @@ Future<String?> _askForNote(BuildContext context, StayRequestKind kind) {
           Text(kind.label, style: AzText.title),
           const SizedBox(height: AzSpace.sm),
           TextField(
+            textCapitalization: TextCapitalization.sentences,
             key: const Key('stay-ask-note'),
             controller: controller,
             autofocus: true,
@@ -879,6 +880,7 @@ class _FrontDeskSheetState extends ConsumerState<_FrontDeskSheet> {
             children: [
               Expanded(
                 child: TextField(
+                  textCapitalization: TextCapitalization.sentences,
                   key: const Key('stay-front-desk-input'),
                   controller: _text,
                   minLines: 1,

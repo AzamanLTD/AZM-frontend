@@ -125,6 +125,10 @@ void main() {
     bubble.onEdit!(bubble.message);
     await settle(tester);
     expect(find.byType(AlertDialog), findsNothing);
+    expect(
+      tester.widget<TextField>(editor).textCapitalization,
+      TextCapitalization.sentences,
+    );
     expect(tester.widget<TextField>(editor).controller!.text, 'Message 4');
     expect(find.byKey(const ValueKey('chat_composer_plus')), findsNothing);
   }

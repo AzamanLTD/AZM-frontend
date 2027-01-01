@@ -712,6 +712,8 @@ class _State extends ConsumerState<PremiumChatInput>
                                     child: _withStickerButton(
                                       c,
                                       TextField(
+                                        textCapitalization:
+                                            TextCapitalization.sentences,
                                         controller: _ctrl,
                                         focusNode: _focus,
                                         onTap: _type,
