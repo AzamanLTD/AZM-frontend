@@ -209,11 +209,22 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
     final limits = d.parcelLimits;
     final current = ref.watch(authProvider.select((s) => s.user?.id));
     if (owner != current || current == null) {
-      return const Scaffold(
+      return Scaffold(
         appBar: null,
         body: SafeArea(
           child: Column(
-            children: [BackButton(), Text('Sign in to request a parcel.')],
+            children: [
+              IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.maybePop(context),
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                icon: const Icon(HugeIconsStroke.arrowLeft01),
+              ),
+              const Text('Sign in to request a parcel.'),
+            ],
           ),
         ),
       );

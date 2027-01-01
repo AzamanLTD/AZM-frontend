@@ -45,6 +45,7 @@ import 'package:azaman/work/work_tabs.dart';
 import 'package:azaman/work/work_ui.dart';
 import 'package:azaman/work/work_directory.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 /// Opens Work mode over the app (no router page, so the app's own bottom band
 /// does not sit under Work mode's tab band).
@@ -175,6 +176,27 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
 
   /// Null until decided: the first frame that knows the role and the shift.
   bool? _business;
+
+  // Capture the measured header before changing the active panel. Background
+  // refreshes and reselecting the current tab must not restart the wave.
+  void _showPanel(int next, {String? shortcut, String? cover, bool? business}) {
+    final forward = next != _tab
+        ? next > _tab
+        : cover != null || business == false;
+    // The shared host handles motion preferences and reduced motion.
+    if (next != _tab ||
+        cover != _coverJob ||
+        (business != null && business != _business)) {
+      ToneTideHost.switchTab(context, forward ? 1 : -1);
+    }
+    setState(() {
+      _tab = next;
+      _choseTab = true;
+      _shortcutJob = shortcut;
+      _coverJob = cover;
+      if (business != null) _business = business;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -454,20 +476,9 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         : fromOverview
         ? 'Back to ${tabs.first.label}'
         : 'Back to Azaman';
-    void shortcut(int index) => setState(() {
-      _shortcutJob = w.id;
-      _tab = index;
-      _choseTab = true;
-    });
-    void backWithinWork() => setState(() {
-      if (covering) {
-        _coverJob = null;
-      } else {
-        _shortcutJob = null;
-        _tab = 0;
-        _choseTab = true;
-      }
-    });
+    void shortcut(int index) => _showPanel(index, shortcut: w.id);
+    void backWithinWork() =>
+        covering ? _showPanel(2, shortcut: _shortcutJob) : _showPanel(0);
     final inside = covering || fromOverview;
     return PopScope(
       canPop: !inside,
@@ -478,91 +489,101 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
         backgroundColor: headerTone.upper,
         body: Column(
           children: [
-            _Header(
-              workplace: w,
-              tone: headerTone,
-              session: session,
-              business: business,
-              onSwitchMode: w.highestRole
-                  ? (b) => setState(() {
-                      _coverJob = null;
-                      _shortcutJob = null;
-                      _business = b;
-                      _choseTab = true;
-                      _tab = 0;
-                    })
-                  : null,
-              onSwitchWorkplace: canSwitch ? () => _chooseWorkplace(w) : null,
-              hero: stay && _tab == 1
-                  ? StayServiceHeader(access: access)
-                  : service
-                  ? ServiceScene(view: eatView!)
-                  : WorkHeaderArt(
-                      compact: true,
-                      steady: true,
-                      foreground: headerTone.onUpper,
-                      secondary: headerTone.onUpperMuted,
-                      title: switch (_tab) {
-                        2 => covering ? 'Shift swaps' : 'My team',
-                        3 =>
-                          dashboard?.employee?.username == null
-                              ? 'My work'
-                              : '@${dashboard!.employee!.username}',
-                        0 when !business =>
-                          session.isOnShift ? 'On shift' : 'Today',
-                        0 => 'Business',
-                        // Rights not known yet: claim no station.
-                        _ when access == null => 'Work',
-                        _ => takeaway ? 'Takeaway till' : tabs[1].label,
-                      },
-                      caption: switch (_tab) {
-                        2 => covering ? w.businessName : teamCaption,
-                        0 => switch (w.vertical.toLowerCase()) {
-                          'eat' => 'Restaurant service',
-                          'shop' => 'Shop floor',
-                          'ride' => 'Trip operations',
-                          'stay' => 'Hotel operations',
-                          'fuel' => 'Station operations',
-                          _ => w.businessName,
-                        },
-                        3 => w.roleLabel,
-                        _ => w.businessName,
-                      },
-                      hotel: hotel,
-                      asset: switch (w.vertical.toLowerCase()) {
-                        'shop' => 'assets/render/shop/store.webp',
-                        'ride' => 'assets/visual/vehicles/ride_station.webp',
-                        'fuel' => 'assets/visual/vehicles/fuel_station.webp',
-                        'eat' =>
-                          kitchen || takeaway ? 'dish_grill' : 'dining_room',
-                        'stay' => rooms ? 'room_double_01' : 'facade',
-                        _ => '',
-                      },
-                      motifs: switch (w.vertical.toLowerCase()) {
-                        'shop' => const [
-                          HugeIconsStroke.store01,
-                          HugeIconsStroke.shoppingBag01,
-                          HugeIconsStroke.package,
-                        ],
-                        'ride' => const [
-                          HugeIconsStroke.bus01,
-                          HugeIconsStroke.ticket01,
-                        ],
-                        'fuel' => const [HugeIconsStroke.fuelStation],
-                        _ => null,
-                      },
-                    ),
-            ),
-            Expanded(
-              child: Container(
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: colors.background,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(30),
+            Stack(
+              fit: StackFit.passthrough,
+              children: [
+                Positioned.fill(
+                  child: ToneTide(
+                    key: const ValueKey('work-tide-header'),
+                    upper: headerTone.upper,
+                    lower: colors.background,
+                    anchor: true,
+                    fromBottom: 0,
                   ),
                 ),
-                clipBehavior: Clip.antiAlias,
+                TideArrival(
+                  child: _Header(
+                    workplace: w,
+                    tone: headerTone,
+                    session: session,
+                    business: business,
+                    onSwitchMode: w.highestRole
+                        ? (b) => _showPanel(0, business: b)
+                        : null,
+                    onSwitchWorkplace: canSwitch
+                        ? () => _chooseWorkplace(w)
+                        : null,
+                    hero: stay && _tab == 1
+                        ? StayServiceHeader(access: access)
+                        : service
+                        ? ServiceScene(view: eatView!)
+                        : WorkHeaderArt(
+                            compact: true,
+                            steady: true,
+                            foreground: headerTone.onUpper,
+                            secondary: headerTone.onUpperMuted,
+                            title: switch (_tab) {
+                              2 => covering ? 'Shift swaps' : 'My team',
+                              3 =>
+                                dashboard?.employee?.username == null
+                                    ? 'My work'
+                                    : '@${dashboard!.employee!.username}',
+                              0 when !business =>
+                                session.isOnShift ? 'On shift' : 'Today',
+                              0 => 'Business',
+                              // Rights not known yet: claim no station.
+                              _ when access == null => 'Work',
+                              _ => takeaway ? 'Takeaway till' : tabs[1].label,
+                            },
+                            caption: switch (_tab) {
+                              2 => covering ? w.businessName : teamCaption,
+                              0 => switch (w.vertical.toLowerCase()) {
+                                'eat' => 'Restaurant service',
+                                'shop' => 'Shop floor',
+                                'ride' => 'Trip operations',
+                                'stay' => 'Hotel operations',
+                                'fuel' => 'Station operations',
+                                _ => w.businessName,
+                              },
+                              3 => w.roleLabel,
+                              _ => w.businessName,
+                            },
+                            hotel: hotel,
+                            asset: switch (w.vertical.toLowerCase()) {
+                              'shop' => 'assets/render/shop/store.webp',
+                              'ride' =>
+                                'assets/visual/vehicles/ride_station.webp',
+                              'fuel' =>
+                                'assets/visual/vehicles/fuel_station.webp',
+                              'eat' =>
+                                kitchen || takeaway
+                                    ? 'dish_grill'
+                                    : 'dining_room',
+                              'stay' => rooms ? 'room_double_01' : 'facade',
+                              _ => '',
+                            },
+                            motifs: switch (w.vertical.toLowerCase()) {
+                              'shop' => const [
+                                HugeIconsStroke.store01,
+                                HugeIconsStroke.shoppingBag01,
+                                HugeIconsStroke.package,
+                              ],
+                              'ride' => const [
+                                HugeIconsStroke.bus01,
+                                HugeIconsStroke.ticket01,
+                              ],
+                              'fuel' => const [HugeIconsStroke.fuelStation],
+                              _ => null,
+                            },
+                          ),
+                  ),
+                ),
+              ],
+            ),
+            Expanded(
+              child: _WorkSheet(
+                upper: headerTone.upper,
+                lower: colors.background,
                 child: _WorkPanels(
                   key: ValueKey((
                     w.id,
@@ -601,10 +622,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                         tone: tone,
                         bottomInset: 20,
                         onStartShift: () => session.isOnShift
-                            ? setState(() {
-                                _business = false;
-                                _tab = 0;
-                              })
+                            ? _showPanel(0, business: false)
                             : _startShift(w),
                       )
                     else
@@ -622,7 +640,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                       const WorkerSwapsScreen(embedded: true)
                     else if (_tab == 2)
                       WorkTeamTab(
-                        openCover: () => setState(() => _coverJob = w.id),
+                        openCover: () =>
+                            _showPanel(2, shortcut: _shortcutJob, cover: w.id),
                         key: PageStorageKey('team-${w.id}'),
                         workplace: w,
                         tone: tone,
@@ -684,12 +703,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
                           onStationHold: access == null
                               ? null
                               : () => _showShortcuts(w, access, station, tier),
-                          onChanged: (i) => setState(() {
-                            _coverJob = null;
-                            _shortcutJob = null;
-                            _tab = i;
-                            _choseTab = true;
-                          }),
+                          onChanged: _showPanel,
                         ),
                       ),
                     ],
@@ -754,12 +768,7 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
               scope,
               workplace,
               station,
-              () => setState(() {
-                _shortcutJob = _tab == 0 ? workplace.id : null;
-                _coverJob = null;
-                _tab = 1;
-                _choseTab = true;
-              }),
+              () => _showPanel(1, shortcut: _tab == 0 ? workplace.id : null),
             );
             return SafeArea(
               top: false,
@@ -879,6 +888,38 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
       // Summary read and closed: leave Work mode.
       _leaveWork();
     }
+  }
+}
+
+/// The stationary rounded paper stays below the wave. Clip only the
+/// foreground so both crests can reach the edges of the header.
+class _WorkSheet extends StatelessWidget {
+  const _WorkSheet({
+    required this.upper,
+    required this.lower,
+    required this.child,
+  });
+  final Color upper, lower;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    const corners = BorderRadius.vertical(top: Radius.circular(30));
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(color: lower, borderRadius: corners),
+        ),
+        ToneTide(
+          key: const ValueKey('work-tide-sheet'),
+          upper: upper,
+          lower: lower,
+          fromTop: 0,
+        ),
+        ClipRRect(borderRadius: corners, child: child),
+      ],
+    );
   }
 }
 

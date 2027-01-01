@@ -24,6 +24,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/work/work_session.dart';
 import 'package:azaman/work/work_shell_screen.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 import '../support/fixed_tier_support.dart';
 
@@ -116,6 +117,8 @@ Future<_Server> _pump(
   bool failAccessOnce = false,
   bool floorAccess = false,
   AzTier? tier,
+  bool withTide = false,
+  bool reduceMotion = false,
   Set<String>? eatRights,
   String? station,
   Set<String>? hotelRights,
@@ -230,7 +233,20 @@ Future<_Server> _pump(
           ),
         ),
       ],
-      child: const MaterialApp(home: WorkShellScreen()),
+      child: MaterialApp(
+        builder: withTide
+            ? (context, child) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(disableAnimations: reduceMotion),
+                child: ToneTideHost(
+                  enabled: tier == AzTier.full,
+                  child: child!,
+                ),
+              )
+            : null,
+        home: const WorkShellScreen(),
+      ),
     ),
   );
   for (var i = 0; i < 8; i++) {
@@ -801,6 +817,55 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('work-tab-Me')));
         await _settle(tester);
         expect(find.byTooltip('Back to Azaman'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+      },
+    );
+  }
+
+  for (final (tier, reduced) in [
+    (AzTier.full, false),
+    (AzTier.full, true),
+    (AzTier.lite, false),
+    (AzTier.still, false),
+  ]) {
+    testWidgets(
+      'Work moves its measured sheet only with full motion ($tier, reduced $reduced)',
+      (tester) async {
+        await _pump(
+          tester,
+          gm: false,
+          tier: tier,
+          withTide: true,
+          reduceMotion: reduced,
+        );
+        final header = find.byKey(const ValueKey('work-tide-header'));
+        final sheet = find.byKey(const ValueKey('work-tide-sheet'));
+        final dock = find.byKey(const ValueKey('work-tab-Me'));
+        final top = tester.getTopLeft(sheet).dy;
+        final anchor = tester.widget<ToneTide>(header);
+        expect(anchor.anchor, isTrue);
+        expect(tester.getBottomLeft(header).dy, closeTo(top, .01));
+        expect(tester.widget<ToneTide>(sheet).lower, anchor.lower);
+        double? origin() =>
+            ToneTideHost.departureFraction(tester.element(header));
+        expect(origin(), isNull);
+        await tester.tap(dock);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        if (tier == AzTier.full && !reduced) {
+          expect(origin(), closeTo(top / 844, .001));
+        } else {
+          expect(origin(), isNull);
+        }
+        await tester.pump(ToneTideHost.duration);
+        expect(origin(), isNull);
+        await tester.tap(dock);
+        await tester.pump();
+        expect(
+          origin(),
+          isNull,
+          reason: 'Reselecting a tab keeps the sheet still.',
+        );
         await tester.pumpWidget(const SizedBox());
       },
     );

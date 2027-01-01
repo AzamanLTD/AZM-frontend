@@ -404,7 +404,18 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   child: Row(
                     children: [
-                      BackButton(color: skin.ink),
+                      IconButton(
+                        tooltip: MaterialLocalizations.of(
+                          context,
+                        ).backButtonTooltip,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 48,
+                          height: 48,
+                        ),
+                        onPressed: () => Navigator.maybePop(context),
+                        color: skin.ink,
+                        icon: const Icon(HugeIconsStroke.arrowLeft01),
+                      ),
                       Expanded(
                         child: Text(
                           'Request fuel',

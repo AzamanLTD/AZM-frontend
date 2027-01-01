@@ -3,6 +3,7 @@ import 'package:azaman/providers/server_social_proof_provider.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart';
 import 'package:azaman/services/server_social_proof_service.dart';
 import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/marketplace/profile_joystick.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ Future<ScrollController> _open(
   WidgetTester tester, {
   AzTier tier = AzTier.full,
   bool left = false,
+  String? logoUrl,
   bool template = false,
   bool reduced = false,
   bool slivers = false,
@@ -34,6 +36,7 @@ Future<ScrollController> _open(
     'id': 'palm',
     'bizId': 'BIZ-PALM',
     'businessName': 'Palm',
+    'logoUrl': logoUrl,
     'category': 'FOOD_BEVERAGE',
     'address': 'Osu',
     'isVerified': true,
@@ -92,6 +95,28 @@ Future<ScrollController> _open(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('scrolling both ways keeps one merchant image decode size', (
+    tester,
+  ) async {
+    final scroll = await _open(tester, logoUrl: 'art:eat:3');
+    final image = find.descendant(
+      of: _mark,
+      matching: find.byType(AzamanNetworkImage),
+    );
+    final before = tester.element(image);
+    final widths = <double>{};
+    for (final offset in [0.0, 40.0, 108.0, 158.0, 190.0, 600.0, 120.0, 0.0]) {
+      scroll.jumpTo(offset);
+      await tester.pump();
+      final logo = tester.widget<AzamanNetworkImage>(image);
+      expect(logo.requestWidth, 117);
+      expect(tester.element(image), same(before));
+      widths.add(logo.width!);
+    }
+    expect(widths, containsAll([78.0, 36.0]));
+    expect(widths.length, greaterThan(2));
+  });
 
   testWidgets(
     'one business mark remains measurable while the entrance owns its paint',
