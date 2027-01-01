@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart' show XFile;
@@ -182,6 +183,10 @@ Future<void> _close(WidgetTester tester) async {
 }
 
 void main() {
+  // Session restoration reads the pending registration before fetching a
+  // profile. Widget tests have no platform keychain to answer that read.
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+
   for (final (path, name, type) in [
     ('picked.jpg', 'avatar.jpg', 'image/jpeg'),
     ('scaled_pick.PNG', 'avatar.png', 'image/png'),
