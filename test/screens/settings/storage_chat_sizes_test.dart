@@ -216,6 +216,9 @@ void main() {
                     const {'frame': 1024, 'doc': 2048},
                     3072,
                     documents: const {'doc'},
+                    copies: const {
+                      'frame': {'frame.jpg': 1024},
+                    },
                     videoPreviews: const {'frame'},
                   ),
                   usage('$me', 'group', 'night'),
@@ -245,6 +248,27 @@ void main() {
       expect(find.text('Downloaded document'), findsOneWidget);
       expect(find.text('Remove downloaded documents'), findsOneWidget);
       expect(find.text('Video preview'), findsOneWidget);
+      final select = find.text('Select saved pictures and previews');
+      await Scrollable.ensureVisible(tester.element(select), alignment: 0.5);
+      await tester.pump();
+      await tester.tap(select);
+      await tester.pump();
+      expect(find.text('Remove downloaded documents'), findsNothing);
+      final item = find.text('Select · 1 KB');
+      await Scrollable.ensureVisible(tester.element(item), alignment: 0.5);
+      await tester.pump();
+      await tester.tap(item);
+      await tester.pump();
+      expect(find.text('Remove selected copies (1)'), findsOneWidget);
+      await Scrollable.ensureVisible(
+        tester.element(find.text('Cancel selection')),
+        alignment: 0.5,
+      );
+      await tester.pump();
+      await tester.tap(find.text('Cancel selection'));
+      await tester.pump();
+      expect(find.text('Remove selected copies (1)'), findsNothing);
+      expect(find.text('Remove downloaded documents'), findsOneWidget);
       await tester.ensureVisible(find.text('Nana'));
       await tester.tap(find.text('Nana'));
       await tester.pump();

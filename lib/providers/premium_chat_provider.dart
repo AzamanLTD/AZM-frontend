@@ -2567,17 +2567,30 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final pending = state.messages
         .where((m) => m.isMe && m.localId == localId)
         .firstOrNull;
-    if (pending == null) return;
+    // An acknowledgement can be replayed after reconnect. Once assigned,
+    // the server identity and the disappearance deadline must stay stable.
+    if (pending == null || pending.id.isNotEmpty) return;
     var confirmed = pending.upgradeWithAck(serverId, at);
-    // A keyless echo may already have received delivery or read receipts.
-    // Reconcile in one update so observers never see the status go backwards.
+    // A keyless echo may have been edited, reacted to or removed on another
+    // device before the acknowledgement arrives. Keep its authoritative
+    // state and the local bubble identity together in one update.
     for (final echo in state.messages) {
-      if (echo.isMe &&
-          echo.id == serverId &&
-          (echo.status == MessageStatus.read ||
-              echo.status == MessageStatus.delivered) &&
-          echo.status.index > confirmed.status.index) {
-        confirmed = confirmed.copyWith(status: echo.status);
+      if (echo.isMe && echo.id == serverId) {
+        // Some socket echoes omit the timer or attachment information.
+        // Preserve the original send fields when the echo is sparse.
+        confirmed = confirmed.copyWith(
+          status:
+              echo.status == MessageStatus.read ||
+                  echo.status == MessageStatus.delivered
+              ? echo.status
+              : confirmed.status,
+          text: echo.isEdited || echo.isDeleted ? echo.text : confirmed.text,
+          isDeleted: echo.isDeleted,
+          isEdited: echo.isEdited,
+          reactions: echo.reactions,
+          expiresAt: echo.expiresAt,
+        );
+        break;
       }
     }
     state = state.copyWith(
@@ -2590,7 +2603,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       ],
     );
     final preview = _previewsToStore.remove(localId);
-    if (preview != null) unawaited(_persistLinkPreview(localId, preview));
+    if (preview != null && !confirmed.isDeleted && !confirmed.isEdited) {
+      unawaited(_persistLinkPreview(localId, preview));
+    }
   }
 
   void _cancelAckTimer(String localId) {
@@ -2878,8 +2893,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
     // message_edited
     _onSocket('message_edited', (data) {
-      if (data is! Map) return;
-      if (_direct && _params.acceptsTyping(data)) {
+      if (data is! Map || !_params.acceptsTyping(data)) return;
+      if (_direct) {
         _changes++;
         unawaited(
           _ref
@@ -2899,7 +2914,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
 
     // message_deleted
     _onSocket('message_deleted', (data) {
-      if (data is! Map || (_direct && !_params.acceptsTyping(data))) return;
+      if (data is! Map || !_params.acceptsTyping(data)) return;
       if (_direct) {
         _changes++;
         unawaited(
