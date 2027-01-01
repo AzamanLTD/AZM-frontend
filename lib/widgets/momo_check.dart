@@ -4,6 +4,18 @@ import 'package:azaman/external_payments/external_payments_api.dart';
 
 typedef MomoMatch = ({String network, String number, String name});
 
+// Address-book normalization can discard a second number or extension.
+// Payment review must check the entire value that the customer sees.
+String? _localWallet(String value) {
+  final raw = value.trim();
+  if (!RegExp(r'^\+?[\d ()-]+$').hasMatch(raw)) return null;
+  final phone = normalizeToE164(raw);
+  if (phone == null || !RegExp(r'^\+233[25]\d{8}$').hasMatch(phone)) {
+    return null;
+  }
+  return phone.replaceFirst('+233', '0');
+}
+
 class MomoCheck extends StatefulWidget {
   const MomoCheck({
     super.key,
@@ -26,13 +38,16 @@ class _MomoCheckState extends State<MomoCheck> {
   bool checking = false;
   String get raw => widget.controller.text.trim();
   late String previous;
-  String? get local {
-    if (!RegExp(r'^\+?[\d ()-]+$').hasMatch(raw)) return null;
-    final phone = normalizeToE164(raw);
-    if (phone == null || !RegExp(r'^\+233[25]\d{8}$').hasMatch(phone)) {
-      return null;
+  String? get local => _localWallet(raw);
+
+  @override
+  void didUpdateWidget(MomoCheck oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(reset);
+      widget.controller.addListener(reset);
+      reset();
     }
-    return phone.replaceFirst('+233', '0');
   }
 
   @override
@@ -151,11 +166,11 @@ class _CurrentMomoNameState extends State<CurrentMomoName> {
       'AT' || 'AIRTELTIGO' => 'AIRTELTIGO',
       _ => null,
     };
-    final phone = normalizeToE164(method.accountNumber);
-    if (network == null || phone == null || !phone.startsWith('+233')) {
+    final phone = _localWallet(method.accountNumber);
+    if (network == null || phone == null) {
       throw const FormatException();
     }
-    return widget.api.registeredName(network, phone.replaceFirst('+233', '0'));
+    return widget.api.registeredName(network, phone);
   }
 
   @override
