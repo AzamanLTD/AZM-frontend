@@ -1,4 +1,4 @@
-name: tmp regen goldens
+name: Capture the final Chats header and settings
 on:
   push:
     branches: [fix/everyday-interactions]

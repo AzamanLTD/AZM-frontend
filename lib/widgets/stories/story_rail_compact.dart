@@ -232,7 +232,7 @@ class StoryRailCompact extends ConsumerWidget {
       label: storyStackCaption(groups),
       onTap: onTap,
       padding: inTitle
-          ? const EdgeInsets.only(left: 14)
+          ? const EdgeInsets.only(left: AzSpace.xl)
           : const EdgeInsets.symmetric(horizontal: AzSpace.xl),
       chevronAtEnd: !inTitle,
     );

@@ -710,6 +710,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                               child: actions.isEmpty
                                   ? const SizedBox.shrink()
                                   : InboxActionPills(
+                                      inHeader: true,
                                       tone: tone,
                                       onAction: _onAction,
                                       actions: actions,
