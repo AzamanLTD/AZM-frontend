@@ -414,15 +414,30 @@ class FriendProvider with ChangeNotifier {
     final owner = _userId;
     if (!_listRead && owner != null && _saved.isEmpty) _readSaved(owner);
     try {
-      final rows = await _service.getFriends(token);
+      final snapshot = await _service.getFriendSnapshot(token);
       if (_isDisposed || version != _listVersion || _userId != owner) return;
+      final rows = snapshot.rows;
+      if (snapshot.complete && owner != null) {
+        final members = <String, String>{
+          for (final row in rows)
+            if (row['blockedByMe'] == false)
+              row['friendshipId'] as String: row['friend']['id'].toString(),
+        };
+        for (final row in [...friends, ..._saved]) {
+          final id = (row['friendshipId'] ?? row['id'])?.toString();
+          if (id != null && !members.containsKey(id)) {
+            _threadAccess(id, revoked: true);
+          }
+        }
+        _ref.read(directHistoryProvider).reconcileFriends(owner, members);
+      }
       friends = rows.map(InboxPreview.friendRow).toList();
       for (final row in friends) {
         final id = (row['friendshipId'] ?? row['id'])?.toString();
         final blocked = row['blockedByMe'];
         if (id == null || id.isEmpty || blocked is! bool) continue;
         _threadAccess(id, revoked: blocked);
-        if (blocked && owner != null) {
+        if (blocked && owner != null && !snapshot.complete) {
           _ref.read(directHistoryProvider).forget(owner, id);
         }
       }

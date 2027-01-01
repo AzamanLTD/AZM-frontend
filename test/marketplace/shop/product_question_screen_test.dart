@@ -5,6 +5,7 @@ import 'package:azaman/marketplace/shop/shop_product_page.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_sounds.dart';
+import 'package:azaman/services/direct_history.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
@@ -49,6 +50,7 @@ class _Api extends ApiClient {
   final opened = <String>[];
   String orderStore = 'internal';
   int? refusal;
+  int reads = 0;
   Completer<void>? holdRead;
   final messages = <Map<String, dynamic>>[];
   @override
@@ -90,6 +92,7 @@ class _Api extends ApiClient {
     String? idempotencyKey,
   }) {
     if (endpoint == '/direct-messages/my-thread/read') {
+      reads++;
       return Future.value(_ok({'success': true}));
     }
     expect(endpoint, '/direct-messages/product-question');
@@ -98,7 +101,35 @@ class _Api extends ApiClient {
   }
 }
 
-Future<void> _open(WidgetTester t, _Api api, {_Auth? auth}) async {
+class _Phone {
+  final rows = Completer<List<CustomerText>>();
+  final saved = <List<CustomerText>>[];
+  final forgotten = <String>[];
+  Future<List<CustomerText>> read(String owner, String shop, {String? before}) {
+    expect((owner, shop), ('first', 'internal'));
+    return rows.future;
+  }
+
+  Future<void> save(
+    String owner,
+    String shop,
+    List<CustomerText> texts, {
+    bool append = false,
+  }) async {
+    saved.add(texts);
+  }
+
+  Future<void> forget(String owner, String shop) async {
+    forgotten.add(shop);
+  }
+}
+
+Future<void> _open(
+  WidgetTester t,
+  _Api api, {
+  _Auth? auth,
+  _Phone? phone,
+}) async {
   addTearDown(api.events.close);
   SharedPreferences.setMockInitialValues({});
   t.view.devicePixelRatio = 1;
@@ -107,6 +138,12 @@ Future<void> _open(WidgetTester t, _Api api, {_Auth? auth}) async {
   await t.pumpWidget(
     ProviderScope(
       overrides: [
+        if (phone != null)
+          shopTextHistoryProvider.overrideWithValue((
+            read: phone.read,
+            save: phone.save,
+            forget: phone.forget,
+          )),
         if (auth != null) authProvider.overrideWith((ref) => auth),
         shopReplyEventsProvider.overrideWithValue(api.events.stream),
         apiClientProvider.overrideWithValue(api),
@@ -150,6 +187,65 @@ void main() {
     'orderRef': 'AZ-125',
     'businessProfileId': 'internal',
   };
+  final savedText = (
+    id: 'old',
+    text: 'Saved greeting',
+    mine: false,
+    at: DateTime.utc(2026),
+  );
+  testWidgets(
+    'saved shop texts are read-only and silent until the live chat answers',
+    (t) async {
+      final gate = Completer<void>();
+      final api = _Api()..holdRead = gate;
+      api.messages.add(_message('Current answer', 'business'));
+      final phone = _Phone()..rows.complete([savedText]);
+      await _open(t, api, auth: _Auth()..switchTo('first'), phone: phone);
+      expect(find.text('Saved greeting'), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
+      expect(api.reads, 0);
+      expect(api.posts, isEmpty);
+      gate.complete();
+      await t.pumpAndSettle();
+      expect(find.text('Saved greeting'), findsNothing);
+      expect(find.text('Current answer'), findsOneWidget);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(phone.saved.single.single.text, 'Current answer');
+    },
+  );
+  for (final denied in [false, true]) {
+    testWidgets(
+      'late phone read loses to live empty or denied shop chat, denied $denied',
+      (t) async {
+        final api = _Api();
+        if (denied) api.refusal = 403;
+        final phone = _Phone();
+        await _open(t, api, auth: _Auth()..switchTo('first'), phone: phone);
+        phone.rows.complete([savedText]);
+        await t.pumpAndSettle();
+        expect(find.text('Saved greeting'), findsNothing);
+        expect(phone.forgotten, denied ? ['internal'] : isEmpty);
+        if (!denied) expect(phone.saved.single, isEmpty);
+      },
+    );
+  }
+  testWidgets(
+    'a saved conversation cannot cross accounts or restore an order action',
+    (t) async {
+      final phone = _Phone();
+      final api = _Api()
+        ..messages.add({..._message('My basket', 'user'), 'cartOrder': link});
+      final auth = _Auth()..switchTo('first');
+      await _open(t, api, auth: auth, phone: phone);
+      expect(phone.saved.single, isEmpty);
+      auth.switchTo('second');
+      phone.rows.complete([savedText]);
+      await t.pumpAndSettle();
+      expect(find.text('Saved greeting'), findsNothing);
+      expect(find.text('My basket'), findsNothing);
+    },
+  );
+
   for (final mismatch in [false, true]) {
     testWidgets(
       'a consumed cart opens its exact order, different store $mismatch',

@@ -128,9 +128,17 @@ class FriendService {
 
   /// Get all friends with chat preview info. The server answers in pages, so
   /// every page is read: a friend on the second page is still a friend.
-  Future<List<Map<String, dynamic>>> getFriends(String token) async {
+  Future<List<Map<String, dynamic>>> getFriends(String token) async =>
+      (await getFriendSnapshot(token)).rows;
+
+  /// A message can move a friendship between pages. Even a fully traversed
+  /// cursor chain cannot prove that a missing conversation was removed.
+  Future<({List<Map<String, dynamic>> rows, bool complete})> getFriendSnapshot(
+    String token,
+  ) async {
     final byChat = <String, Map<String, dynamic>>{};
     String? cursor;
+    var complete = false;
     for (var page = 0; page < 50; page++) {
       final response = await _api.get(
         '/friends?limit=100'
@@ -140,15 +148,39 @@ class FriendService {
         throw Exception('Failed to get friends: ${response.body}');
       }
       final data = jsonDecode(response.body);
-      for (final f in List<Map<String, dynamic>>.from(data['friends'] ?? [])) {
+      if (data is! Map ||
+          data['success'] == false ||
+          data['friends'] is! List) {
+        throw const FormatException('Invalid friend list');
+      }
+      final rows = List<Map<String, dynamic>>.from(data['friends']);
+      for (final f in rows) {
         // A message that lands between two pages can move a chat into both.
         byChat.putIfAbsent('${f['friendshipId'] ?? f['id']}', () => f);
       }
       final next = data['nextCursor']?.toString();
+      complete =
+          page == 0 &&
+          data['success'] == true &&
+          data['hasMore'] == false &&
+          next == null &&
+          data['count'] == rows.length &&
+          byChat.length == rows.length &&
+          rows.every((row) {
+            final id = row['friendshipId'];
+            final friend = row['friend'];
+            return id is String &&
+                id.trim().isNotEmpty &&
+                (row['id'] == null || row['id'] == id) &&
+                row['blockedByMe'] is bool &&
+                friend is Map &&
+                friend['id'] is int &&
+                (friend['id'] as int) > 0;
+          });
       if (data['hasMore'] != true || next == null || next == cursor) break;
       cursor = next;
     }
-    return byChat.values.toList();
+    return (rows: byChat.values.toList(), complete: complete);
   }
 
   /// Remove a friend

@@ -409,6 +409,22 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a valid response before contacts load cannot wipe history or acknowledge delivery',
+    (t) async {
+      final history = DirectHistory();
+      await history.save('$me', 'f1', '$friend', [message(30)]);
+      final app = session(open: false, history: history);
+      app.read(friendProvider).friends = [];
+      app.listen(premiumChatProvider(params), (_, __) {});
+      await settle(t);
+      expect(app.read(premiumChatProvider(params)).messages, hasLength(3));
+      expect((await history.restore('$me', 'f1', '$friend')).single.id, 'm30');
+      expect(receipts(), isEmpty);
+      app.dispose();
+    },
+  );
+
   testWidgets('warm chats retain the offline cursor and refresh only once', (
     t,
   ) async {

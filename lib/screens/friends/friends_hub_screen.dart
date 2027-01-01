@@ -909,6 +909,13 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   }
 
   Widget _row(InboxEntry e, {required bool offline}) {
+    if (e.kind == InboxKind.group && e.group?.status == 'OFFLINE') {
+      return InboxRow(
+        key: ValueKey('inbox_offline_group_${e.id}'),
+        entry: e,
+        onTap: () => _openEntry(e),
+      );
+    }
     if (offline && e.kind == InboxKind.friend) {
       // A copy on this phone is enough to revisit a conversation. Only
       // current friendships can expose the swipe actions or start a payment.
@@ -1109,13 +1116,40 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     final groupsAsync = ref.watch(groupListProvider);
     final groups = groupsAsync.valueOrNull ?? const <GroupSummary>[];
 
+    final saved = _channel == 0 && !groupsAsync.hasValue
+        ? ref.watch(offlineGroupsProvider).unwrapPrevious().valueOrNull
+        : null;
     final offline = _offlineRows(provider);
     final loading =
         provider.isLoading &&
         provider.friends.isEmpty &&
+        (saved == null || saved.isEmpty) &&
         offline.isEmpty &&
         (groupsAsync.isLoading || groups.isEmpty);
     final entries = _entries(provider, groups, offline: offline);
+    if (saved != null && saved.isNotEmpty) {
+      for (final g in saved) {
+        entries.add(
+          InboxEntry(
+            kind: InboxKind.group,
+            id: g.thread,
+            title: g.name,
+            preview: 'Saved on this phone',
+            lastAt: g.updatedAt,
+            group: GroupSummary(
+              id: g.thread,
+              name: g.name,
+              status: 'OFFLINE',
+              members: const [],
+              updatedAt: g.updatedAt,
+            ),
+            archived: g.archived,
+            muted: g.muted,
+          ),
+        );
+      }
+      entries.sort(InboxEntry.compare);
+    }
 
     return RefreshIndicator(
       // Personal is kept fresh by its providers.

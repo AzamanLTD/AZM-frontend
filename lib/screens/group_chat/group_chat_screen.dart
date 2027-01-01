@@ -429,6 +429,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     final headerState = ref.watch(premiumChatProvider(params));
     final thread = ref.watch(premiumChatProvider(params).notifier);
     final group = groupAsync.valueOrNull;
+    final savedName = group == null && ref.exists(offlineGroupsProvider)
+        ? ref
+              .watch(offlineGroupsProvider)
+              .unwrapPrevious()
+              .valueOrNull
+              ?.where((g) => g.thread == widget.groupId)
+              .firstOrNull
+              ?.name
+        : null;
     final currentMember = ref.watch(authProvider.select((a) => a.user?.id));
     final drafts = ref.watch(chatDraftsProvider);
     final selectedQuote = _replyToMessage;
@@ -600,7 +609,14 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                       },
                     )
                   : group == null
-                  ? const SizedBox()
+                  ? savedName == null || headerState.noLongerMember
+                        ? const SizedBox()
+                        : Text(
+                            savedName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: tone.header.textPrimary),
+                          )
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
@@ -703,6 +719,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                               : chatState.messages[newest].id;
                           _queueReadCheck();
 
+                          if (chatState.readingPhone &&
+                              chatState.messages.isEmpty) {
+                            return const SizedBox.shrink();
+                          }
                           if (chatState.isLoading &&
                               chatState.messages.isEmpty) {
                             return Center(

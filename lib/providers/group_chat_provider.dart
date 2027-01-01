@@ -16,6 +16,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/inbox/inbox_preview.dart';
 import 'package:azaman/services/chat_drafts.dart';
+import 'package:azaman/services/direct_history.dart';
+import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -39,6 +41,7 @@ class GroupMember {
   final TeamBadge? badge;
   final DateTime joinedAt;
   final DateTime? removedAt;
+  final bool _historyIdentityValid;
 
   GroupMember({
     required this.id,
@@ -50,23 +53,51 @@ class GroupMember {
     this.badge,
     required this.joinedAt,
     this.removedAt,
-  });
+    bool historyIdentityValid = true,
+  }) : _historyIdentityValid = historyIdentityValid;
 
-  factory GroupMember.fromJson(Map<String, dynamic> j) => GroupMember(
-    id: j['id']?.toString() ?? '',
-    userId: j['userId'] != null ? (j['userId'] as num).toInt() : 0,
-    username: j['user']?['username']?.toString(),
-    displayName: j['user']?['displayName']?.toString(),
-    profilePictureUrl: j['user']?['profilePictureUrl']?.toString(),
-    role: j['role']?.toString() ?? 'MEMBER',
-    badge: TeamBadge.parse(j['user']?['teamBadge']),
-    joinedAt: j['joinedAt'] != null
-        ? DateTime.tryParse(j['joinedAt'].toString()) ?? DateTime.now()
-        : DateTime.now(),
-    removedAt: j['removedAt'] != null
-        ? DateTime.tryParse(j['removedAt'].toString())
-        : null,
-  );
+  // Only a server timestamp with a timezone can identify a join across
+  // restarts. DateTime.parse alone silently normalizes dates like February 31.
+  static DateTime? _joinTime(Object? raw) {
+    if (raw is! String) return null;
+    final parts = RegExp(
+      r'^(\d{4})-(\d\d)-(\d\d)T([01]\d|2[0-3]):[0-5]\d:[0-5]\d'
+      r'(?:\.\d{1,6})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$',
+    ).firstMatch(raw);
+    if (parts == null) return null;
+    final day = DateTime.utc(
+      int.parse(parts[1]!),
+      int.parse(parts[2]!),
+      int.parse(parts[3]!),
+    );
+    if (!day.toIso8601String().startsWith(raw.substring(0, 10))) return null;
+    return DateTime.tryParse(raw);
+  }
+
+  factory GroupMember.fromJson(Map<String, dynamic> j) {
+    final joined = _joinTime(j['joinedAt']);
+    return GroupMember(
+      historyIdentityValid:
+          joined != null &&
+          j['id'] is String &&
+          j['userId'] is int &&
+          j['removedAt'] == null,
+      id: j['id']?.toString() ?? '',
+      userId: j['userId'] is int ? j['userId'] as int : 0,
+      username: j['user']?['username']?.toString(),
+      displayName: j['user']?['displayName']?.toString(),
+      profilePictureUrl: j['user']?['profilePictureUrl']?.toString(),
+      role: j['role']?.toString() ?? 'MEMBER',
+      badge: TeamBadge.parse(j['user']?['teamBadge']),
+      joinedAt:
+          joined ??
+          DateTime.tryParse(j['joinedAt'].toString()) ??
+          DateTime.now(),
+      removedAt: j['removedAt'] != null
+          ? DateTime.tryParse(j['removedAt'].toString())
+          : null,
+    );
+  }
 }
 
 /// The newest message of a group, as its row in the chat list tells it.
@@ -139,6 +170,38 @@ class GroupSummary {
   /// Who made the group. Null when the server did not say.
   final int? createdById;
   final String status;
+  final bool _historyGroupValid;
+
+  /// A rejoin can reuse the same membership row. Its new join time must
+  /// never unlock the earlier membership's offline messages.
+  String? historyMembership(String owner) {
+    if (!_historyGroupValid ||
+        status != 'ACTIVE' ||
+        isSusuEnabled ||
+        susuStatus != null ||
+        id.trim().isEmpty ||
+        id != id.trim()) {
+      return null;
+    }
+    GroupMember? active;
+    for (final member in members) {
+      if (member.userId <= 0 ||
+          member.userId.toString() != owner ||
+          member.removedAt != null) {
+        continue;
+      }
+      if (active != null ||
+          !member._historyIdentityValid ||
+          member.id.trim().isEmpty ||
+          member.id.trim() != member.id) {
+        return null;
+      }
+      active = member;
+    }
+    if (active == null) return null;
+    return '${active.id}:${active.joinedAt.toUtc().toIso8601String()}';
+  }
+
   final String? susuGroupId;
   final String?
   susuStatus; // CONFIGURING | ACTIVE | COMPLETED | ... (null if no susu)
@@ -211,7 +274,8 @@ class GroupSummary {
     this.latest,
     this.recentSenderIds = const [],
     this.unread,
-  });
+    bool historyGroupValid = true,
+  }) : _historyGroupValid = historyGroupValid;
 
   GroupSummary copyWith({
     bool? muted,
@@ -236,6 +300,7 @@ class GroupSummary {
     latest: latest ?? this.latest,
     recentSenderIds: withSender(latest),
     unread: unread ?? this.unread,
+    historyGroupValid: _historyGroupValid,
   );
 
   /// The name of someone who is or was in the group. Null when unknown.
@@ -258,6 +323,11 @@ class GroupSummary {
 
   factory GroupSummary.fromJson(Map<String, dynamic> j) {
     final summary = GroupSummary(
+      historyGroupValid:
+          j['id'] is String &&
+          j['status'] == 'ACTIVE' &&
+          j['susuGroup'] == null &&
+          j['disappearAfterSeconds'] == null,
       id: j['id']?.toString() ?? '',
       name: j['name']?.toString() ?? 'Group',
       description: j['description']?.toString(),
@@ -307,11 +377,13 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
     final userId = ref.watch(authProvider.select((a) => a.user?.id));
     final previousOwner = _ownerId;
     _ownerId = userId;
+    _removedAtChange.clear();
     _generation++;
     if (userId == null) return const [];
     _followConnection();
     SocketService.instance.socketChanges.addListener(_followConnection);
     ref.onDispose(() {
+      _generation++;
       SocketService.instance.socketChanges.removeListener(_followConnection);
       _offConnect?.call();
       _offConnect = null;
@@ -335,14 +407,80 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
       super.updateShouldNotify(previous, next) ||
       !identical(previous.valueOrNull, next.valueOrNull);
 
+  int _readSequence = 0;
+  final _removedAtChange = <String, int>{};
+
+  // Invalidate earlier list reads even when the phone missed the socket
+  // echo. A later server read can admit the member again after a rejoin.
+  void _removeMembership(String id) {
+    _removedAtChange[id] = ++_changes;
+    final groups = state.valueOrNull;
+    if (groups != null) {
+      state = AsyncValue.data([
+        for (final g in groups)
+          if (g.id != id) g,
+      ]);
+    }
+  }
+
+  void _refreshSaved(String owner, Iterable<GroupSummary> groups) {
+    final history = ref.read(directHistoryProvider);
+    final updates = <SavedGroup>[];
+    for (final g in groups) {
+      final membership = g.historyMembership(owner);
+      if (membership == null) {
+        if (g.isSusuEnabled || g.susuStatus != null) {
+          unawaited(history.forgetGroup(owner, g.id));
+        }
+        continue;
+      }
+      updates.add((
+        thread: g.id,
+        membership: membership,
+        name: g.name,
+        archived: g.archived,
+        muted: g.muted,
+        updatedAt: g.updatedAt,
+      ));
+    }
+    if (updates.isNotEmpty) {
+      unawaited(history.refreshGroupLabels(owner, updates));
+    }
+  }
+
   Future<List<GroupSummary>> _fetch() async {
+    final owner = _ownerId;
+    final generation = _generation;
+    final change = _changes;
+    final sequence = ++_readSequence;
     final res = await apiClient.get('/group-chats');
     if (res.statusCode != 200) {
       throw Exception('Failed to load groups (${res.statusCode})');
     }
     final body = jsonDecode(res.body) as Map<String, dynamic>;
     final list = body['groups'] as List<dynamic>? ?? const [];
-    return list.map((e) => GroupSummary.fromJson(e)).toList();
+    final groups = list.map((e) => GroupSummary.fromJson(e)).toList();
+    // The unpaginated endpoint returns exactly success and groups. A new
+    // partial/paged contract, a stale reply or a malformed row cannot erase
+    // history for any omitted group.
+    final ids = groups.map((g) => g.id).toSet();
+    if (owner != null &&
+        owner.isNotEmpty &&
+        generation == _generation &&
+        sequence == _readSequence &&
+        change == _changes &&
+        ref.read(authProvider).user?.id == owner &&
+        body.length == 2 &&
+        body['success'] == true &&
+        body['groups'] is List &&
+        ids.length == list.length &&
+        list.every((row) => row['id'] is String) &&
+        ids.every((id) => id.trim().isNotEmpty && id.trim() == id)) {
+      unawaited(ref.read(directHistoryProvider).forgetGroupsExcept(owner, ids));
+      _refreshSaved(owner, groups);
+    }
+    groups.removeWhere((g) => (_removedAtChange[g.id] ?? 0) > change);
+    return groups;
   }
 
   Future<void> refresh() async {
@@ -390,6 +528,18 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
       for (final event in ['message_deleted', 'message_edited'])
         socket.on(event, (data) {
           if (data is! Map || data['context'] != 'group') return;
+          final id = data['messageId']?.toString();
+          final owner = _ownerId;
+          if (id != null &&
+              id.isNotEmpty &&
+              owner != null &&
+              owner == ref.read(authProvider).user?.id) {
+            ref.read(recentChatsProvider).forgetMessage(id);
+            unawaited(
+              ref.read(directHistoryProvider).forgetGroupEvent(owner, id),
+            );
+            ref.invalidate(_groupDirectoryVersion);
+          }
           if (state.hasValue) unawaited(catchUp());
         }),
     ];
@@ -438,19 +588,18 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
     if (data is! Map) return;
     final id = data['groupId']?.toString();
     if (id == null) return;
-    _changes++;
     ref.invalidate(groupDetailProvider(id));
-    final groups = state.valueOrNull;
     if (data['member'] == false) {
+      _removeMembership(id);
       ref.read(chatDraftsProvider).forgetRoom(id, group: true);
-    }
-    if (data['member'] == false && groups != null) {
-      state = AsyncValue.data([
-        for (final g in groups)
-          if (g.id != id) g,
-      ]);
+      final owner = _ownerId;
+      if (owner != null && ref.read(authProvider).user?.id == owner) {
+        unawaited(ref.read(directHistoryProvider).forgetGroup(owner, id));
+        ref.invalidate(_groupDirectoryVersion);
+      }
       return;
     }
+    _changes++;
     unawaited(catchUp());
   }
 
@@ -509,8 +658,28 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
         {'muted': ?muted, 'archived': ?archived},
       );
       if (res.statusCode != 200) throw Exception(_msg(res.body));
+      final owner = _ownerId;
+      if (generation == _generation && owner != null) {
+        _refreshSaved(
+          owner,
+          (state.valueOrNull ?? const <GroupSummary>[]).where(
+            (g) => g.id == groupId,
+          ),
+        );
+      }
     } catch (e) {
-      if (generation == _generation) state = AsyncValue.data(before);
+      if (generation == _generation && state.valueOrNull != null) {
+        final original = before.where((g) => g.id == groupId).firstOrNull;
+        if (original != null) {
+          state = AsyncValue.data([
+            for (final g in state.requireValue)
+              if (g.id != groupId)
+                g
+              else
+                g.copyWith(muted: original.muted, archived: original.archived),
+          ]);
+        }
+      }
       rethrow;
     }
   }
@@ -524,6 +693,21 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
     }
   }
 }
+
+// A socket removal can arrive while the first list is still loading.
+// Signal the disk reader without invalidating a dependent of that list.
+final _groupDirectoryVersion = Provider<Object>((ref) => Object());
+
+// A display-only index. It never feeds the member picker, settings,
+// permissions or group actions. A live list, even an empty one, wins.
+final offlineGroupsProvider = FutureProvider<List<SavedGroup>>((ref) async {
+  final owner = ref.watch(authProvider.select((a) => a.user?.id));
+  if (owner == null || owner.isEmpty) return const [];
+  final live = ref.watch(groupListProvider.select((v) => v.hasValue));
+  if (live) return const [];
+  ref.watch(_groupDirectoryVersion);
+  return ref.watch(directHistoryProvider).savedGroups(owner);
+});
 
 final groupListProvider =
     AsyncNotifierProvider<GroupListNotifier, List<GroupSummary>>(
@@ -542,10 +726,29 @@ final groupDetailProvider = FutureProvider.family<GroupSummary?, String>((
     ref.state = const AsyncLoading();
   }
   if (owner == null) return null;
-  final res = await apiClient.get('/group-chats/$groupId');
-  if (res.statusCode != 200) return null;
-  final body = jsonDecode(res.body) as Map<String, dynamic>;
-  return GroupSummary.fromJson(body['group']);
+  var current = true;
+  ref.onDispose(() => current = false);
+  void refused(int? status) {
+    if (current &&
+        (status == 403 || status == 404) &&
+        ref.read(authProvider).user?.id == owner) {
+      unawaited(ref.read(directHistoryProvider).forgetGroup(owner, groupId));
+      ref.invalidate(_groupDirectoryVersion);
+    }
+  }
+
+  try {
+    final res = await apiClient.get('/group-chats/$groupId');
+    if (res.statusCode != 200) {
+      refused(res.statusCode);
+      return null;
+    }
+    final body = jsonDecode(res.body) as Map<String, dynamic>;
+    return GroupSummary.fromJson(body['group']);
+  } on ApiException catch (error) {
+    refused(error.statusCode);
+    rethrow;
+  }
 });
 
 class GroupActions {
@@ -598,8 +801,17 @@ class GroupActions {
 
   Future<void> leave(String groupId) async {
     final drafts = ref.read(chatDraftsProvider);
+    final auth = ref.read(authProvider);
+    final owner = auth.user?.id;
     try {
-      await apiClient.post('/group-chats/$groupId/leave', const {});
+      final response = await apiClient.post(
+        '/group-chats/$groupId/leave',
+        const {},
+      );
+      if (response.statusCode != 200 ||
+          jsonDecode(response.body)['success'] != true) {
+        throw Exception('Could not confirm leaving the group.');
+      }
     } on ApiException catch (e) {
       // A server from before there was a way to leave.
       if (e.statusCode == 404) {
@@ -607,8 +819,14 @@ class GroupActions {
       }
       rethrow;
     }
+    if (owner == null || auth.user?.id != owner) return;
     drafts.forgetRoom(groupId, group: true);
-    unawaited(ref.read(groupListProvider.notifier).catchUp());
+    if (ref.exists(groupListProvider)) {
+      ref.read(groupListProvider.notifier)._removeMembership(groupId);
+    }
+    unawaited(ref.read(directHistoryProvider).forgetGroup(owner, groupId));
+    ref.invalidate(_groupDirectoryVersion);
+    _changed(groupId);
   }
 
   void _changed(String groupId) {

@@ -5,7 +5,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as paths;
 import 'package:sqflite/sqflite.dart'
-    show Database, ConflictAlgorithm, openDatabase;
+    show Batch, Database, ConflictAlgorithm, openDatabase;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +14,8 @@ import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/services/chat_device_storage.dart';
 
 part 'device_text_history.dart';
+part 'group_history.dart';
+part 'customer_history.dart';
 
 final directHistoryProvider = Provider<DirectHistory>((ref) => DirectHistory());
 
@@ -32,6 +34,8 @@ class _PendingPage {
 /// Native encrypted history, with a bounded legacy fallback. No attachments,
 /// reply previews, payment metadata or pending sends enter this record.
 class DirectHistory {
+  final _customerReads = <_PendingCustomerRead>{};
+  final _groupReads = <_PendingGroupRead>{};
   static const pageSize = 50;
   DirectHistory({Database? database}) : _disk = _DeviceTextHistory(database);
   final _DeviceTextHistory _disk;
@@ -70,13 +74,17 @@ class DirectHistory {
     await _run(() async {
       final db = await _open(user);
       if (db == null) return;
-      final r = (await db.rawQuery(
-        'SELECT COUNT(DISTINCT thread) AS chats, COUNT(*) AS messages, COALESCE(SUM(length(payload)),0) AS bytes FROM texts',
-      )).single;
+      final totals = await db.rawQuery(
+        'SELECT COUNT(DISTINCT thread) AS chats, COUNT(*) AS messages, COALESCE(SUM(length(payload)),0) AS bytes FROM texts '
+        'UNION ALL SELECT COUNT(DISTINCT thread), COUNT(*), COALESCE(SUM(length(payload)),0) FROM customer_texts '
+        'UNION ALL SELECT COUNT(DISTINCT thread), COUNT(*), COALESCE(SUM(length(payload)),0) FROM group_texts',
+      );
+      int total(String key) =>
+          totals.fold<int>(0, (n, row) => n + (row[key] as int));
       result = (
-        chats: r['chats'] as int,
-        messages: r['messages'] as int,
-        bytes: r['bytes'] as int,
+        chats: total('chats'),
+        messages: total('messages'),
+        bytes: total('bytes'),
       );
     });
     return generation == _generation ? result : null;
@@ -98,6 +106,30 @@ class DirectHistory {
       if (generation != _generation) return;
       final db = await _open(user);
       if (db != null) await _disk.updateLabels(db, friends);
+    });
+  }
+
+  /// Only a complete, validated friendship snapshot may retire absent pairs.
+  /// A single label change or a paginated read must never call this method.
+  Future<void> reconcileFriends(String user, Map<String, String> members) {
+    final generation = _generation;
+    final allowed = Map<String, String>.unmodifiable(members);
+    bool removed(String thread, dynamic entry) =>
+        allowed[thread] != entry['peer'];
+    for (final page in _pending) {
+      if (page.user == user) page.evictions.add(removed);
+    }
+    return _run(() async {
+      if (generation != _generation) return;
+      final db = await _open(user);
+      if (db != null) {
+        await _disk.reconcileFriends(db, allowed);
+        return;
+      }
+      final chats = await _read(user);
+      final before = chats.length;
+      chats.removeWhere(removed);
+      if (before != chats.length) await _write(user, chats);
     });
   }
 
