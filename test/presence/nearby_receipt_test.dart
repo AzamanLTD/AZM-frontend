@@ -361,6 +361,8 @@ void main() {
       expect(byKey('nearby-retry'), findsOneWidget);
       expect(byKey('nearby-enable'), findsNothing);
       expect(server.enabled, isTrue);
+      expect(find.textContaining('0007'), findsNothing);
+      expect(byKey('nearby-stop'), findsOneWidget);
       await tapKey(tester, 'nearby-retry');
       expect(find.textContaining('0007'), findsOneWidget);
       expect(server.said, hasLength(1));
@@ -371,6 +373,25 @@ void main() {
       await leave(tester);
     },
   );
+
+  testWidgets('resume checks sharing again before revealing receipt digits', (
+    tester,
+  ) async {
+    await show(tester);
+    server.enabled = true;
+    await tapKey(tester, 'home-presence-button');
+    expect(find.textContaining('0007'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(find.textContaining('0007'), findsNothing);
+    server.enabled = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.textContaining('0007'), findsNothing);
+    expect(byKey('nearby-enable'), findsOneWidget);
+    expect(server.said, isEmpty);
+    await leave(tester);
+  });
 
   testWidgets('sharing ends on expiry without an automatic write', (
     tester,

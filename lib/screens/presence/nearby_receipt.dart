@@ -47,6 +47,8 @@ class _NearbyReceiptState extends ConsumerState<_NearbyReceipt>
   bool _busy = false;
   bool _failed = false;
   bool _unavailable = false;
+  bool _away = false;
+  bool _readAfterResume = false;
   Timer? _sessionEnd;
   Timer? _offerEnd;
   Timer? _poll;
@@ -79,12 +81,22 @@ class _NearbyReceiptState extends ConsumerState<_NearbyReceipt>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
+    if (state != AppLifecycleState.resumed) {
+      if (!_away) setState(() => _away = true);
+      return;
+    }
+    setState(() => _away = false);
     if (!_current) {
       _hide();
       return;
     }
-    unawaited(_sync());
+    _readAfterResume = false;
+    if (_busy) {
+      // A stop may still be reaching the server. Read once after it settles.
+      _readAfterResume = true;
+    } else {
+      unawaited(_sync());
+    }
     unawaited(ref.read(tillNowProvider.notifier).refresh());
   }
 
@@ -109,7 +121,7 @@ class _NearbyReceiptState extends ConsumerState<_NearbyReceipt>
   }
 
   Future<void> _sync({bool? enabled}) async {
-    if (!_current || _busy) return;
+    if (!_current || _busy || _away) return;
     setState(() => _busy = true);
     try {
       final offer = await ref
@@ -156,6 +168,10 @@ class _NearbyReceiptState extends ConsumerState<_NearbyReceipt>
       setState(() => _failed = true);
     } finally {
       if (mounted) setState(() => _busy = false);
+      if (_readAfterResume && !_away && _current) {
+        _readAfterResume = false;
+        unawaited(_sync());
+      }
     }
   }
 
@@ -172,7 +188,7 @@ class _NearbyReceiptState extends ConsumerState<_NearbyReceipt>
 
   @override
   Widget build(BuildContext context) {
-    if (!_current) return const SizedBox.shrink();
+    if (_away || !_current) return const SizedBox.shrink();
     final basket = _request(ref.watch(tillNowProvider));
     final offer = _offer;
     final live = basket?.stage == BasketStage.live;
@@ -208,8 +224,9 @@ class _NearbyReceiptState extends ConsumerState<_NearbyReceipt>
           tone: widget.tone,
           icon: HugeIconsStroke.cancel01,
           label: 'Stop sharing for this receipt',
-          detail:
-              'Tell the cashier these four digits · ${offer.lastFour}. Confirm the request here.',
+          detail: _failed || _busy
+              ? 'Check sharing before giving the cashier your digits.'
+              : 'Tell the cashier these four digits · ${offer.lastFour}. Confirm the request here.',
           onTap: _busy ? null : () => _sync(enabled: false),
         )
       else if (!live && _known && !_failed && basket == null)
