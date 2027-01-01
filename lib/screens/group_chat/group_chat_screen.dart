@@ -431,6 +431,21 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     final group = groupAsync.valueOrNull;
     final currentMember = ref.watch(authProvider.select((a) => a.user?.id));
     final drafts = ref.watch(chatDraftsProvider);
+    final selectedQuote = _replyToMessage;
+    if (selectedQuote != null) {
+      _replyToMessage = headerState.noLongerMember || currentMember != _myUserId
+          ? null
+          : headerState.messages
+                .where(
+                  (m) =>
+                      m.id.isNotEmpty &&
+                      m.id == selectedQuote.id &&
+                      m.senderId == selectedQuote.senderId &&
+                      !m.isDeleted &&
+                      !m.isExpired,
+                )
+                .firstOrNull;
+    }
     final editing =
         _editingId == null ||
             headerState.noLongerMember ||

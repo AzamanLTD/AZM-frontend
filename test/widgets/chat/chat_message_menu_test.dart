@@ -84,10 +84,7 @@ Widget _forwardHost(ChatMessage m, _Calls calls) => ChatForwardScope(
 
 Future<void> _longPress(WidgetTester tester) async {
   await tester.longPress(find.text('See you at six'));
-  // The bubble is captured with the engine, which needs real time.
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 150)),
-  );
+  // No image capture or wall-clock wait should be needed.
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 500));
 }
@@ -156,6 +153,7 @@ void main() {
     await tester.pump();
     final pulled = tester.getCenter(words).dx;
     expect(pulled, lessThan(rest - 38));
+    expect(find.text('💬'), findsOneWidget);
     await finger.up();
     expect(calls.replies, hasLength(1));
     await tester.pump();
@@ -560,12 +558,44 @@ void main() {
       expect(find.byKey(const ValueKey('chat_menu_pill')), findsNothing);
     });
 
-    testWidgets('Full blurs the page behind the menu', (tester) async {
+    testWidgets('Full keeps the live thread sharp and in place on long press', (
+      tester,
+    ) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
       await tester.pumpWidget(_host(_msg(), _Calls(), tier: AzTier.full));
+      final before = tester.getRect(find.text('See you at six'));
       await _longPress(tester);
-      expect(find.byType(BackdropFilter), findsWidgets);
+      expect(find.byKey(const ValueKey('chat_menu_actions')), findsOneWidget);
+      expect(tester.getRect(find.text('See you at six')), before);
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.byType(RawImage), findsNothing);
     });
+
+    testWidgets(
+      'a single tap opens actions next to the text without moving the thread',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(390, 844));
+        final calls = _Calls();
+        await tester.pumpWidget(_host(_msg(me: false), calls));
+        await tester.pumpAndSettle();
+        final text = find.text('See you at six');
+        final position = tester.getCenter(text);
+        await tester.tap(text);
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.pumpAndSettle();
+        final card = tester.getRect(
+          find.byKey(const ValueKey('chat_menu_actions')),
+        );
+        expect(card.left, lessThanOrEqualTo(position.dx));
+        expect(card.right, greaterThanOrEqualTo(position.dx));
+        expect(card.contains(position), isFalse);
+        expect(tester.getCenter(text), position);
+        await tester.tap(find.byKey(const ValueKey('chat_menu_reply')));
+        await tester.pumpAndSettle();
+        expect(calls.replies, hasLength(1));
+        expect(calls.reacts, isEmpty);
+      },
+    );
 
     testWidgets('Still has no blur and nothing moves', (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 844));
@@ -575,7 +605,7 @@ void main() {
       expect(tester.hasRunningAnimations, isFalse);
     });
 
-    testWidgets('a bubble that cannot be captured falls back to the sheet', (
+    testWidgets('a bubble without an anchor falls back to the sheet', (
       tester,
     ) async {
       late BuildContext ctx;

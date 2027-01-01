@@ -745,11 +745,13 @@ class _State extends ConsumerState<PremiumMessageBubble>
             m.status == MessageStatus.read);
   }
 
-  Future<void> _onLongPress(
+  Future<void> _openMessageActions(
+    Offset position,
     BuildContext ctx,
     AzamanColors c,
     ChatTone tone,
   ) async {
+    if (widget.message.isDeleted || widget.message.isExpired) return;
     final revision = _menuRevision;
     bool current(String id) =>
         mounted &&
@@ -781,6 +783,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
     final opened = await showChatMessageMenu(
       ctx,
       bubbleKey: _bubbleKey,
+      position: position,
       message: widget.message,
       isMe: _isMe,
       tone: tone,
@@ -1035,7 +1038,18 @@ class _State extends ConsumerState<PremiumMessageBubble>
               // MAIN BUBBLE
               Flexible(
                 child: GestureDetector(
-                  onLongPress: () => _onLongPress(context, c, tone),
+                  onTapUp: (details) => _openMessageActions(
+                    details.globalPosition,
+                    context,
+                    c,
+                    tone,
+                  ),
+                  onLongPressStart: (details) => _openMessageActions(
+                    details.globalPosition,
+                    context,
+                    c,
+                    tone,
+                  ),
                   child: ChatBubbleSettle(
                     animate: _arrives,
                     isMe: _isMe,
@@ -1629,10 +1643,14 @@ class _PulledAside extends StatelessWidget {
                     opacity: ready,
                     child: Transform.scale(
                       scale: .5 + .5 * ready,
-                      child: Icon(
-                        HugeIconsSolid.arrowTurnBackward,
-                        size: 18,
-                        color: color,
+                      child: ExcludeSemantics(
+                        child: Text(
+                          '💬',
+                          style: nativeEmojiStyle.copyWith(
+                            fontSize: 21,
+                            color: color,
+                          ),
+                        ),
                       ),
                     ),
                   ),
