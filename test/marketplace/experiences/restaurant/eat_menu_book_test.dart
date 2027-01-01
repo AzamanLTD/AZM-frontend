@@ -14,9 +14,12 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_section_icons.dart
 import 'package:azaman/marketplace/experiences/restaurant/eat_serving_state.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/marketplace/cart_screen.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/visual/az_tier.dart';
 
 final _lunch = DateTime(2026, 12, 7, 12, 40);
@@ -126,7 +129,14 @@ void main() {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [
+          storefrontExperienceProvider.overrideWith((ref, id) async => null),
+          storeFulfilmentOptionsProvider.overrideWith(
+            (ref, id) async => const ShopFulfilmentOptions(),
+          ),
+        ],
+      );
       addTearDown(container.dispose);
       final business = BusinessProfile.fromJson({
         'id': 'biz-1',
@@ -266,6 +276,29 @@ void main() {
       expect(cart.businessProfileId, 'biz-1');
       expect(cart.items.single.quantity, 2);
       expect(find.text('2 in basket · GH₵ 100.00'), findsOneWidget);
+    });
+
+    testWidgets('the basket opens over the current page and returns to it', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      await tester.tap(find.byKey(const Key('eat-book-contents-drinks')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('eat-book-dish-d1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('eat-book-basket')));
+      await tester.pumpAndSettle();
+      final bag = tester.widget<CartScreen>(find.byType(CartScreen));
+      expect(bag.fromFloatingBag, isTrue);
+      expect(bag.external, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(CartScreen), findsNothing);
+      expect(
+        find.byKey(const Key('eat-book-dish-d1')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(container.read(cartProvider).items.single.productId, 'd1');
     });
 
     testWidgets('sold out and not-now dishes stay printed and do not add', (

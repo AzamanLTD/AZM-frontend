@@ -73,8 +73,11 @@ class _OpeningState extends State<_Opening> {
         builder: (context, child) {
           final t = widget.animation.value;
           final full = tier == AzTier.full;
+          // Let visible choices respond while the logo settles. Lite has
+          // finished fading in at 250 ms and must not inherit a wave hit mask.
+          final leaving = widget.animation.status == AnimationStatus.reverse;
           return IgnorePointer(
-            ignoring: t < 1,
+            ignoring: leaving || t < (full ? .76 : .38),
             child: Opacity(
               opacity: (t / (full ? .24 : .38)).clamp(0.0, 1.0),
               child: Stack(
@@ -84,7 +87,7 @@ class _OpeningState extends State<_Opening> {
                   ClipPath(
                     key: const ValueKey('store-entry-rise'),
                     clipBehavior: full && t < 1 ? Clip.antiAlias : Clip.none,
-                    clipper: _Edge(start, t),
+                    clipper: full && t < 1 ? _Edge(start, t) : null,
                     child: child,
                   ),
                 ],

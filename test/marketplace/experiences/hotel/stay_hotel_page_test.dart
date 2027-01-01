@@ -1,7 +1,7 @@
 // =============================================================================
 // STAY HOTEL PAGE — the hotel as a guest decides on it.
 //
-//   • the sticky bar carries the lowest confirmed cedi rate (else "Price unavailable") and opens the booking flow;
+//   • the inline summary carries the lowest confirmed cedi rate (else "Price unavailable") and opens the booking flow;
 //   • the rating breakdown is counted from real reviews, never invented;
 //   • unknown facts show "—" or are left out ("since 1970" is not a fact);
 //   • a room-type card opens booking on that type.
@@ -363,44 +363,50 @@ void main() {
     },
   );
 
-  testWidgets('the sticky bar shows the lowest cedi rate and opens booking', (
-    tester,
-  ) async {
-    var booked = 0;
-    await pump(
-      tester,
-      rooms: [
-        _room('1', 'Standard', ghs: '450.00'),
-        _room('2', 'Suite', ghs: '900.00'),
-      ],
-      onBook: () => booked++,
-    );
-    expect(find.byKey(const Key('stay-sticky-bar')), findsOneWidget);
-    expect(find.textContaining('450.00'), findsWidgets);
-    final bar = tester.getRect(find.byKey(const Key('stay-sticky-bar')));
-    expect(bar.bottom, closeTo(844 - 6, 1));
-    expect(
-      tester.getRect(find.byType(CustomScrollView).first).bottom,
-      lessThanOrEqualTo(bar.top),
-    );
-    final button = tester.widget<FilledButton>(
-      find.byKey(const Key('stay-choose-dates')),
-    );
-    final foreground = button.style!.foregroundColor!
-        .resolve({})!
-        .computeLuminance();
-    final background = button.style!.backgroundColor!
-        .resolve({})!
-        .computeLuminance();
-    expect(
-      (foreground > background
-          ? (foreground + .05) / (background + .05)
-          : (background + .05) / (foreground + .05)),
-      greaterThanOrEqualTo(4.5),
-    );
-    await tester.tap(find.byKey(const Key('stay-choose-dates')));
-    expect(booked, 1);
-  });
+  testWidgets(
+    'the inline summary shows the lowest cedi rate and opens booking',
+    (tester) async {
+      var booked = 0;
+      await pump(
+        tester,
+        rooms: [
+          _room('1', 'Standard', ghs: '450.00'),
+          _room('2', 'Suite', ghs: '900.00'),
+        ],
+        onBook: () => booked++,
+      );
+      expect(find.byKey(const Key('stay-sticky-bar')), findsOneWidget);
+      expect(find.textContaining('450.00'), findsWidgets);
+      final bar = tester.getRect(find.byKey(const Key('stay-sticky-bar')));
+      final scroll = find.byType(CustomScrollView).first;
+      expect(tester.getRect(scroll).bottom, closeTo(844, 1));
+      expect(bar.bottom, lessThanOrEqualTo(tester.getRect(scroll).bottom));
+      final position = tester.widget<CustomScrollView>(scroll).controller!;
+      position.jumpTo(100);
+      await tester.pump();
+      expect(
+        tester.getRect(find.byKey(const Key('stay-sticky-bar'))).top,
+        closeTo(bar.top - 100, 1),
+      );
+      final button = tester.widget<FilledButton>(
+        find.byKey(const Key('stay-choose-dates')),
+      );
+      final foreground = button.style!.foregroundColor!
+          .resolve({})!
+          .computeLuminance();
+      final background = button.style!.backgroundColor!
+          .resolve({})!
+          .computeLuminance();
+      expect(
+        (foreground > background
+            ? (foreground + .05) / (background + .05)
+            : (background + .05) / (foreground + .05)),
+        greaterThanOrEqualTo(4.5),
+      );
+      await tester.tap(find.byKey(const Key('stay-choose-dates')));
+      expect(booked, 1);
+    },
+  );
 
   for (final (rate, scale) in [
     ('380.00', 1.0),
@@ -437,6 +443,8 @@ void main() {
       expect(displayed.right, lessThanOrEqualTo(bar.right));
       expect(displayed.overlaps(tester.getRect(button)), isFalse);
       if (rate == '380.00') expect(bar.height, lessThan(110));
+      await Scrollable.ensureVisible(tester.element(button), alignment: .5);
+      await tester.pumpAndSettle();
       await tester.tap(button);
       expect(booked, isTrue);
       expect(tester.takeException(), isNull);
