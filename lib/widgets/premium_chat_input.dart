@@ -26,6 +26,7 @@ import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/widgets/chat/message_input_style.dart';
@@ -223,9 +224,15 @@ class _State extends ConsumerState<PremiumChatInput>
     }
   }
 
+  final _launchKey = GlobalKey();
+
   void _handleSend() {
     final t = _ctrl.text.trim();
     if (t.isEmpty || widget.canSendText?.call() == false) return;
+    final origin = _launchKey.currentContext;
+    if (origin != null && azTierOf(context, ref) == AzTier.full) {
+      ChatLaunch.fromButton(origin);
+    }
     widget.onSendText(t);
     // clear() synchronously tells _onTextChanged to stop typing.
     _ctrl.clear();
@@ -727,53 +734,93 @@ class _State extends ConsumerState<PremiumChatInput>
                       const SizedBox(width: 8),
                       // ── Send / Voice button ──
                       SizedBox(
+                        key: _launchKey,
                         width: _kShape,
                         height: _kShape,
-                        child: AnimatedSwitcher(
-                          key: const ValueKey('chat_composer_switch'),
-                          duration: switch (tier) {
-                            AzTier.full => const Duration(milliseconds: 180),
-                            AzTier.lite => const Duration(milliseconds: 120),
-                            AzTier.still => Duration.zero,
-                          },
-                          transitionBuilder: (child, anim) => switch (tier) {
-                            AzTier.full => ScaleTransition(
-                              scale: anim,
-                              child: child,
-                            ),
-                            AzTier.lite => FadeTransition(
-                              opacity: anim,
-                              child: child,
-                            ),
-                            AzTier.still => child,
-                          },
-                          child: _hasText
-                              ? AzamanSendButton(
-                                  key: const ValueKey('chat_composer_send'),
-                                  animate: tier == AzTier.full,
-                                  accentColor: c.accent,
-                                  outlineColor: c.onAccent,
-                                  fillColor: c.onAccent,
-                                  onSend: _handleSend,
-                                  isDark: c.isDark,
-                                  size: _kShape,
-                                  margin: EdgeInsets.zero,
-                                )
-                              : AudioRecorderButton(
-                                  key: const ValueKey('chat_composer_mic'),
-                                  size: _kShape,
-                                  solid: true,
-                                  controller: _voice,
-                                  onRecorded: (file, duration, peaks) =>
-                                      widget.onSendFile(
-                                        ChatFileToSend(
-                                          path: file.path,
-                                          kind: MessageKind.audio,
-                                          duration: duration,
-                                          waveformPeaks: peaks,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            ExcludeSemantics(
+                              excluding: _hasText,
+                              child: IgnorePointer(
+                                ignoring: _hasText,
+                                child: AnimatedSwitcher(
+                                  key: const ValueKey('chat_composer_switch'),
+                                  duration: switch (tier) {
+                                    AzTier.full => const Duration(
+                                      milliseconds: 180,
+                                    ),
+                                    AzTier.lite => const Duration(
+                                      milliseconds: 120,
+                                    ),
+                                    AzTier.still => Duration.zero,
+                                  },
+                                  transitionBuilder: (child, anim) =>
+                                      switch (tier) {
+                                        AzTier.full => ScaleTransition(
+                                          scale: anim,
+                                          child: child,
                                         ),
-                                      ),
+                                        AzTier.lite => FadeTransition(
+                                          opacity: anim,
+                                          child: child,
+                                        ),
+                                        AzTier.still => child,
+                                      },
+                                  child: _hasText
+                                      ? const SizedBox.shrink()
+                                      : AudioRecorderButton(
+                                          key: const ValueKey(
+                                            'chat_composer_mic',
+                                          ),
+                                          size: _kShape,
+                                          solid: true,
+                                          controller: _voice,
+                                          onRecorded: (file, duration, peaks) =>
+                                              widget.onSendFile(
+                                                ChatFileToSend(
+                                                  path: file.path,
+                                                  kind: MessageKind.audio,
+                                                  duration: duration,
+                                                  waveformPeaks: peaks,
+                                                ),
+                                              ),
+                                        ),
                                 ),
+                              ),
+                            ),
+                            if (!recording)
+                              ExcludeSemantics(
+                                excluding: !_hasText,
+                                child: IgnorePointer(
+                                  ignoring: !_hasText,
+                                  child: AzamanSendButton(
+                                    key: const ValueKey('chat_composer_send'),
+                                    ready: _hasText,
+                                    animate: tier == AzTier.full,
+                                    accentColor: c.accent,
+                                    outlineColor: c.onAccent,
+                                    fillColor: c.onAccent,
+                                    onSend: _handleSend,
+                                    isDark: c.isDark,
+                                    size: _kShape,
+                                    margin: EdgeInsets.zero,
+                                  ),
+                                ),
+                              ),
+                            if (!recording && !_hasText)
+                              Positioned(
+                                bottom: 6,
+                                right: 7,
+                                child: IgnorePointer(
+                                  child: Icon(
+                                    HugeIconsStroke.mic01,
+                                    size: 13,
+                                    color: c.onAccent,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],

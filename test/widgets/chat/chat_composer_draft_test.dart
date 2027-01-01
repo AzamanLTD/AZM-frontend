@@ -42,6 +42,43 @@ Widget _host({
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets(
+    'the arches follow meaningful text and submit before the next animation frame',
+    (tester) async {
+      final sent = <String>[];
+      final draft = TextEditingController();
+      addTearDown(draft.dispose);
+      await tester.pumpWidget(
+        _host(controller: draft, tier: AzTier.full, send: sent.add),
+      );
+      final button = find.byKey(const ValueKey('chat_composer_send'));
+      bool ready() => tester.widget<AzamanSendButton>(button).ready;
+      expect(ready(), isFalse);
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(ready(), isFalse);
+      draft.text = '   ';
+      await tester.pump();
+      expect(ready(), isFalse);
+      draft.text = 'First';
+      await tester.pump();
+      expect(ready(), isTrue);
+      await tester.tap(button);
+      expect(sent, ['First']);
+      expect(draft.text, isEmpty);
+      await tester.pump();
+      expect(ready(), isFalse);
+      draft.text = 'Next';
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      await tester.tap(button);
+      expect(sent, ['First', 'Next']);
+      await tester.pumpAndSettle();
+      expect(ready(), isFalse);
+      expect(sent, hasLength(2));
+    },
+  );
+
   testWidgets('a restored draft is sendable without broadcasting typing', (
     tester,
   ) async {

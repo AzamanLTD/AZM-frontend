@@ -109,10 +109,14 @@ class PersonalSticker extends ConsumerWidget {
     this.size = 120,
     this.loop = true,
     this.messageId,
+    this.pickerTile = false,
   });
   final String? path;
   final double size;
   final bool loop;
+
+  /// Cached grid neighbours show the bundled still until first visibility.
+  final bool pickerTile;
 
   /// Only chat messages own a playback budget. The picker handles its own taps.
   final Object? messageId;
@@ -130,6 +134,12 @@ class PersonalSticker extends ConsumerWidget {
     final tier = azTierOf(context, ref);
     final moving =
         tier != AzTier.still && !MediaQuery.disableAnimationsOf(context);
+    Widget preview() => Image.asset(
+      asset.replaceFirst('/packs/', '/previews/').replaceFirst('.tgs', '.png'),
+      fit: BoxFit.contain,
+      errorBuilder: (_, __, ___) => Text(name),
+    );
+
     Widget artwork(
       bool play,
       Animation<double>? playback,
@@ -152,17 +162,8 @@ class PersonalSticker extends ConsumerWidget {
                       asset,
                       bundle: ref.read(stickerFilesProvider),
                     ),
-                    frameBuilder: (context, child, composition) {
-                      if (composition != null) return child;
-                      final preview = asset
-                          .replaceFirst('/packs/', '/previews/')
-                          .replaceFirst('.tgs', '.png');
-                      return Image.asset(
-                        preview,
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Text(name),
-                      );
-                    },
+                    frameBuilder: (context, child, composition) =>
+                        composition != null ? child : preview(),
                     frameRate: messageId != null && tier == AzTier.full
                         ? FrameRate.composition
                         : const FrameRate(30),
@@ -185,7 +186,10 @@ class PersonalSticker extends ConsumerWidget {
     return _ViewportMotion(
       key: ValueKey((asset, messageId)),
       enabled: moving,
-      builder: (play) {
+      builder: (play, seen) {
+        if (pickerTile && !seen && asset.endsWith('.tgs')) {
+          return SizedBox.square(dimension: size, child: preview());
+        }
         if (messageId == null || !moving || !animatedSticker(asset)) {
           return artwork(play, null, null, null);
         }
@@ -314,7 +318,7 @@ class _MessagePlaybackState extends State<_MessagePlayback>
 /// page's thread, a sheet of them froze the page at the tap. They are read
 /// [_together] at a time, in the order the page asks (what is in view first),
 /// so opening the sheet does not start twenty readers at once on a phone with
-/// little memory. One read before is given back at once.
+/// little memory. Concurrent requests for the same file share one queue slot.
 class StickerFile extends AssetLottie {
   StickerFile(super.assetName, {super.bundle})
     : super(
@@ -327,7 +331,7 @@ class StickerFile extends AssetLottie {
   static const _together = 3;
   static int _reading = 0;
   static final _waiting = Queue<Completer<void>>();
-  static final _read = <String>{};
+  static final _loading = <StickerFile, Future<LottieComposition>>{};
 
   @override
   Future<LottieComposition> load({BuildContext? context}) {
@@ -337,8 +341,14 @@ class StickerFile extends AssetLottie {
         bundle ??
         (context == null ? rootBundle : DefaultAssetBundle.of(context));
     final file = StickerFile(assetName, bundle: files);
-    if (_read.contains(assetName)) return file._loadNow();
-    return _inTurn(file);
+    // AssetLottie keys include the bundle. An earlier read of the same name
+    // does not guarantee that this bundle is cached, especially after eviction.
+    return _loading.putIfAbsent(
+      file,
+      () => _inTurn(file).whenComplete(() {
+        _loading.remove(file);
+      }),
+    );
   }
 
   Future<LottieComposition> _loadNow() => super.load();
@@ -352,9 +362,7 @@ class StickerFile extends AssetLottie {
       _reading++;
     }
     try {
-      final sticker = await file._loadNow();
-      _read.add(file.assetName);
-      return sticker;
+      return await file._loadNow();
     } finally {
       if (_waiting.isEmpty) {
         _reading--;
@@ -829,6 +837,7 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                                                   child: PersonalSticker(
                                                     entry.key,
                                                     size: 72,
+                                                    pickerTile: true,
                                                   ),
                                                 ),
                                                 onPressed: () {
@@ -1033,7 +1042,7 @@ class _ViewportMotion extends StatefulWidget {
     required this.builder,
   });
   final bool enabled;
-  final Widget Function(bool) builder;
+  final Widget Function(bool play, bool seen) builder;
   @override
   State<_ViewportMotion> createState() => _ViewportMotionState();
 }
@@ -1042,7 +1051,7 @@ class _ViewportMotionState extends State<_ViewportMotion>
     with WidgetsBindingObserver {
   final _scrolls = <ScrollableState>[];
   final _positions = <ScrollPosition>[];
-  bool visible = false, pending = false;
+  bool visible = false, pending = false, seen = false;
   bool active =
       WidgetsBinding.instance.lifecycleState == null ||
       WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
@@ -1113,7 +1122,12 @@ class _ViewportMotionState extends State<_ViewportMotion>
         rect = rect.intersect(view.localToGlobal(Offset.zero) & view.size);
       }
       if (visible != !rect.isEmpty) {
-        setState(() => visible = !rect.isEmpty);
+        setState(() {
+          visible = !rect.isEmpty;
+          // Keep a decoded composition mounted across drags. Only a new
+          // offscreen tile waits for the viewport to settle.
+          if (visible) seen = true;
+        });
       }
     });
   }
@@ -1133,6 +1147,6 @@ class _ViewportMotionState extends State<_ViewportMotion>
         active &&
         TickerMode.valuesOf(context).enabled &&
         (ModalRoute.isCurrentOf(context) ?? true);
-    return widget.builder(enabled && visible);
+    return widget.builder(enabled && visible, seen);
   }
 }

@@ -486,18 +486,22 @@ class _ChatPreviewBannerState extends State<ChatPreviewBanner>
                         ),
                       )
                     else
-                      AzamanSendButton(
-                        key: const ValueKey('preview-send'),
-                        size: 48,
-                        margin: EdgeInsets.zero,
-                        accentColor: widget.palette?.accent ?? colors.primary,
-                        outlineColor: ink,
-                        fillColor: ink,
-                        isDark:
-                            widget.palette?.isDark ??
-                            theme.brightness == Brightness.dark,
-                        animate: full,
-                        onSend: _send,
+                      ValueListenableBuilder<TextEditingValue>(
+                        valueListenable: _text,
+                        builder: (context, value, _) => AzamanSendButton(
+                          ready: value.text.trim().isNotEmpty,
+                          key: const ValueKey('preview-send'),
+                          size: 48,
+                          margin: EdgeInsets.zero,
+                          accentColor: widget.palette?.accent ?? colors.primary,
+                          outlineColor: ink,
+                          fillColor: ink,
+                          isDark:
+                              widget.palette?.isDark ??
+                              theme.brightness == Brightness.dark,
+                          animate: full,
+                          onSend: _send,
+                        ),
                       ),
                   ],
                 ),
