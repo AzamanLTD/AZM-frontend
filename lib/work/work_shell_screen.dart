@@ -220,7 +220,8 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final jobsAsync = ref.watch(myWorkplacesProvider);
     // Either request can finish first. Hydrate only when both records
     // belong to the current session and are still available after build.
-    final current = dashAsync.asData?.value?.currentShift;
+    final dashboard = dashAsync.asData?.value;
+    final current = dashboard?.currentShift;
     if (session.phase == WorkPhase.off && w != null && current != null) {
       final owner = ref.read(workSessionProvider.notifier);
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -229,10 +230,14 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
           return;
         }
         if (identical(
-          ref.read(workerDashboardProvider).asData?.value?.currentShift,
-          current,
+          ref.read(workerDashboardProvider).asData?.value,
+          dashboard,
         )) {
-          owner.hydrate(ref.read(workShellWorkplaceProvider), current);
+          owner.hydrate(
+            ref.read(workShellWorkplaceProvider),
+            current,
+            employee: dashboard?.employee,
+          );
         }
       });
     }
@@ -391,7 +396,6 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
     final teamCaption = members == null || members.any((p) => p.onDuty == null)
         ? w.businessName
         : '${members.where((p) => p.onDuty == true).length} on duty';
-    final dashboard = dashAsync.asData?.value;
     if (restaurant && (eat || (w.themeHex?.isEmpty ?? true))) {
       tone = eatTone(kitchen: kitchen);
     }
@@ -874,10 +878,12 @@ class _WorkShellScreenState extends ConsumerState<WorkShellScreen> {
 
   Future<void> _endShift() async {
     final n = ref.read(workSessionProvider.notifier);
+    final original = ref.read(workSessionProvider);
     final res = await showEndShiftSheet(context);
     if (res == null ||
         !mounted ||
-        !identical(n, ref.read(workSessionProvider.notifier))) {
+        !identical(n, ref.read(workSessionProvider.notifier)) ||
+        !identical(original, ref.read(workSessionProvider))) {
       return;
     }
     n.endShift(handOverTo: res.handOverTo);

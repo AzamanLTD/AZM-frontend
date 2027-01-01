@@ -102,6 +102,10 @@ class _Api extends ApiClient {
             },
             'lastMessage': message,
             'lastMessagePreview': 'Reception',
+            'lastMessageAt': DateTime.now()
+                .toUtc()
+                .subtract(const Duration(hours: 3))
+                .toIso8601String(),
             'canReply': true,
           },
         ],
@@ -206,6 +210,12 @@ void main() {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final api = await _open(t, _inbox(work: false));
     api.sentAfter = 35;
+    final stamp = find.byKey(const ValueKey('inbox-time-b-store'));
+    expect(t.widget<Text>(stamp).data, '3h');
+    expect(
+      t.getCenter(stamp).dy,
+      closeTo(t.getCenter(find.text('Bay Hotel')).dy, 1),
+    );
     await t.tap(find.text('Bay Hotel'));
     await t.pumpAndSettle();
     expect(api.reads, isEmpty);
@@ -263,6 +273,9 @@ void main() {
     final api = await _open(t, _inbox(work: true));
     expect(api.reads, isEmpty);
     expect(find.text('2'), findsOneWidget);
+    final stamp = find.byKey(const ValueKey('inbox-time-b-p'));
+    expect(t.getCenter(stamp).dy, closeTo(t.getCenter(find.text('Jo')).dy, 1));
+    expect(t.getCenter(stamp).dx, greaterThan(t.getCenter(find.text('Jo')).dx));
     await t.tap(find.text('Jo'));
     await t.pumpAndSettle();
     expect(api.calls.last, '/business-os/employees/team/p/messages b');

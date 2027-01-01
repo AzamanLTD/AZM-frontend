@@ -834,6 +834,52 @@ void main() {
     expect(s.message, 'Close the till first.');
   });
 
+  test('restoring a job rejects old clock-ins and a previous employment', () {
+    final c = _container(_Employer([]));
+    final session = c.read(workSessionProvider.notifier);
+    final employee = BusinessEmployee.fromJson({
+      'id': 'e1',
+      'businessProfileId': 'eat',
+    });
+    const start = '2026-12-16T08:02:00.000';
+    for (final patch in <Map<String, dynamic>>[
+      {'status': 'CLOCKED_OUT'},
+      {'clockOutTime': '2026-12-16T16:00:00.000'},
+      {'status': 'NO_SHOW'},
+      {'status': 'SCHEDULED'},
+      {'employeeId': 'before-rehire'},
+    ]) {
+      session.hydrate(
+        _eat,
+        Shift.fromJson({
+          ..._row('old', status: 'CLOCKED_IN', clockIn: start),
+          ...patch,
+        }),
+        employee: employee,
+      );
+      expect(
+        c.read(workSessionProvider).phase,
+        WorkPhase.off,
+        reason: '$patch',
+      );
+    }
+    final late = Shift.fromJson(
+      _row('current', status: 'LATE', clockIn: start),
+    );
+    session.hydrate(
+      _eat,
+      late,
+      employee: BusinessEmployee.fromJson({
+        'id': 'e1',
+        'businessProfileId': 'other',
+      }),
+    );
+    expect(c.read(workSessionProvider).phase, WorkPhase.off);
+    session.hydrate(_eat, late, employee: employee);
+    expect(c.read(workSessionProvider).shiftId, 'current');
+    expect(c.read(workSessionProvider).phase, WorkPhase.onShift);
+  });
+
   test('a shift for a different workplace cannot attach to this job', () {
     final c = _container(_Employer([]));
     final shift = Shift.fromJson({
