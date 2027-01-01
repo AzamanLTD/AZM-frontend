@@ -321,8 +321,9 @@ class _VisitState extends ConsumerState<EatVisit> {
                     !busy &&
                     index == 0 &&
                     !menu &&
-                    identical(presence, s))
+                    identical(presence, s)) {
                   resetSeat();
+                }
               });
               AzamanHaptics.confirm();
             },

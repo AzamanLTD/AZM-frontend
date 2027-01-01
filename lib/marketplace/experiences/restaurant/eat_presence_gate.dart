@@ -5,7 +5,6 @@ import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/providers/presence_session_controller.dart';
-import 'package:azaman/services/presence/presence_session.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/visual/az_tier.dart';
 import 'eat_beacon_plate.dart';
@@ -45,8 +44,9 @@ final _existingVisit = FutureProvider.autoDispose
           !auth.$2 ||
           auth.$3 ||
           !gateway.isAvailable ||
-          !AppConfig.presenceApiEnabled)
+          !AppConfig.presenceApiEnabled) {
         return null;
+      }
       var active = true;
       ref.onDispose(() => active = false);
       try {
@@ -57,8 +57,9 @@ final _existingVisit = FutureProvider.autoDispose
         if (!active ||
             !current.enabled ||
             session == null ||
-            !eatPresenceMatches(session, scope.business, scope.location))
+            !eatPresenceMatches(session, scope.business, scope.location)) {
           return null;
+        }
         final status = await gateway.fetchStatus().timeout(
           const Duration(seconds: 3),
         );
