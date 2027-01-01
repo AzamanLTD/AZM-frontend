@@ -42,6 +42,64 @@ PaymentMessage _one(String text) {
 }
 
 void main() {
+  group('network hints for manual review', () {
+    const generic =
+        'You have sent GHS 25.00 to MTN SHOP. Trans ID: 51200000001. '
+        'Reference: Telecel Cash.';
+
+    for (final entry in {
+      'AT-Money': MomoNetwork.at,
+      'AirtelTigo Money': MomoNetwork.at,
+      'T-CASH': MomoNetwork.telecel,
+      'VodaCash': MomoNetwork.telecel,
+      'VF Cash': MomoNetwork.telecel,
+      'MTN MoMo': MomoNetwork.mtn,
+    }.entries) {
+      test('a ${entry.key} header is separate from the customer', () {
+        final message = _one('From: ${entry.key}\n$generic');
+        expect(message.senderId, entry.key);
+        expect(message.senderName, isNull);
+        expect(message.network, entry.value);
+        expect(message.amount, '25.00');
+      });
+    }
+
+    test(
+      'a shop name, reference or unrelated sender cannot pick a network',
+      () {
+        expect(_one(generic).network, isNull);
+        expect(_one('Sender ID: AcmePay\n$generic').network, isNull);
+        expect(_one('G-Money\n$generic').network, isNull);
+        expect(
+          _one(
+            'You have sent GHS 25.00 to\nAT Money\nTrans ID: 51200000001.',
+          ).senderId,
+          isNull,
+        );
+      },
+    );
+
+    test('conflicting provider clues leave the network unknown', () {
+      expect(_one('AT-Money\n$_telecel').network, isNull);
+      expect(_one('Telecel Cash\n$_mtnMerchant').network, isNull);
+      expect(_one('From: T-CASH\n$_telecel').network, MomoNetwork.telecel);
+    });
+
+    test('a header does not follow a different transaction in a paste', () {
+      final messages = readPaymentMessages(
+        'From: AT-Money\n$_mtnName\n$_telecel',
+      );
+      expect(messages, hasLength(2));
+      expect(messages.map((m) => m.senderId), everyElement(isNull));
+      expect(messages.last.network, MomoNetwork.telecel);
+    });
+
+    test('a recognized sender does not override a reversal', () {
+      final message = _one('From: T-CASH\n$generic Payment reversed.');
+      expect(message.kind, PaymentMessageKind.notDone);
+    });
+  });
+
   group('MTN MoMo', () {
     test('a payment to a name', () {
       final m = _one(_mtnName);

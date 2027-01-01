@@ -141,7 +141,8 @@ String joinPictures(List<String> pictures) {
   if (waiting.isEmpty) return '';
   // The name above the messages is known by standing on its own line, which
   // joining takes away, so it is put on one again.
-  final sender = pictures.map(_senderId).nonNulls.firstOrNull;
+  final senders = pictures.map(_senderId).nonNulls.toSet();
+  final sender = senders.length == 1 ? senders.single : null;
   var joined = waiting.removeAt(0);
   while (waiting.isNotEmpty) {
     var best = (length: 0, first: 0, second: 0);
@@ -207,8 +208,16 @@ String joinPictures(List<String> pictures) {
 /// says it. A picture of a message thread often holds more than one. A message
 /// that is there twice comes back once.
 List<PaymentMessage> readPaymentMessages(String text) {
-  final senderId = _senderId(text);
-  final clean = _withoutBalance(_oneLine(text));
+  final header = _senderId(text);
+  // A header like "From: AT-Money" names a service, never the customer.
+  var body = text;
+  if (header != null) {
+    final lines = text.split(RegExp(r'[\r\n]+'));
+    final index = lines.indexWhere((line) => _senderId(line) == header);
+    if (index >= 0) lines.removeAt(index);
+    body = lines.join(' ');
+  }
+  final clean = _withoutBalance(_oneLine(body));
   if (clean.isEmpty) return const [];
   final starts = [for (final m in _messageStart.allMatches(clean)) m.start];
   final parts = <String>[];
@@ -222,7 +231,8 @@ List<PaymentMessage> readPaymentMessages(String text) {
   }
   final read = <PaymentMessage>[];
   for (final part in parts) {
-    final message = _readOne(part, senderId);
+    // The first sender in a pasted thread cannot identify every transaction.
+    final message = _readOne(part, parts.length == 1 ? header : null);
     if (!message.hasAnything) continue;
     final same = message.transactionId == null
         ? -1
@@ -258,7 +268,9 @@ PaymentMessage _together(PaymentMessage a, PaymentMessage b) => PaymentMessage(
   senderNumber: a.senderNumber ?? b.senderNumber,
   senderId: a.senderId ?? b.senderId,
   paidAt: a.paidAt ?? b.paidAt,
-  network: a.network ?? b.network,
+  network: a.network != null && b.network != null && a.network != b.network
+      ? null
+      : a.network ?? b.network,
 );
 
 /// The message that belongs to this bill: a payment that went out first, then
@@ -278,8 +290,9 @@ PaymentMessage? messageForBill(
     if (message.kind == PaymentMessageKind.sent) score += 16;
     if (message.kind == PaymentMessageKind.unclear) score += 8;
     if (referenceAgrees(message, reference) == true) score += 4;
-    if (expectedPesewas != null && message.amountPesewas == expectedPesewas)
+    if (expectedPesewas != null && message.amountPesewas == expectedPesewas) {
       score += 2;
+    }
     final agrees = receiverAgrees(
       message,
       name: receiverName,
@@ -409,7 +422,7 @@ PaymentMessage _readOne(String text, String? senderId) {
     senderNumber: fromNumber,
     senderId: senderId,
     paidAt: _time(body),
-    network: _network(body),
+    network: _network(body, senderId),
   );
 }
 
@@ -544,6 +557,8 @@ String? _senderId(String text) {
       r'|(?:telecel|vodafone|vf|voda)[\s-]?cash|at[\s-]?money'
       r'|airtel\s?tigo(?:\s?money)?|g-?money';
   for (final line in text.split(RegExp(r'[\r\n]+')).take(12)) {
+    // The merchant or the reference can itself be a network name.
+    if (_messageStart.hasMatch(line) || _money.hasMatch(line)) break;
     final found = RegExp(
       '^[^A-Za-z0-9]*(?:(?:from|sender(?:\\s+id)?)\\s*:\\s*)?($known)'
       '[^A-Za-z0-9]*\$',
@@ -614,22 +629,43 @@ DateTime? _date(RegExpMatch m, {required int year, required int day}) {
   return when.month == month && when.day == dayOfMonth ? when : null;
 }
 
-MomoNetwork? _network(String text) {
-  // Telecel names the other network in its messages, so it is asked first.
-  if (_has(
-    text,
-    r'\b(?:telecel|vodafone)\s+cash\b|\b[\dO]{13,20}\s+confirmed\b',
-  )) {
-    return MomoNetwork.telecel;
-  }
-  if (_has(text, r'\bairtel\s*tigo\b|\bAT\s+money\b|\btigo\s+cash\b')) {
-    return MomoNetwork.at;
-  }
-  if (_has(
-    text,
-    r'\bmtn\b|\bmomo\s+app\b|\bfinancial\s+transaction\s+id\b'
-    r'|\bpayment\s+(?:made\s+)?for\s+GH',
-  )) {
+/// A hint for the review form only. Neither a pasted header nor the words
+/// in a screenshot authenticate a payment. The recipient, destination network
+/// and free-form reference are not evidence of the sender's network.
+MomoNetwork? _network(String text, String? header) {
+  final label = header?.toLowerCase().replaceAll(RegExp(r'[\s-]'), '');
+  final sender = switch (label) {
+    'mtnmomo' || 'mtnmobilemoney' => MomoNetwork.mtn,
+    'telecelcash' ||
+    'vodafonecash' ||
+    'vfcash' ||
+    'vodacash' ||
+    'tcash' => MomoNetwork.telecel,
+    'atmoney' || 'airteltigo' || 'airteltigomoney' => MomoNetwork.at,
+    _ => null,
+  };
+  final clues = {
+    ?sender,
+    if (_has(
+      text,
+      r'^[\dO]{13,20}\s+confirmed\b|\byour\s+(?:telecel|vodafone)\s+cash\b',
+    ))
+      MomoNetwork.telecel,
+    if (_has(
+      text,
+      r'\byour\s+(?:available\s+)?(?:airtel\s*tigo|AT\s+money|tigo\s+cash)\b',
+    ))
+      MomoNetwork.at,
+    if (_has(
+      text,
+      r'\bfinancial\s+transaction\s+id\b|\bdownload\s+the\s+momo\s+app\b',
+    ))
+      MomoNetwork.mtn,
+  };
+  if (clues.isNotEmpty) return clues.length == 1 ? clues.single : null;
+  // A common MTN wording is weaker than a named sender.
+  if ((label == null || label == 'mobilemoney' || label == 'momo') &&
+      _has(text, r'^payment\s+(?:made\s+)?for\s+GH')) {
     return MomoNetwork.mtn;
   }
   return null;

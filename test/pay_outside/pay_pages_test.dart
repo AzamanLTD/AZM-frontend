@@ -409,6 +409,30 @@ void main() {
       expect(typed.typed, {'transactionId'});
     });
 
+    testWidgets('a recognized pasted sender still needs explicit review', (
+      tester,
+    ) async {
+      await _pump(tester, page());
+      await _press(tester, 'proof-paste');
+      await tester.enterText(
+        find.byKey(const ValueKey('proof-message')),
+        'From: AT-Money\nYou have sent GHS 1788.00 to MAKOLA TRADING CO. '
+        'Trans ID: 41772093855. Reference: AZ-INV-2001. '
+        'Current balance: GHS 3412.60.',
+      );
+      await tester.pumpAndSettle();
+      await _press(tester, 'proof-read');
+      expect(find.byType(CheckReceiptPage), findsOneWidget);
+      expect(find.textContaining('3412'), findsNothing);
+      expect(sent, isEmpty);
+      await _press(tester, 'receipt-send');
+      final details = sent.single as DetailsProof;
+      expect(details.readFrom, ReadFrom.message);
+      expect(details.network, MomoNetwork.at);
+      expect(details.senderName, isNull);
+      expect(details.senderId, 'AT-Money');
+    });
+
     testWidgets('a pasted message works the same', (tester) async {
       await _pump(tester, page());
       await _press(tester, 'proof-paste');
