@@ -21,7 +21,6 @@ const _allowed = <String, String>{
       'the seats around the wheel, which say their names aloud',
   // Still to raise: these pages are being changed elsewhere.
   'lib/screens/friends/friends_hub_screen.dart': 'to do',
-  'lib/screens/group_chat/group_chat_screen.dart': 'to do',
   'lib/screens/group_chat/group_create_screen.dart': 'to do',
   'lib/screens/group_chat/group_list_screen.dart': 'to do',
   'lib/screens/group_chat/group_profile_screen.dart': 'to do',

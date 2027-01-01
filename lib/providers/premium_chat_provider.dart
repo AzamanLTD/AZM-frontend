@@ -101,6 +101,20 @@ enum FoundMessage {
 
 // ── State ─────────────────────────────────────────────────────────────────
 class PremiumChatState {
+  /// Null means the target may still be on an older page. A message past
+  /// its deadline is unavailable even before the next cleanup sweep.
+  FoundMessage? loadedTarget(String id) {
+    if (id.isEmpty) return FoundMessage.gone;
+    for (final message in messages) {
+      if (message.id == id || message.localId == id) {
+        return message.isDeleted || message.isExpired
+            ? FoundMessage.gone
+            : FoundMessage.here;
+      }
+    }
+    return null;
+  }
+
   final List<ChatMessage> messages; // newest-first in memory, rendered reversed
   final bool isLoading;
   final bool hasMore;
@@ -1280,10 +1294,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         await stream.firstWhere((s) => !s.isLoading, orElse: () => state);
       }
       if (!mounted) return FoundMessage.gone;
-      final here = state.messages.where((m) => m.id == id || m.localId == id);
-      if (here.isNotEmpty) {
-        return here.first.isDeleted ? FoundMessage.gone : FoundMessage.here;
-      }
+      final loaded = state.loadedTarget(id);
+      if (loaded != null) return loaded;
       if (state.errorMessage != null) return FoundMessage.notRead;
       if (!state.hasMore || page >= _farthestBack) return FoundMessage.gone;
       // Opened a moment ago: the newest page comes first.

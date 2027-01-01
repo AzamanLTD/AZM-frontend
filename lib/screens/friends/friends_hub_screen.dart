@@ -32,6 +32,7 @@ import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/theme/motion_tokens.dart';
@@ -672,17 +673,17 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     Widget? people,
   }) {
     final actions = _visibleActions();
+    final motion = AzControlMotion.of(context, ref);
     return LayoutBuilder(
       builder: (context, box) {
         final start = (box.maxWidth * .32).clamp(110.0, 140.0);
         final end = people == null ? 6.0 : 52.0;
         return TweenAnimationBuilder<double>(
           tween: Tween(end: _isSearching ? 1.0 : 0.0),
-          duration: AzMotion.duration(
-            context,
-            const Duration(milliseconds: 250),
-          ),
-          curve: Curves.easeOutCubic,
+          duration: AzMotion.of(context).travel
+              ? motion.selection
+              : Duration.zero,
+          curve: motion.curve,
           builder: (context, t, _) {
             final left = start + (14 - start) * t;
             final width = 48 + (box.maxWidth - 76) * t;
