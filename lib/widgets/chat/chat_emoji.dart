@@ -29,7 +29,8 @@ double? standaloneEmojiSize(String source) {
   };
 }
 
-const _nativeEmoji = TextStyle(
+/// Shared by single-glyph controls and mixed text in stories and chats.
+const nativeEmojiStyle = TextStyle(
   fontFamily: 'Apple Color Emoji',
   fontFamilyFallback: ['Noto Color Emoji', 'Segoe UI Emoji'],
   fontWeight: FontWeight.normal,
@@ -48,7 +49,10 @@ TextSpan chatGlyphs(String source) {
         spans.add(TextSpan(text: source.substring(start, offset)));
       }
       spans.add(
-        TextSpan(text: cluster == '❤' ? '❤️' : cluster, style: _nativeEmoji),
+        TextSpan(
+          text: cluster == '❤' ? '❤️' : cluster,
+          style: nativeEmojiStyle,
+        ),
       );
       start = offset + cluster.length;
     }
@@ -114,7 +118,7 @@ class PersonNameController extends TextEditingController {
         for (final cluster in text.characters)
           TextSpan(
             text: cluster,
-            style: _colour(cluster) ? _nativeEmoji : null,
+            style: _colour(cluster) ? nativeEmojiStyle : null,
           ),
       ],
     );

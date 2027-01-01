@@ -436,6 +436,35 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         friendSearch == FriendSearch.server;
   }
 
+  /// A story checks the accepted friendship, peer and both privacy flags
+  /// again over HTTP before sending. Losing the socket invalidates search,
+  /// but must not force a previously ordinary chat to be opened just to
+  /// perform that check. A connection change during the check cancels it.
+  /// This guard is a local veto only, never permission to send by itself.
+  bool Function() guardStoryReply() {
+    if (AppConfig.demoMode) return guardFriendSearch();
+    final connection = _connection;
+    bool current() {
+      if (!mounted ||
+          _connection != connection ||
+          !_direct ||
+          _denied ||
+          !_sameSession ||
+          _privateOnly ||
+          _privatePending) {
+        return false;
+      }
+      final auth = _ref.read(authProvider);
+      return auth.user?.id == _myUserId &&
+          auth.isAuthenticated &&
+          !auth.sessionUnconfirmed &&
+          _ordinarySearchConfirmed;
+    }
+
+    final allowed = current();
+    return () => allowed && current();
+  }
+
   bool get _canSendOrdinary =>
       !_direct || (_sameSession && _modeKnown && !_privateOnly && !_denied);
 

@@ -900,6 +900,8 @@ final List<DemoScreen> demoPushedCatalog = <DemoScreen>[
 /// a model object that only the screen that opens them can build; they are
 /// shown through that screen in demo. A retired screen says so instead.
 const Map<String, String> demoPushedNotListed = <String, String>{
+  'identity_setup_screen.dart':
+      'Opens on /onboarding only for pending provider registrations. Demo accounts must never start a phone challenge.',
   // The conversational sign-up was retired from the launch flow: /welcome now
   // goes to sign-in, so neither members nor the demo can open this screen.
   'conversation_screen.dart': 'Retired sign-up; /welcome opens sign-in.',

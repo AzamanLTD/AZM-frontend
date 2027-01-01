@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:azaman/screens/friends/friend_chat_gate.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -234,6 +235,14 @@ void main() {
       expect(find.text('Private draft'), findsOneWidget);
       expect(find.text('Reply sent'), findsNothing);
       expect(find.text('Reaction sent'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('story-private-chat')));
+      await settle(tester);
+      expect(
+        tester.widget<FriendChatGate>(find.byType(FriendChatGate)).friendshipId,
+        'friendship',
+      );
+      expect(api.sent, isEmpty);
+      expect(heard, isEmpty);
     });
   }
 
@@ -319,6 +328,49 @@ void main() {
     expect(find.text('A reply'), findsOneWidget);
   });
 
+  testWidgets('a story rechecks a disconnected chat without opening it', (
+    tester,
+  ) async {
+    final socket = prepareChat();
+    await open(tester, [_story('1')]);
+    final container = ProviderScope.containerOf(
+      tester.element(field),
+      listen: false,
+    );
+    final thread = premiumChatProvider(
+      const ChatContextParams(
+        context: ChatContext.friend,
+        contextId: 'friendship',
+      ),
+    );
+    final keep = container.listen(thread, (_, _) {});
+    await settle(tester);
+    final chat = container.read(thread.notifier);
+    expect(chat.friendSearch, FriendSearch.server);
+    socket.connected = false;
+    socket.receive('disconnect');
+    expect(chat.friendSearch, FriendSearch.unavailable);
+    await write(tester, 'After a dropped connection');
+    api.history['encryptionPending'] = true;
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.sent, isEmpty);
+    expect(find.text('After a dropped connection'), findsOneWidget);
+    expect(
+      find.text('Open your private conversation to reply.'),
+      findsOneWidget,
+    );
+    api.history['encryptionPending'] = false;
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.reads, hasLength(4));
+    expect(api.sent.single.$2['text'], 'After a dropped connection');
+    expect(chat.friendSearch, FriendSearch.unavailable);
+    keep.close();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  });
+
   testWidgets('a live lock overrides an ordinary response still in flight', (
     tester,
   ) async {
@@ -354,6 +406,7 @@ void main() {
     await settle(tester);
     expect(api.sent, isEmpty);
     expect(find.text('Local lock'), findsOneWidget);
+    expect(find.byKey(const ValueKey('story-private-chat')), findsOneWidget);
     keep.close();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 1));

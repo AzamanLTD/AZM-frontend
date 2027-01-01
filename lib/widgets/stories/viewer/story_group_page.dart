@@ -10,6 +10,7 @@
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/visual/az_vertical_art.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:cached_network_image/cached_network_image.dart';
@@ -806,7 +807,7 @@ class _StoryGroupPageState extends ConsumerState<StoryGroupPage>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
+                                  personLabel(
                                     widget.group.authorUsername,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -1240,7 +1241,7 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
                 MediaQuery.sizeOf(context).height * _revealMaxViewportFraction,
           ),
           child: SingleChildScrollView(
-            child: Text(widget.caption, style: style),
+            child: personLabel(widget.caption, style: style),
           ),
         ),
       );
@@ -1254,7 +1255,7 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
           AzSpace.xl,
           AzSpace.sm,
         ),
-        child: Text(widget.caption, style: style),
+        child: personLabel(widget.caption, style: style),
       );
     }
 
@@ -1270,7 +1271,7 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
+            personLabel(
               widget.caption,
               style: style,
               maxLines: 3,
@@ -1299,7 +1300,7 @@ class _StoryCaptionBlockState extends State<_StoryCaptionBlock> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(widget.caption, style: style),
+              personLabel(widget.caption, style: style),
               _affordance('Show less', HugeIconsStroke.arrowUp01, () {
                 setState(() => _expanded = false);
                 widget.onResume();

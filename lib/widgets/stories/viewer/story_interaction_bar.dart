@@ -14,6 +14,9 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/screens/friends/friend_chat_gate.dart';
+import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -25,6 +28,7 @@ import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/widgets/chat/conversation_cues.dart';
 import 'package:azaman/services/story_actions.dart';
 import 'package:azaman/theme/az_radius.dart';
+import 'package:azaman/widgets/az_action_reveal.dart';
 import 'package:azaman/theme/az_space.dart';
 import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -88,7 +92,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
   late final StoryDraft _draft = ref
       .read(storyDraftsProvider)
       .putIfAbsent(widget.story.id, StoryDraft.new);
-  late final _words = TextEditingController(text: _draft.text);
+  late final _words = PersonNameController(text: _draft.text);
   final _focus = FocusNode();
   bool _sending = false;
   bool _retired = false;
@@ -96,6 +100,22 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
   /// Why the last send did not happen. Beside the field, because the keyboard
   /// covers the place where short messages appear.
   String? _problem;
+  String? _privateChat;
+
+  void _openPrivate(String id) {
+    final auth = ref.read(authProvider);
+    if (_retired ||
+        !cueMemberUnchanged ||
+        !auth.isAuthenticated ||
+        auth.sessionUnconfirmed ||
+        _sending ||
+        id != _privateChat) {
+      return;
+    }
+    // Never put the story draft in navigation state or send it automatically.
+    _focus.unfocus();
+    pushWithVerticalTransition<void>(context, FriendChatGate(friendshipId: id));
+  }
 
   @override
   void initState() {
@@ -136,6 +156,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       return;
     }
     bool Function()? openChat;
+    String? locallyPrivate;
     bool allowed(String? friendship) {
       if (!mounted ||
           _retired ||
@@ -158,7 +179,12 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
         ChatContextParams(context: ChatContext.friend, contextId: friendship),
       );
       if (ref.exists(thread)) {
-        openChat ??= ref.read(thread.notifier).guardFriendSearch();
+        final chat = ref.read(thread.notifier);
+        if (chat.encryptionRequired || chat.privateTextPending) {
+          locallyPrivate = friendship;
+          return false;
+        }
+        openChat ??= chat.guardStoryReply();
       }
       return openChat?.call() ?? true;
     }
@@ -176,6 +202,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
     setState(() {
       _sending = true;
       _problem = null;
+      _privateChat = null;
     });
     AzamanHaptics.selection();
     final retry = draft._unconfirmed?.content == content;
@@ -215,7 +242,12 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       }
     } on StoryActionFailure catch (e) {
       if (mounted && !_retired && cueMemberUnchanged) {
-        setState(() => _problem = e.message);
+        setState(() {
+          _privateChat = e.privateChat ?? locallyPrivate;
+          _problem = _privateChat == null
+              ? e.message
+              : 'Open your private conversation to reply.';
+        });
       }
     } finally {
       finishSendCue(
@@ -242,7 +274,25 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (_problem != null)
+          if (_privateChat case final id?)
+            Semantics(
+              liveRegion: true,
+              child: TextButton(
+                key: const ValueKey('story-private-chat'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  foregroundColor: Colors.white,
+                  backgroundColor: Colors.black54,
+                ),
+                onPressed: () => _openPrivate(id),
+                child: Text(
+                  _problem!,
+                  key: const ValueKey('story-reply-problem'),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          else if (_problem != null)
             Padding(
               padding: const EdgeInsets.only(bottom: AzSpace.sm),
               child: Semantics(
@@ -257,7 +307,12 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
                 ),
               ),
             ),
-          if (_focus.hasFocus) _reactions(),
+          if (_focus.hasFocus)
+            StoryReactionTray(
+              onReact: _sending
+                  ? null
+                  : (emoji) => _send(emoji, reaction: true),
+            ),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -270,36 +325,6 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       ),
     );
   }
-
-  Widget _reactions() => Padding(
-    padding: const EdgeInsets.only(bottom: AzSpace.sm),
-    child: Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        for (final (emoji, name) in kStoryReactions)
-          Semantics(
-            button: true,
-            label: 'React with $name',
-            excludeSemantics: true,
-            child: InkResponse(
-              key: ValueKey('story-react-$name'),
-              radius: 28,
-              onTap: _sending ? null : () => _send(emoji, reaction: true),
-              child: SizedBox.square(
-                dimension: 48,
-                child: Center(
-                  child: Text(
-                    emoji,
-                    textScaler: TextScaler.noScaling,
-                    style: const TextStyle(fontSize: 28),
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
-    ),
-  );
 
   Widget _field() => DecoratedBox(
     decoration: BoxDecoration(
@@ -367,4 +392,50 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       );
     },
   );
+}
+
+/// A single entrance for the whole row. Rebuilding during a send does not
+/// replay it, and the tap targets remain full-sized during the transition.
+class StoryReactionTray extends StatelessWidget {
+  const StoryReactionTray({super.key, required this.onReact});
+
+  final ValueChanged<String>? onReact;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Padding(
+      padding: const EdgeInsets.only(bottom: AzSpace.sm),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          for (final (emoji, name) in kStoryReactions)
+            Semantics(
+              button: true,
+              label: 'React with $name',
+              excludeSemantics: true,
+              child: InkResponse(
+                key: ValueKey('story-react-$name'),
+                radius: 28,
+                onTap: onReact == null ? null : () => onReact!(emoji),
+                child: SizedBox.square(
+                  dimension: 48,
+                  child: Center(
+                    child: Text(
+                      emoji,
+                      textScaler: TextScaler.noScaling,
+                      style: nativeEmojiStyle.copyWith(fontSize: 28),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    return AzActionReveal(
+      transformKey: const ValueKey('story-reactions-entrance'),
+      child: row,
+    );
+  }
 }

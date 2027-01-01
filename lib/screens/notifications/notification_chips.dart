@@ -4,6 +4,10 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'package:azaman/visual/az_tier.dart';
+import 'package:azaman/widgets/inbox/inbox_action_pills.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/activity/activity_widgets.dart'
@@ -37,67 +41,115 @@ class NotificationChips extends ConsumerWidget {
     final solid = dark ? Colors.white : const Color(0xFF0B1220);
     final onSolid = dark ? const Color(0xFF0B1220) : Colors.white;
 
+    final tokens = AzMotion.tokens(context);
+    final tier = azTierOf(context, ref);
+    final duration = switch (tier) {
+      AzTier.still => Duration.zero,
+      AzTier.lite => tokens.fast,
+      AzTier.full => tokens.base,
+    };
     Widget chip(NotificationGroup group, int count) {
       final on = group == selected;
+      final (icon, color) = switch (group) {
+        NotificationGroup.all => (
+          HugeIconsSolid.notification01,
+          const Color(0xFF475569),
+        ),
+        NotificationGroup.orders => (
+          HugeIconsSolid.shoppingBag01,
+          InboxAction.request.color,
+        ),
+        NotificationGroup.money => (
+          InboxAction.send.icon,
+          InboxAction.send.color,
+        ),
+        NotificationGroup.people => (
+          InboxAction.group.icon,
+          InboxAction.group.color,
+        ),
+        NotificationGroup.security => (
+          HugeIconsSolid.shield01,
+          const Color(0xFF0F766E),
+        ),
+        NotificationGroup.updates => (
+          HugeIconsSolid.informationCircle,
+          InboxAction.scan.color,
+        ),
+        NotificationGroup.business => (
+          HugeIconsSolid.store01,
+          InboxAction.ticket.color,
+        ),
+      };
+      void select() {
+        AzamanHaptics.toggle();
+        onSelect(group);
+      }
+
       return Semantics(
         button: true,
         selected: on,
         label: count > 0 ? '${group.label}, $count' : group.label,
+        onTap: select,
         excludeSemantics: true,
         child: ScaleTap(
           key: ValueKey('notification-chip-${group.name}'),
-          onTap: () {
-            AzamanHaptics.toggle();
-            onSelect(group);
-          },
-          // The whole 48 is the target; the chip itself is 38.
-          child: ColoredBox(
-            color: Colors.transparent,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: AnimatedContainer(
-                duration: AzMotion.duration(
-                  context,
-                  const Duration(milliseconds: 180),
-                ),
-                constraints: const BoxConstraints(minHeight: 38),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 15,
-                  vertical: 6,
-                ),
-                decoration: ShapeDecoration(
-                  color: on ? solid : paper,
-                  shape: activitySquircle(38),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      group.label,
-                      style: TextStyle(
-                        color: on ? onSolid : ink.primary,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        decoration: TextDecoration.none,
-                      ),
+          onTap: select,
+          scaleDown: tier == AzTier.full ? 0.97 : 1,
+          child: AnimatedContainer(
+            duration: duration,
+            curve: tokens.decelerate,
+            constraints: const BoxConstraints(
+              minHeight: InboxActionPills.height,
+            ),
+            padding: const EdgeInsets.fromLTRB(6, 6, 16, 6),
+            decoration: BoxDecoration(
+              color: on ? solid : paper,
+              borderRadius: BorderRadius.circular(100),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AnimatedScale(
+                  scale: on || tier == AzTier.still ? 1 : 0.92,
+                  duration: duration,
+                  curve: tokens.decelerate,
+                  child: Container(
+                    key: ValueKey('notification-chip-disc-${group.name}'),
+                    width: InboxActionPills.iconDisc,
+                    height: InboxActionPills.iconDisc,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
                     ),
-                    if (count > 0) ...[
-                      const SizedBox(width: 6),
-                      Text(
-                        '$count',
-                        key: ValueKey('notification-chip-count-${group.name}'),
-                        style: TextStyle(
-                          color: on ? onSolid : ink.secondary,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                          decoration: TextDecoration.none,
-                        ),
-                      ),
-                    ],
-                  ],
+                    alignment: Alignment.center,
+                    child: Icon(icon, color: Colors.white, size: 20),
+                  ),
                 ),
-              ),
+                const SizedBox(width: 10),
+                Text(
+                  group.label,
+                  style: TextStyle(
+                    color: on ? onSolid : ink.primary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.none,
+                  ),
+                ),
+                if (count > 0) ...[
+                  const SizedBox(width: 6),
+                  Text(
+                    '$count',
+                    key: ValueKey('notification-chip-count-${group.name}'),
+                    style: TextStyle(
+                      color: on ? onSolid : ink.secondary,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      decoration: TextDecoration.none,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ),

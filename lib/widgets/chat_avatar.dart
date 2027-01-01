@@ -134,7 +134,7 @@ class ChatAvatar extends StatelessWidget {
   }
 
   Widget _initialsWidget(String name, double size) {
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final initial = name.isNotEmpty ? name.characters.first.toUpperCase() : '?';
     final calm = fallbackFill != null && fallbackInk != null;
     final text = Center(
       child: Text(

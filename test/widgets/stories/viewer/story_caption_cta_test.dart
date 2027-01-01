@@ -406,6 +406,25 @@ void main() {
     handle.dispose();
   });
 
+  testWidgets('a plain heart in a story caption uses the colour emoji face', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _host([
+        _group([_item('s0', caption: 'Love \u2764')]),
+      ]),
+    );
+    await _openViewer(tester);
+    await tester.pump(const Duration(milliseconds: 16));
+    final rich = tester.widget<Text>(find.text('Love \u2764\uFE0F'));
+    final span = rich.textSpan! as TextSpan;
+    expect(
+      span.children!.last.style?.fontFamilyFallback,
+      contains('Noto Color Emoji'),
+    );
+    expect(rich.semanticsLabel, 'Love \u2764');
+  });
+
   testWidgets('short captions (≤ ~20 words) show the whole text with NO '
       'See more affordance', (tester) async {
     tester.view.physicalSize = const Size(390, 844);

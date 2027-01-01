@@ -22,7 +22,8 @@ import 'package:azaman/services/api_client.dart';
 
 /// A step that did not happen, in words for the person.
 class StoryActionFailure implements Exception {
-  const StoryActionFailure(this.message);
+  const StoryActionFailure(this.message, {this.privateChat});
+  final String? privateChat;
   final String message;
 
   @override
@@ -109,10 +110,11 @@ class StoryActions {
   }
 
   static const _checkReply = StoryActionFailure(
-    'Could not check this chat. Open the chat before replying.',
+    'Could not verify this chat. Check your connection and try again here.',
   );
-  static const _privateReply = StoryActionFailure(
+  static StoryActionFailure _privateReply(String id) => StoryActionFailure(
     'Open your private conversation to reply.',
+    privateChat: id,
   );
 
   // Opening the story does not prove we are still friends. Check the
@@ -159,7 +161,7 @@ class StoryActions {
       // the mode, even if this conversation has no messages yet.
       if (page['encryptionRequired'] == true ||
           page['encryptionPending'] == true) {
-        throw _privateReply;
+        throw _privateReply(id);
       }
       if (page['encryptionRequired'] != false ||
           page['encryptionPending'] != false) {
@@ -169,7 +171,7 @@ class StoryActions {
         if (row is! Map || row['friendshipId'] != id) throw _checkReply;
         final metadata = row['metadata'];
         if (metadata is Map && metadata.containsKey('e2ee')) {
-          throw _privateReply;
+          throw _privateReply(id);
         }
       }
       return id;
@@ -231,6 +233,9 @@ class StoryActions {
         }
       }
     } on ApiException catch (e) {
+      if (e.statusCode == 409 && e.code == 'E2EE_REQUIRED') {
+        throw _privateReply(chat);
+      }
       if (e.code != null && e.statusCode < 500) {
         throw StoryActionFailure(e.message);
       }

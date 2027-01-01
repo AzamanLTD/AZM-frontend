@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/widgets/az_action_reveal.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/chat_drafts.dart';
@@ -42,7 +44,8 @@ import 'package:azaman/widgets/group_chat/group_note_line.dart';
 import 'package:azaman/widgets/group_chat/group_mentions.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_message.dart';
-import 'package:azaman/widgets/az_squircle.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
+import 'package:azaman/utils/person_name.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 class GroupChatScreen extends ConsumerStatefulWidget {
@@ -123,6 +126,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      // A notification can open a group before the inbox loads local names.
+      if (_myUserId != null && ref.read(authProvider).user?.id == _myUserId) {
+        final contacts = ref.read(friendProvider);
+        if (!contacts.friendsRead &&
+            contacts.friends.isEmpty &&
+            !contacts.isLoading) {
+          unawaited(contacts.fetchFriends());
+        }
+      }
       _notices = ref
           .read(
             premiumChatProvider(
@@ -447,6 +459,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
             group?.id == widget.groupId
         ? GroupMentions.index(group!.members)
         : const <String, DateTime>{};
+    final people = handles.isEmpty
+        ? const <String, MentionPerson>{}
+        : GroupMentions.profiles(
+            group!.members,
+            handles,
+            ref.watch(mentionContactsProvider),
+          );
+    MentionPerson? profile(GroupMember m) =>
+        people[PersonName.handle(m.username).toLowerCase()];
     final reactionNames = <int, String>{
       if (currentMember != null &&
           currentMember == _myUserId &&
@@ -738,6 +759,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                       onBlock: _block,
                                       canBlock: _canBlock,
                                       child: GroupMentions(
+                                        people: people,
                                         handles:
                                             msg.forwardedFromUser == null &&
                                                 !msg.isDeleted &&
@@ -862,99 +884,90 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                           (m) =>
                               m.removedAt == null &&
                               '${m.userId}' != _myUserId &&
-                              (m.username ?? '').isNotEmpty &&
-                              '${m.name} ${m.username}'.toLowerCase().contains(
-                                _mentionFilter,
-                              ),
+                              profile(m) != null &&
+                              '${profile(m)!.name} ${m.name} ${m.username}'
+                                  .toLowerCase()
+                                  .contains(_mentionFilter),
                         )
                         .take(5)
                         .toList();
                     if (filtered.isEmpty) return const SizedBox();
-                    return Container(
-                      margin: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 4,
-                      ),
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      decoration: BoxDecoration(
-                        color: tone.incomingFill,
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: filtered
-                            .map(
-                              (m) => InkWell(
-                                onTap: () => _insertMention(m.username!),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 8,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      AzSquircle(
-                                        side: 26,
-                                        color: colors.accent.withValues(
-                                          alpha: 0.15,
+                    return AzActionReveal(
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 4,
+                        ),
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        decoration: BoxDecoration(
+                          color: tone.incomingFill,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: filtered
+                              .map(
+                                (m) => InkWell(
+                                  onTap: () => _insertMention(m.username!),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 8,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        ChatAvatar(
+                                          name: profile(m)!.name,
+                                          imageUrl: profile(m)!.photo,
+                                          size: 32,
                                         ),
-                                        child: Text(
-                                          m.name!.characters.first
-                                              .toUpperCase(),
-                                          style: TextStyle(
-                                            color: colors.accent,
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w800,
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: NameWithTeamBadge(
+                                            badge: m.badge,
+                                            ink: tone.incomingInk,
+                                            paper: tone.incomingFill,
+                                            name: personLabel(
+                                              profile(m)!.name,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                color: colors.textPrimary,
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                      Expanded(
-                                        child: NameWithTeamBadge(
-                                          badge: m.badge,
-                                          ink: tone.incomingInk,
-                                          paper: tone.incomingFill,
-                                          name: Text(
-                                            m.name!,
+                                        const SizedBox(width: 8),
+                                        // What the tap writes.
+                                        Flexible(
+                                          child: Text(
+                                            '@${m.username}',
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
-                                              color: colors.textPrimary,
-                                              fontSize: 12.5,
-                                              fontWeight: FontWeight.w700,
+                                              color: tone.incomingInk
+                                                  .withValues(alpha: 0.7),
+                                              fontSize: 12,
                                             ),
                                           ),
                                         ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      // What the tap writes.
-                                      Flexible(
-                                        child: Text(
-                                          '@${m.username}',
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
+                                        if (m.role == 'ADMIN') ...[
+                                          const SizedBox(width: 8),
+                                          GroupAdminMark(
                                             color: tone.incomingInk.withValues(
                                               alpha: 0.7,
                                             ),
-                                            fontSize: 12,
                                           ),
-                                        ),
-                                      ),
-                                      if (m.role == 'ADMIN') ...[
-                                        const SizedBox(width: 8),
-                                        GroupAdminMark(
-                                          color: tone.incomingInk.withValues(
-                                            alpha: 0.7,
-                                          ),
-                                        ),
+                                        ],
                                       ],
-                                    ],
+                                    ),
                                   ),
                                 ),
-                              ),
-                            )
-                            .toList(),
+                              )
+                              .toList(),
+                        ),
                       ),
                     );
                   },

@@ -11,6 +11,7 @@
 // =============================================================================
 
 import 'package:flutter/material.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/experience/gateways/az_gateway_result.dart';
@@ -111,7 +112,7 @@ class _ReactionChip extends ConsumerWidget {
           color: Colors.white.withValues(alpha: 0.08),
           borderRadius: BorderRadius.circular(999),
         ),
-        child: Text(emoji, style: const TextStyle(fontSize: 28)),
+        child: Text(emoji, style: nativeEmojiStyle.copyWith(fontSize: 28)),
       ),
     );
   }
