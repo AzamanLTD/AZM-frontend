@@ -185,9 +185,8 @@ Future<bool> addStoreProductToCart(
     messenger
       ?..hideCurrentSnackBar()
       ..showSnackBar(
-        azMessage(
-          '${product.name} added to your cart',
-          persist: false,
+        azCartAdded(
+          product.name,
           action: router == null
               ? null
               : SnackBarAction(

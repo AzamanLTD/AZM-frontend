@@ -10,8 +10,8 @@
 //   ScaffoldMessenger.of(context).showSnackBar(azMessage('Saved'));
 //   ... azMessage('Could not save', kind: AzMessageKind.problem)
 //
-// It stays four seconds, or longer when a caller asks for longer. It never
-// stays shorter: two seconds is too little to read a sentence.
+// It stays four seconds, or longer when a caller asks for longer. Ordinary messages never
+// stay shorter: two seconds is too little to read a sentence.
 // =============================================================================
 
 import 'package:flutter/material.dart';
@@ -42,13 +42,39 @@ SnackBar azMessage(
   SnackBarAction? action,
   bool? persist,
   Duration stay = kAzMessageStay,
+}) => _messageBar(
+  text,
+  key: key,
+  kind: kind,
+  action: action,
+  persist: persist,
+  duration: stay < kAzMessageStay ? kAzMessageStay : stay,
+);
+
+/// Brief acknowledgement over the bag, which remains available after dismissal.
+SnackBar azCartAdded(String productName, {SnackBarAction? action}) =>
+    _messageBar(
+      '$productName added to your cart',
+      kind: AzMessageKind.plain,
+      action: action,
+      persist: false,
+      duration: const Duration(seconds: 2),
+    );
+
+SnackBar _messageBar(
+  String text, {
+  Key? key,
+  required AzMessageKind kind,
+  SnackBarAction? action,
+  bool? persist,
+  required Duration duration,
 }) => SnackBar(
   key: key,
   behavior: SnackBarBehavior.floating,
   shape: RoundedRectangleBorder(
     borderRadius: BorderRadius.circular(AzRadius.lg),
   ),
-  duration: stay < kAzMessageStay ? kAzMessageStay : stay,
+  duration: duration,
   action: action,
   persist: persist,
   content: AzMessageLine(text, kind: kind),
