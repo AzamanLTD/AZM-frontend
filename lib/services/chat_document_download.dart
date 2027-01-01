@@ -350,7 +350,7 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
     Completer<void> stop, {
     String? tag,
     int? offset,
-  }) {
+  }) async {
     final request = http.AbortableRequest('GET', uri, abortTrigger: stop.future)
       ..followRedirects = false
       ..headers['Accept-Encoding'] = 'identity';
@@ -359,10 +359,22 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       request.headers['If-Range'] = tag;
       request.headers['If-Match'] = tag;
     }
-    return Future.any<http.StreamedResponse>([
+    final response = await Future.any<http.StreamedResponse>([
       client.send(request),
       stop.future.then<http.StreamedResponse>((_) => throw const _Cancelled()),
     ]).timeout(_timeout);
+    // Some hosts serve an error page with a successful status. Reject it
+    // before copying either a full document or a resumed range. Raw storage
+    // may omit the type or use a generic binary type for a valid document.
+    final type = response.headers['content-type']
+        ?.split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    if (type == 'text/html' || type == 'application/xhtml+xml') {
+      throw const _Problem('Download failed. Try again.');
+    }
+    return response;
   }
 
   Future<String?> _attempt(

@@ -330,6 +330,7 @@ void main() {
       String contentRange = range,
       int length = 2,
       String encoding = 'identity',
+      String? contentType,
       List<int> data = const [8, 9],
     }) => http.StreamedResponse(
       Stream.value(data),
@@ -339,6 +340,7 @@ void main() {
         'etag': validator,
         'content-range': contentRange,
         'content-encoding': encoding,
+        if (contentType != null) 'content-type': contentType,
       },
     );
 
@@ -394,6 +396,8 @@ void main() {
           tail(contentRange: 'bytes $prefix-${total - 1}/*'),
           tail(length: 3),
           tail(encoding: 'gzip'),
+          tail(contentType: 'text/html; charset=utf-8'),
+          tail(contentType: 'application/xhtml+xml'),
           tail(data: [8]),
           tail(data: [8, 9, 10]),
         ]) {
@@ -530,6 +534,50 @@ void main() {
       downloads = session(null);
       expect(await document().download(), isNull);
       expect(requests, 1);
+    },
+  );
+
+  test(
+    'HTML error pages never publish a document and a binary retry works',
+    () async {
+      final item = downloads.forDocument(
+        url: url,
+        filename: 'report.pdf',
+        messageId: 'm1',
+        expectedBytes: 3,
+      );
+      final published = <String>[];
+      item.addListener(() {
+        final path = item.value.path;
+        if (path != null) published.add(path);
+      });
+      for (final length in <int?>[3, null]) {
+        for (final type in [
+          'Text/HTML ; charset=UTF-8',
+          'Application/XHTML+XML',
+        ]) {
+          final before = requests;
+          respond = () async => http.StreamedResponse(
+            Stream.value('<p>'.codeUnits),
+            200,
+            contentLength: length,
+            headers: {'content-type': type},
+          );
+          expect(await item.download(), isNull);
+          expect(requests, before + 1);
+          expect(item.value.phase, ChatDownloadPhase.failed);
+          expect(published, isEmpty);
+          expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+        }
+      }
+      respond = () async => http.StreamedResponse(
+        Stream.value([1, 2, 3]),
+        200,
+        headers: {'content-type': 'application/octet-stream'},
+      );
+      final path = await item.download();
+      expect(path, isNotNull);
+      expect(published, [path]);
     },
   );
 

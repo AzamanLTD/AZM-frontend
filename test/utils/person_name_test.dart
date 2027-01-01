@@ -1,3 +1,4 @@
+import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
@@ -23,6 +24,34 @@ void main() {
     // Chosen by a person, however it begins.
     expect(PersonName.handle('member_ama'), '@member_ama');
     expect(PersonName.handle(null), '');
+  });
+
+  test('legacy email and generated name never become a public label', () {
+    for (final name in [
+      'ama@example.test',
+      automatic,
+      '@${automatic.toUpperCase()}',
+    ]) {
+      final profile = {'username': automatic, 'displayName': name};
+      expect(PersonName.of(profile), isNull);
+      expect(PersonName.of(profile, nickname: 'Sister ❤️'), 'Sister ❤️');
+      expect(PersonName.of({...profile, 'username': 'akosua'}), 'akosua');
+      expect(User.fromJson({...profile, 'id': '42'}).profileName, isEmpty);
+    }
+    final row = InboxEntry.fromFriend({
+      'friendshipId': 'f1',
+      'username': 'ama@example.test',
+      'friendUsername': automatic,
+      'friend': {
+        'id': 7,
+        'username': automatic,
+        'displayName': 'ama@example.test',
+      },
+    });
+    expect(row.title, 'Unknown');
+    expect(row.otherNames, isEmpty);
+    expect(PersonName.handle('ama@example.test'), isEmpty);
+    expect(PersonName.of({'displayName': 'A @ B'}), 'A @ B');
   });
 
   test('a chat in the list carries the name', () {
