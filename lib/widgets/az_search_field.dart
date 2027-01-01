@@ -18,6 +18,7 @@ class AzSearchField extends StatelessWidget {
     this.fieldKey,
     this.clearKey,
     this.onClear,
+    this.onSubmitted,
   });
 
   final AzTwoTone tone;
@@ -29,6 +30,7 @@ class AzSearchField extends StatelessWidget {
   final Key? fieldKey;
   final Key? clearKey;
   final VoidCallback? onClear;
+  final ValueChanged<String>? onSubmitted;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +46,7 @@ class AzSearchField extends StatelessWidget {
         focusNode: focusNode,
         autofocus: autofocus,
         onChanged: onChanged,
+        onSubmitted: onSubmitted,
         enableSuggestions: false,
         autocorrect: false,
         enableIMEPersonalizedLearning: false,
