@@ -149,6 +149,7 @@ class _CartOfferShop extends _Shop {
   bool lost = false;
   bool stale = false;
   bool expired = false;
+  String deadline = "2099-01-03T23:59:59Z";
   bool shown = true;
 
   @override
@@ -163,7 +164,7 @@ class _CartOfferShop extends _Shop {
       result['cartOffer'] = {
         'id': 'offer-1',
         'offeredTotalGhs': '85.00',
-        'expiresAt': expired ? '2000-01-03T00:00:00Z' : '2099-01-03T23:59:59Z',
+        'expiresAt': expired ? '2000-01-03T00:00:00Z' : deadline,
         'accepted': chosen,
       };
       if (chosen) {
@@ -472,6 +473,29 @@ void main() {
     expect(byKey('order-check-price'), findsOneWidget);
     expect(byKey('order-pay-shop'), findsNothing);
   });
+
+  for (final sameInstant in [false, true]) {
+    testWidgets(
+      'a quoted deadline must still match the reviewed instant (same $sameInstant)',
+      (tester) async {
+        final shop = _CartOfferShop();
+        await _open(tester, shop);
+        shop.deadline = sameInstant
+            ? '2099-01-04T00:59:59+01:00'
+            : '2099-01-02T23:59:59Z';
+        await tapKey(tester, 'cart-offer-accept');
+        await tapKey(tester, 'cart-checkout');
+        expect(
+          byKey('cart-direct-review'),
+          sameInstant ? findsOneWidget : findsNothing,
+        );
+        if (!sameInstant) {
+          expect(find.textContaining('could not be confirmed'), findsOneWidget);
+        }
+        expect(shop.orders, isEmpty);
+      },
+    );
+  }
 
   for (final lost in [false, true]) {
     testWidgets(
