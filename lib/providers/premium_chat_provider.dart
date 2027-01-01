@@ -117,6 +117,7 @@ class PremiumChatState {
 
   final List<ChatMessage> messages; // newest-first in memory, rendered reversed
   final bool isLoading;
+  final bool readingPhone;
   final bool hasMore;
   final bool isSending;
   final String? errorMessage;
@@ -138,6 +139,7 @@ class PremiumChatState {
   const PremiumChatState({
     this.messages = const [],
     this.isLoading = false,
+    this.readingPhone = false,
     this.hasMore = true,
     this.isSending = false,
     this.errorMessage,
@@ -161,6 +163,7 @@ class PremiumChatState {
   PremiumChatState copyWith({
     List<ChatMessage>? messages,
     bool? isLoading,
+    bool? readingPhone,
     bool? hasMore,
     bool? isSending,
     String? errorMessage,
@@ -174,6 +177,9 @@ class PremiumChatState {
   }) => PremiumChatState(
     messages: messages ?? this.messages,
     isLoading: isLoading ?? this.isLoading,
+    readingPhone: isLoading == false
+        ? false
+        : readingPhone ?? this.readingPhone,
     hasMore: hasMore ?? this.hasMore,
     isSending: isSending ?? this.isSending,
     // Kept until the next read: an event in the meantime does not turn a
@@ -1334,14 +1340,27 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     }
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
-    state = state.copyWith(isLoading: true, clearError: true);
+    final checkingPhone =
+        _direct && !loadMore && state.messages.isEmpty && _syncedTo == null;
+    state = state.copyWith(
+      isLoading: true,
+      readingPhone: checkingPhone,
+      clearError: true,
+    );
     final modeConnection = _connection;
     final epoch = _historyEpoch;
     final changes = _changes;
     // Read the phone and the server concurrently. Only the server confirms
     // membership, encryption mode, pagination and send permissions.
     final stored = _direct && !loadMore
-        ? _showStoredPage(changes, epoch)
+        ? _showStoredPage(changes, epoch).whenComplete(() {
+            if (checkingPhone &&
+                mounted &&
+                _historyEpoch == epoch &&
+                state.readingPhone) {
+              state = state.copyWith(readingPhone: false);
+            }
+          })
         : null;
     final page = loadMore ? _nextFriendPage : 1;
     if (!loadMore) _gap = false;

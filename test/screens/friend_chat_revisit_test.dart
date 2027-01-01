@@ -43,9 +43,12 @@ void main() {
 
   late ProviderContainer app;
   final screen = GlobalKey<NavigatorState>();
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {DirectHistory? history}) async {
     app = ProviderContainer(
-      overrides: [authProvider.overrideWith((ref) => SignedInMember())],
+      overrides: [
+        authProvider.overrideWith((ref) => SignedInMember()),
+        if (history != null) directHistoryProvider.overrideWithValue(history),
+      ],
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -85,6 +88,33 @@ void main() {
   int reads() => server.requests
       .where((r) => r.contains('/friends/chat/f1/messages'))
       .length;
+
+  testWidgets(
+    'a slow local read has no spinner until the phone confirms an empty history',
+    (t) async {
+      final local = _HeldHistory();
+      final gate = Completer<void>();
+      server.holdHistoryResponse = gate.future;
+      await start(t, history: local);
+      app.read(friendProvider).friends = [
+        {
+          'friendshipId': 'f1',
+          'friend': {'id': friend},
+          'blockedByMe': false,
+        },
+      ];
+      open();
+      await settle(t);
+      expect(find.byType(AzTurning), findsNothing);
+      local.result.complete([]);
+      await settle(t);
+      expect(find.byType(AzTurning), findsOneWidget);
+      gate.complete();
+      await settle(t);
+      expect(text('Message 40'), findsOneWidget);
+      await end(t);
+    },
+  );
 
   testWidgets(
     'a cold opening reads the phone before a delayed server and never waits on a spinner',
@@ -228,4 +258,11 @@ class _Somebody extends AuthProvider {
     _now = _person(id);
     notifyListeners();
   }
+}
+
+class _HeldHistory extends DirectHistory {
+  final result = Completer<List<ChatMessage>>();
+  @override
+  Future<List<ChatMessage>> restore(String user, String thread, String peer) =>
+      result.future;
 }
