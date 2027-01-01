@@ -1,0 +1,27 @@
+name: tmp regen goldens
+on:
+  push:
+    branches: [fix/everyday-interactions]
+    paths: [.github/workflows/tmp-regen-goldens.yml]
+permissions:
+  contents: read
+jobs:
+  regen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test test/goldens/settings/settings_goldens_test.dart --plain-name "chats " --update-goldens
+      - run: flutter test --no-pub --concurrency=1 test/screens/friends/inbox_story_morph_captures_test.dart --update-goldens
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regen-goldens
+          path: |
+            test/goldens/settings/chats_*.png
+            test/goldens/stories/morph_*.png
