@@ -103,6 +103,89 @@ void main() {
     },
   );
   test(
+    'no-signal shift handover reconciles only server-confirmed passes',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final trip = crewTrip();
+      final svc = FakeCrewService([trip]);
+      RideCrewController start(String worker) => RideCrewController(
+        svc,
+        store: PrefsRideCrewStore(account: worker, workplace: 'yard'),
+        now: () => crewNow,
+      );
+      final first = start('first');
+      await first.load();
+      svc.online = false;
+      for (final id in ['b-mother', 'b-2']) {
+        expect((await first.scan(crewPass(id))).pending, isTrue);
+      }
+      first.dispose();
+      final second = start('second');
+      await second.load();
+      expect(second.state.queue, isEmpty);
+      expect(second.state.trips, isEmpty);
+      svc.online = true;
+      svc.trips = [
+        trip.copyWith(
+          passengers: [
+            for (final p in trip.passengers)
+              if (p.bookingId == 'b-mother')
+                p.copyWith(status: 'IN_PROGRESS')
+              else
+                p,
+          ],
+        ),
+      ];
+      await second.load();
+      expect((await second.scan(crewPass('b-mother'))).boarded, isFalse);
+      expect(svc.sent, isEmpty);
+      second.dispose();
+      final recovered = start('first');
+      await recovered.load();
+      expect(svc.sent, ['board:b-2@${crewNow.toUtc().toIso8601String()}']);
+      expect(recovered.state.queue, isEmpty);
+      expect(recovered.state.trips.single.seatsBoarded, 4);
+      recovered.dispose();
+      svc.online = false;
+      final reopened = start('first');
+      await reopened.load();
+      expect(reopened.state.queue, isEmpty);
+      expect(reopened.state.trips.single.seatsBoarded, 4);
+      reopened.dispose();
+    },
+  );
+
+  test(
+    'retry waits for the reconnect manifest before sending a scan',
+    () async {
+      final store = MemoryStore();
+      final first = FakeCrewService([crewTrip()]);
+      final initial = RideCrewController(
+        first,
+        store: store,
+        now: () => crewNow,
+      );
+      await initial.load();
+      first.online = false;
+      await initial.scan(crewPass('b-mother'));
+      initial.dispose();
+      final svc = _Delayed();
+      final next = RideCrewController(svc, store: store, now: () => crewNow);
+      final pending = next.load();
+      await Future<void>.delayed(Duration.zero);
+      expect(next.state.queue, hasLength(1));
+      await next.reconnect();
+      await next.flush();
+      expect(svc.sent, isEmpty);
+      svc.response.complete([crewTrip()]);
+      await pending;
+      expect(svc.sent, hasLength(1));
+      expect(next.state.queue, isEmpty);
+      next.dispose();
+    },
+  );
+
+  test(
     'a late passenger response cannot revive the previous workplace',
     () async {
       final svc = _Delayed();
