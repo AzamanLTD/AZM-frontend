@@ -8,6 +8,30 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:azaman/widgets/profile/az_profile_header.dart';
 
 void main() {
+  testWidgets(
+    'profile names preserve native red hearts and whole initial emoji',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: AzProfileHeader(seed: 7, name: '\u{1f44b} Ama \u2764'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final label = tester.widget<Text>(
+        find.byKey(const ValueKey('profile-name')),
+      );
+      expect(label.textSpan!.toPlainText(), '\u{1f44b} Ama \u2764\ufe0f');
+      expect(label.semanticsLabel, '\u{1f44b} Ama \u2764');
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('icon-only actions carry a semantic label', (tester) async {
     SharedPreferences.setMockInitialValues({});
     final handle = tester.ensureSemantics();

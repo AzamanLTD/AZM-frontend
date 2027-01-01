@@ -20,6 +20,7 @@ ChatMessage _photo({
   String text = '',
   Map<String, dynamic>? metadata,
   String? replyToId,
+  String? forwardedFromUser,
 }) => ChatMessage(
   id: 'p1',
   localId: 'p1',
@@ -33,6 +34,7 @@ ChatMessage _photo({
   mediaType: video ? 'video' : 'image',
   mediaDuration: video ? 77 : null,
   metadata: metadata,
+  forwardedFromUser: forwardedFromUser,
   replyToId: replyToId,
   replyToText: replyToId == null ? null : 'Earlier',
 );
@@ -214,6 +216,31 @@ void main() {
         expect(frame.contains(duration.center), isTrue);
         expect(frame.contains(time.center), isTrue);
         expect(duration.bottom, lessThan(time.top));
+      },
+    );
+
+    testWidgets(
+      'a forwarded photo carries its label on the picture without a frame',
+      (t) async {
+        await t.pumpWidget(
+          _host(
+            PremiumMessageBubble(
+              message: _photo(forwardedFromUser: 'Ama'),
+              myUserId: 1,
+            ),
+          ),
+        );
+        await t.pump(const Duration(milliseconds: 300));
+        final photo = t.getRect(find.byKey(const ValueKey('chat_photo')));
+        expect(photo.contains(t.getCenter(find.text('Forwarded'))), isTrue);
+        final body = t.widget<AnimatedContainer>(
+          find.byKey(const ValueKey('message_bubble_body')),
+        );
+        expect((body.decoration as BoxDecoration).color, Colors.transparent);
+        expect(
+          t.getRect(find.byKey(const ValueKey('message_bubble_body'))),
+          photo,
+        );
       },
     );
 

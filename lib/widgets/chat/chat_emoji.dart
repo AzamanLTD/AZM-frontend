@@ -58,3 +58,31 @@ TextSpan chatGlyphs(String source) {
   if (start < source.length) spans.add(TextSpan(text: source.substring(start)));
   return TextSpan(children: spans);
 }
+
+/// Keep plain names as plain Text so copy and semantics stay unchanged.
+Text personLabel(
+  String name, {
+  Key? key,
+  required TextStyle style,
+  int? maxLines,
+  TextOverflow? overflow,
+}) {
+  final span = chatGlyphs(name);
+  if (span.children == null) {
+    return Text(
+      name,
+      key: key,
+      style: style,
+      maxLines: maxLines,
+      overflow: overflow,
+    );
+  }
+  return Text.rich(
+    span,
+    key: key,
+    style: style,
+    maxLines: maxLines,
+    overflow: overflow,
+    semanticsLabel: name,
+  );
+}

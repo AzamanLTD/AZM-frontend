@@ -36,6 +36,7 @@ import 'package:azaman/screens/notifications/notification_ticket.dart';
 import 'package:azaman/screens/orders/order_tracking_screen.dart'
     show orderTrackingProvider;
 import 'package:azaman/services/socket_service.dart';
+import 'package:azaman/services/notification_action_dispatcher.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -68,6 +69,7 @@ mixin NotificationCenter<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// The one row left open by a swipe; opening another closes it.
   final ValueNotifier<String?> _openRow = ValueNotifier<String?>(null);
   final Set<String> _expanded = {};
+  String? _readingNotice;
   bool _markingAllRead = false;
   bool get markingAllRead => _markingAllRead;
 
@@ -486,7 +488,51 @@ mixin NotificationCenter<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         onAction: (a) => _runner.runAll(entry.items, a),
       );
     }
-    return NotificationRow(
+    final system =
+        NotificationSwipePlanner.kindOf(n) == NotificationKind.system;
+    final details = system && !NotificationSwipePlanner.opensSomething(n);
+    final expanded = details && _readingNotice == n.id;
+    void clear() {
+      AzamanHaptics.warn();
+      ref.read(_pendingClears.notifier).queue(n.id, () {
+        if (mounted) say("Couldn't remove that. It is back in your list.");
+      });
+    }
+
+    Widget action(String text, String button, VoidCallback run) => Material(
+      color: tone.lowerFill,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                text,
+                style: TextStyle(color: tone.lowerSecondaryInk),
+              ),
+            ),
+            TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: tone.lower.textPrimary,
+                minimumSize: const Size(64, 48),
+              ),
+              onPressed: run,
+              child: Text(button),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (system && ref.watch(_pendingClears).contains(n.id)) {
+      return action(
+        'Clearing notification...',
+        'Undo',
+        () => ref.read(_pendingClears.notifier).undo(n.id),
+      );
+    }
+    final row = NotificationRow(
+      expanded: expanded,
       key: ValueKey('notification-${n.id}'),
       notification: n,
       plan: plan,
@@ -497,8 +543,37 @@ mixin NotificationCenter<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       dark: dark,
       now: now,
       openRow: _openRow,
-      onTap: () => openNotification(n),
-      onAction: (a) => _runner.run(n, a),
+      onTap: () {
+        if (!details) {
+          openNotification(n);
+          return;
+        }
+        AzamanHaptics.nav();
+        if (!n.isRead) ref.read(notificationProvider.notifier).markAsRead(n.id);
+        setState(() => _readingNotice = expanded ? null : n.id);
+      },
+      onAction: (a) {
+        if (system && a == NotificationSwipeAction.delete) {
+          clear();
+        } else {
+          _runner.run(n, a);
+        }
+      },
+    );
+    if (!expanded) return row;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        row,
+        action(
+          NotificationSwipePlanner.resolveOpen(n).resolution ==
+                  NotificationActionResolution.unsupportedAction
+              ? 'The linked action is unavailable.'
+              : 'System notice',
+          'Clear',
+          clear,
+        ),
+      ],
     );
   }
 
@@ -697,5 +772,54 @@ class _BusinessCard extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+// The backend soft dismissal is permanent. Keep the undo interval in the
+// session rather than the panel so closing the panel cannot lose the intent.
+// A session change disposes all timers before another user's list is touched.
+final _pendingClears = StateNotifierProvider<_PendingClears, Set<String>>((
+  ref,
+) {
+  ref.watch(
+    authProvider.select(
+      (a) => (a.user?.id, a.sessionUnconfirmed, a.user?.token.isNotEmpty),
+    ),
+  );
+  return _PendingClears(ref);
+});
+
+class _PendingClears extends StateNotifier<Set<String>> {
+  _PendingClears(this.ref) : super(const {});
+  final Ref ref;
+  final Map<String, Timer> _timers = {};
+
+  void queue(String id, VoidCallback onFailure) {
+    if (_timers.containsKey(id)) return;
+    final owner = ref.read(authProvider).user?.id;
+    _timers[id] = Timer(const Duration(seconds: 5), () async {
+      _timers.remove(id);
+      state = {...state}..remove(id);
+      final auth = ref.read(authProvider);
+      if (auth.user?.id != owner || auth.sessionUnconfirmed) return;
+      final ok = await ref
+          .read(notificationProvider.notifier)
+          .deleteNotification(id);
+      if (mounted && !ok) onFailure();
+    });
+    state = {...state, id};
+  }
+
+  void undo(String id) {
+    _timers.remove(id)?.cancel();
+    state = {...state}..remove(id);
+  }
+
+  @override
+  void dispose() {
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    super.dispose();
   }
 }

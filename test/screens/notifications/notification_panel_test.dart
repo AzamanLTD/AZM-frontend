@@ -228,6 +228,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Clear'));
       await tester.pump();
+      expect(find.text('Undo'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
     }
 

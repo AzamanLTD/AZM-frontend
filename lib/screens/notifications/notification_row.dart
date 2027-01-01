@@ -167,11 +167,13 @@ class NotificationRow extends StatelessWidget {
     required this.now,
     required this.onTap,
     required this.onAction,
+    this.expanded = false,
     this.face,
     this.openRow,
   });
 
   final AppNotification notification;
+  final bool expanded;
   final NotificationSwipePlan plan;
 
   /// Primary and secondary text colours of the ground the row sits on.
@@ -206,6 +208,7 @@ class NotificationRow extends StatelessWidget {
       child: Semantics(
         button: true,
         label: spoken,
+        onTap: onTap,
         excludeSemantics: true,
         child: ScaleTap(
           onTap: onTap,
@@ -221,13 +224,14 @@ class NotificationRow extends StatelessWidget {
               photoUrl: face?.photoUrl,
               name: face?.name,
             ),
+            expanded: expanded,
             title: n.title,
             body: n.body,
             unread: unread,
             ink: ink,
             inkSecondary: inkSecondary,
             time: notificationTimeLabel(n.createdAt, now),
-            action: opener?.label,
+            action: expanded ? 'Show less' : opener?.label,
             mark: unread
                 ? _UnreadDot(color: notificationUnreadColor(ground, ink))
                 : null,
@@ -572,10 +576,12 @@ class _RowBody extends StatelessWidget {
     required this.ink,
     required this.inkSecondary,
     required this.time,
+    this.expanded = false,
     this.action,
     this.mark,
   });
 
+  final bool expanded;
   final Color ground;
   final Widget picture;
   final String title;
@@ -608,8 +614,10 @@ class _RowBody extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: expanded ? null : 1,
+                      overflow: expanded
+                          ? TextOverflow.clip
+                          : TextOverflow.ellipsis,
                       style: TextStyle(
                         color: ink,
                         fontSize: 15.5,
@@ -621,8 +629,10 @@ class _RowBody extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       body,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
+                      maxLines: expanded ? null : 2,
+                      overflow: expanded
+                          ? TextOverflow.clip
+                          : TextOverflow.ellipsis,
                       style: TextStyle(
                         color: inkSecondary,
                         fontSize: 13.8,

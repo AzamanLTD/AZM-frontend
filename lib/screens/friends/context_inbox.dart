@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:azaman/widgets/chat/chat_emoji.dart';
+import 'package:azaman/widgets/inbox/inbox_preview.dart';
 import 'package:azaman/business_chats/business_unread.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/marketplace/shop/product_question_screen.dart';
@@ -183,9 +184,15 @@ class ContextInboxState extends ConsumerState<ContextInbox>
     );
   }
 
-  String? _preview(Map row) =>
+  String? _rawPreview(Map row) =>
       (widget.work ? (row['lastMessage']?['text']) : row['lastMessagePreview'])
           ?.toString();
+
+  String? _preview(Map row) {
+    final text = _rawPreview(row);
+    if (text == null) return null;
+    return InboxPreview.of(null, text)?.text(text) ?? text;
+  }
 
   /// The words a row shows are the words it can be found by.
   bool _matches(Map row, String query) => [
@@ -212,7 +219,11 @@ class ContextInboxState extends ConsumerState<ContextInbox>
         name: name,
         imageUrl: widget.work ? person?.avatar : row['logoUrl'] as String?,
       ),
-      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text.rich(
+        chatGlyphs(name),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text.rich(
         chatGlyphs(
           '${widget.work ? business : 'Marketplace'}${preview == null || preview.trim().isEmpty ? '' : ' · $preview'}',

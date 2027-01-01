@@ -1,6 +1,7 @@
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
 import 'package:azaman/services/chat_drafts.dart';
@@ -171,6 +172,46 @@ void main() {
     expect(input(t).text, isEmpty);
     expect(server.posts, hasLength(1));
   });
+
+  for (final room in [false, true]) {
+    chat(
+      'timer text cannot become a saved draft after timer reset (group $room)',
+      (t) async {
+        await open(t, room: room);
+        final key = room ? group : personal;
+        final params = ChatContextParams(
+          context: room ? ChatContext.group : ChatContext.friend,
+          contextId: key.room,
+        );
+        final chat = container.read(premiumChatProvider(params).notifier);
+        final drafts = container.read(chatDraftsProvider);
+        await t.enterText(field, 'Before timer');
+        expect(drafts.read(key)?.text, 'Before timer');
+        chat.setDisappearTimer(60);
+        await settle(t);
+        expect(drafts.read(key), isNull);
+        await t.enterText(field, 'Only here');
+        chat.setDisappearTimer(null);
+        await settle(t);
+        expect(input(t).text, 'Only here');
+        input(t).selection = const TextSelection.collapsed(offset: 2);
+        await t.enterText(field, 'Only here!');
+        expect(drafts.read(key), isNull);
+        await close(t);
+        await open(t, room: room);
+        expect(input(t).text, isEmpty);
+        final reopened = container.read(premiumChatProvider(params).notifier);
+        reopened.setDisappearTimer(60);
+        await settle(t);
+        await t.enterText(field, 'Clear me');
+        reopened.setDisappearTimer(null);
+        await settle(t);
+        await t.enterText(field, '');
+        await t.enterText(field, 'Ordinary again');
+        expect(drafts.read(key)?.text, 'Ordinary again');
+      },
+    );
+  }
 
   chat('a block while away cannot leave a draft behind', (t) async {
     await open(t);

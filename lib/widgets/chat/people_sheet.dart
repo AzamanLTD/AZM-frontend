@@ -34,6 +34,7 @@ import 'package:azaman/theme/az_text.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/qr_profile_popup.dart';
@@ -152,11 +153,15 @@ class _PeopleSheetState extends ConsumerState<PeopleSheet> {
               key: ValueKey('people-$key'),
               onTap: onTap,
               child: Container(
-                height: 78,
+                constraints: const BoxConstraints(minHeight: 78),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 3,
+                  vertical: 10,
+                ),
                 margin: const EdgeInsets.symmetric(horizontal: 4),
                 decoration: ShapeDecoration(
                   color: colors.softSurface,
-                  shape: activitySquircle(26),
+                  shape: azSquircle(78),
                 ),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -165,7 +170,8 @@ class _PeopleSheetState extends ConsumerState<PeopleSheet> {
                     const SizedBox(height: 7),
                     Text(
                       label,
-                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: AzText.bodyS.copyWith(
                         color: colors.textPrimary,

@@ -16,6 +16,7 @@
 // (Send, Message, more); the shape does not.
 // =============================================================================
 
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -240,7 +241,7 @@ class AzProfileHeader extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Flexible(
-                child: Text(
+                child: personLabel(
                   name,
                   key: const ValueKey('profile-name'),
                   maxLines: 1,
@@ -337,11 +338,13 @@ class AzProfileHeader extends ConsumerWidget {
   }
 
   Widget _photo(AzamanColors colors) {
-    final initial = name.trim().isEmpty ? '?' : name.trim()[0].toUpperCase();
+    final initial = name.trim().isEmpty
+        ? '?'
+        : name.trim().characters.first.toUpperCase();
     final monogram = Container(
       color: colors.softSurface,
       alignment: Alignment.center,
-      child: Text(
+      child: personLabel(
         initial,
         style: TextStyle(
           color: colors.textPrimary,
