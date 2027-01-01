@@ -220,8 +220,9 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider.select((t) => t.colors));
     final product = widget.product;
+    final chartGroups = _groups;
     final chartSizes = [
-      for (final g in _groups)
+      for (final g in chartGroups)
         if (g.isVariant)
           for (final option in g.options)
             if (option.bodySize != null) option,
@@ -401,6 +402,17 @@ class _ShopProductPageState extends ConsumerState<ShopProductPage> {
                                 context,
                                 category: category,
                                 sizes: chartSizes,
+                                soldOut: {
+                                  for (final g in chartGroups)
+                                    if (g.isVariant)
+                                      for (final o in g.options)
+                                        if (soldOutSize(
+                                          product,
+                                          g.name,
+                                          o.name,
+                                        ))
+                                          o,
+                                },
                               ),
                               icon: const Icon(HugeIconsStroke.settings02),
                               label: const Text('My sizes'),

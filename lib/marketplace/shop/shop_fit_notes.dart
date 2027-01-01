@@ -137,14 +137,16 @@ Future<void> showShopFitNotes(
   BuildContext context, {
   FitCategory? category,
   List<ProductOption> sizes = const [],
+  Set<ProductOption> soldOut = const {},
 }) => Navigator.of(context).push<void>(
   MaterialPageRoute(
-    builder: (_) => _FitPage(initial: category, sizes: sizes),
+    builder: (_) => _FitPage(initial: category, sizes: sizes, soldOut: soldOut),
   ),
 );
 
 class _FitPage extends ConsumerStatefulWidget {
-  const _FitPage({this.initial, required this.sizes});
+  const _FitPage({this.initial, required this.sizes, required this.soldOut});
+  final Set<ProductOption> soldOut;
   final List<ProductOption> sizes;
   final FitCategory? initial;
   @override
@@ -589,7 +591,7 @@ class _FitState extends ConsumerState<_FitPage> {
                             ListTile(
                               contentPadding: EdgeInsets.zero,
                               title: Text(
-                                '${size.name} \u00b7 ${compareBodySize(chart, {..._mm, if (longest != null) "Longer foot": longest})}',
+                                '${size.name}${widget.soldOut.contains(size) ? ' \u00b7 Sold out' : ''} \u00b7 ${compareBodySize(chart, {..._mm, if (longest != null) "Longer foot": longest})}',
                               ),
                               subtitle: Text(
                                 chart.mm.entries

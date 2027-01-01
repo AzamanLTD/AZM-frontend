@@ -31,6 +31,13 @@ final _visitedStock = Provider<Map<String, Map<String, StockState>>>((ref) {
   return {};
 });
 
+bool soldOutSize(BusinessProduct product, String group, String name) {
+  final counted = product.stock.choices;
+  return product.soldOut ||
+      product.stock.soldOut ||
+      (counted != null && counted.group == group && counted.limits[name] == 0);
+}
+
 List<String> sizeMatches(BusinessProduct product, Map<String, int> mm) {
   if (!product.orderable || product.stock.soldOut || mm.isEmpty) return [];
   final points = {...mm};
@@ -44,7 +51,8 @@ List<String> sizeMatches(BusinessProduct product, Map<String, int> mm) {
       if (group.isVariant)
         for (final size in group.options)
           if (size.bodySize case final chart?
-              when chart.mm.isNotEmpty &&
+              when !soldOutSize(product, group.name, size.name) &&
+                  chart.mm.isNotEmpty &&
                   chart.mm.entries.every((e) {
                     final value = points[_pointNames[e.key]];
                     return value != null &&
