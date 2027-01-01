@@ -839,7 +839,7 @@ bool isParcelId(String? id) =>
 /// Notification text, including the action type, is not evidence of status.
 final declinedParcelProvider = FutureProvider.autoDispose
     .family<ParcelRequest?, String>((ref, id) async {
-      final account = ref.watch(authProvider.select((s) => s.user?.id));
+      final account = ref.watch(authProvider.select(confirmedParcelMember));
       if (account == null || !isParcelId(id)) return null;
       final response = await ref
           .watch(apiClientProvider)
@@ -860,7 +860,7 @@ final myParcelProvider = FutureProvider.autoDispose.family<MyParcel?, String>((
   ref,
   id,
 ) async {
-  final account = ref.watch(authProvider.select((s) => s.user?.id));
+  final account = ref.watch(authProvider.select(confirmedParcelMember));
   if (account == null || !isParcelId(id)) return null;
   final res = await ref
       .watch(apiClientProvider)
@@ -915,7 +915,7 @@ Future<WaybillPage> readWaybills(ApiClient api, [String? after]) async {
 }
 
 final myParcelsProvider = FutureProvider.autoDispose<WaybillPage>((ref) {
-  if (ref.watch(authProvider.select((s) => s.user?.id)) == null) {
+  if (ref.watch(authProvider.select(confirmedParcelMember)) == null) {
     return const WaybillPage([], null);
   }
   return readWaybills(ref.watch(apiClientProvider));

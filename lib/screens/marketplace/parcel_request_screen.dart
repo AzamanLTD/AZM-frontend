@@ -143,7 +143,9 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
 
   Future<void> _verifyPhone() async {
     final done = await context.push<bool>(AzRoutes.verifyPhone);
-    if (!mounted || done != true || ref.read(authProvider).user?.id != owner) {
+    if (!mounted ||
+        done != true ||
+        confirmedParcelMember(ref.read(authProvider)) != owner) {
       return;
     }
     // Return to review. Verifying a number is not permission to send.
@@ -154,7 +156,12 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
   }
 
   Future<void> send() async {
-    if (busy || draft == null) return;
+    if (busy ||
+        draft == null ||
+        owner == null ||
+        confirmedParcelMember(ref.read(authProvider)) != owner) {
+      return;
+    }
     if (!uncertain && !canRequestParcel(widget.trip, DateTime.now())) {
       setState(() => error = 'This departure has closed. Choose another trip.');
       return;
@@ -166,7 +173,9 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
     });
     try {
       final saved = await ref.read(parcelRequestApiProvider).send(draft!);
-      if (!mounted || ref.read(authProvider).user?.id != owner) return;
+      if (!mounted || confirmedParcelMember(ref.read(authProvider)) != owner) {
+        return;
+      }
       ref.invalidate(myParcelRequestsProvider);
       if (!{'REQUESTED', 'ACCEPTED'}.contains(saved.status)) {
         setState(() => error = 'This request is closed. Check My parcels.');
@@ -207,7 +216,7 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
   Widget build(BuildContext context) {
     final d = widget.trip;
     final limits = d.parcelLimits;
-    final current = ref.watch(authProvider.select((s) => s.user?.id));
+    final current = ref.watch(authProvider.select(confirmedParcelMember));
     if (owner != current || current == null) {
       return Scaffold(
         appBar: null,

@@ -24,6 +24,13 @@ class _Account extends AuthProvider {
     'role': 'USER',
   });
 
+  @override
+  bool sessionUnconfirmed = false;
+  void requireConfirmation(bool pending) {
+    sessionUnconfirmed = pending;
+    notifyListeners();
+  }
+
   void signOut() {
     user = null;
     notifyListeners();
@@ -56,6 +63,16 @@ class _History extends RideServer {
 
   @override
   Answer read(String path, Map<String, String> query) {
+    if (path == '/marketplace/transit/parcels/m1') {
+      lookups++;
+      return RideServer.yes({
+        'parcel': {
+          'id': 'm1',
+          'status': lookups == 1 ? 'IN_TRANSIT' : 'DELIVERED',
+          'handoverCode': '482915',
+        },
+      });
+    }
     if (path == '/marketplace/transit/parcel-requests/old-request') {
       lookups++;
       return RideServer.yes({'request': request});
@@ -77,6 +94,41 @@ class _History extends RideServer {
 }
 
 void main() {
+  testWidgets(
+    'a background waybill waits for the foreground and a confirmed session',
+    (tester) async {
+      final account = _Account();
+      final api = _History();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      addTearDown(
+        () => tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        ),
+      );
+      await showPage(
+        tester,
+        api,
+        const MyParcelScreen(parcelId: 'm1'),
+        more: [authProvider.overrideWith((_) => account)],
+      );
+      expect(api.lookups, 0);
+      expect(byKey('my-parcel-code'), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await settle(tester);
+      expect(api.lookups, 1);
+      expect(byKey('my-parcel-code'), findsOneWidget);
+      account.requireConfirmation(true);
+      await settle(tester);
+      expect(byKey('my-parcel-code'), findsNothing);
+      expect(api.lookups, 1);
+      account.requireConfirmation(false);
+      await settle(tester);
+      expect(api.lookups, 2);
+      expect(byKey('my-parcel-code'), findsNothing);
+      expect(find.textContaining('Handed over'), findsWidgets);
+    },
+  );
+
   for (final mode in ['older', 'duplicate', 'mismatch', 'open']) {
     testWidgets(
       'parcel notification checks the exact request and drops it on sign-out ($mode)',
@@ -249,6 +301,7 @@ void main() {
   testWidgets('the station can renew a blocked code before collection', (
     tester,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     var reads = 0;
     await showPage(
       tester,
@@ -361,6 +414,7 @@ void main() {
   testWidgets('refresh hides the collection code until the waybill returns', (
     tester,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final pending = Completer<MyParcel?>();
     var reads = 0;
     await showPage(

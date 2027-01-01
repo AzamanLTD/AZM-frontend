@@ -1002,6 +1002,7 @@ void main() {
   testWidgets('the receiver sees where it is and the code to say', (
     tester,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final account = _Member();
     await showPage(
       tester,
@@ -1036,6 +1037,7 @@ void main() {
   testWidgets('an unavailable parcel can be retried without showing a code', (
     tester,
   ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final api = _MyParcels()..missing = true;
     await showPage(
       tester,
@@ -1055,6 +1057,7 @@ void main() {
     testWidgets('direct waybill checks the returned id for $id', (
       tester,
     ) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final api = _MyParcels();
       await showPage(
         tester,

@@ -191,6 +191,8 @@ class _Open {
   int count;
   String? sent;
   bool sending = false;
+  bool checking = false;
+  bool needsCheck = false;
   Timer? again;
 }
 
@@ -204,10 +206,7 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
        _nearbyBranch = nearbyBranch,
        super(const CustomerPhoneState()) {
     _socket.onTillCustomerChanged(_said);
-    _online = _socket.connections.listen((_) {
-      _read();
-      _push();
-    });
+    _online = _socket.connections.listen((_) => _resume());
   }
 
   static const _retry = Duration(milliseconds: 2500);
@@ -316,12 +315,54 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
     ),
   );
 
+  // After an interruption the customer may have disconnected or the cashier
+  // may have lost access. Do not race the outstanding edits against that read.
+  Future<void> _resume() async {
+    final mine = _open;
+    if (mine == null || mine.checking) return;
+    mine.again?.cancel();
+    mine.checking = true;
+    mine.needsCheck = true;
+    try {
+      final fresh = await _api.read(mine.basket.id);
+      if (_open != mine) return;
+      if (fresh.id != mine.basket.id) return _forget();
+      if (fresh.rank < mine.basket.rank) {
+        _show(behind: true);
+        mine.again = Timer(_retry, _resume);
+        return;
+      }
+      _take(mine, fresh);
+      if (_open != mine) return;
+      if (fresh.revision > mine.count) mine.count = fresh.revision;
+      mine.needsCheck = false;
+      unawaited(_push());
+    } catch (error) {
+      if (_open != mine) return;
+      if (error is ApiException && error.statusCode == 404) {
+        return _closed(mine);
+      }
+      if (error is ApiException &&
+          ApiClient.sessionRefusedBy(error.statusCode)) {
+        return _forget();
+      }
+      _show(behind: true);
+      if (_worthRetrying(error)) mine.again = Timer(_retry, _resume);
+    } finally {
+      mine.checking = false;
+    }
+  }
+
   Future<void> _read() async {
     final mine = _open;
     if (mine == null) return;
     try {
       _take(mine, await _api.read(mine.basket.id));
     } catch (e) {
+      if (_open != mine) return;
+      if (e is ApiException && ApiClient.sessionRefusedBy(e.statusCode)) {
+        return _forget();
+      }
       if (e is ApiException && e.statusCode == 404) _closed(mine);
     }
   }
@@ -342,11 +383,11 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
 
   Future<void> _push() async {
     final mine = _open;
-    if (mine == null || mine.sending) return;
+    if (mine == null || mine.sending || mine.needsCheck) return;
     mine.again?.cancel();
     mine.sending = true;
     try {
-      while (_open == mine) {
+      while (_open == mine && !mine.needsCheck) {
         final items = saleItems(_cart.lines);
         final key = jsonEncode(items);
         if (mine.sent == key) return;
@@ -366,6 +407,9 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
           _take(mine, basket);
         } catch (e) {
           if (_open != mine) return;
+          if (e is ApiException && ApiClient.sessionRefusedBy(e.statusCode)) {
+            return _forget();
+          }
           if (e is ApiException &&
               (e.code == 'BASKET_CLOSED' || e.statusCode == 404)) {
             await _read();
@@ -374,7 +418,11 @@ class CustomerPhone extends StateNotifier<CustomerPhoneState> {
           }
           _show(behind: true);
           if (_worthRetrying(e)) {
-            mine.again = Timer(_retry, _push);
+            // A lost response can mean the edit was already applied. Even
+            // restoring the prior lines must then send a new revision.
+            mine.sent = null;
+            mine.needsCheck = true;
+            mine.again = Timer(_retry, _resume);
             return;
           }
           // Refused as it is (an item that cannot be sold): only another

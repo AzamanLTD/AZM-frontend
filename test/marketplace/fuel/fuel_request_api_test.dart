@@ -93,6 +93,8 @@ class _Wire extends ApiClient {
 }
 
 class _Member extends AuthProvider {
+  @override
+  bool sessionUnconfirmed = false;
   String? id = '7';
   @override
   User? get user => id == null ? null : User.fromJson({'id': id});
@@ -372,6 +374,35 @@ void main() {
         rejected,
       );
       expect(wire.paths, hasLength(3));
+    },
+  );
+  test(
+    'reconfirmation blocks the driver without forgetting an uncertain request',
+    () async {
+      final member = _Member();
+      final container = ProviderContainer(
+        overrides: [
+          authProvider.overrideWith((ref) => member),
+          apiClientProvider.overrideWithValue(wire),
+        ],
+      );
+      addTearDown(container.dispose);
+      api = container.read(fuelRequestApiProvider);
+      final waiting = Completer<http.Response>();
+      wire.answer = () => waiting.future;
+      final pending = send();
+      member.sessionUnconfirmed = true;
+      member.change('7');
+      waiting.complete(_reply(_request()));
+      await expectLater(pending, rejected);
+      await expectLater(api.current(), rejected);
+      expect(wire.paths, hasLength(1));
+      member.sessionUnconfirmed = false;
+      member.change('7');
+      wire.answer = () async => _reply(_request());
+      await send();
+      expect(wire.bodies, hasLength(2));
+      expect(wire.bodies.last['requestId'], wire.bodies.first['requestId']);
     },
   );
   test(

@@ -349,6 +349,7 @@ class _DriverFuelPageState extends ConsumerState<DriverFuelPage>
         _verify =
             before != null ||
             error.uncertain ||
+            error.code == 'SESSION_CHANGED' ||
             error.code == 'REQUEST_PENDING';
         if (before == null && error.code == 'GRADE_FINISHED' && grade != null) {
           _refusedGrades.add(grade);

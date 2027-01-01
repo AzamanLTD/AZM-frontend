@@ -222,6 +222,8 @@ class _WaybillState extends ConsumerState<MyParcelScreen>
   @override
   void initState() {
     super.initState();
+    hidden =
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed;
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -371,7 +373,7 @@ class _RequestCardState extends ConsumerState<_RequestCard> {
   String? error;
   Future<void> cancel() async {
     final id = widget.request.id;
-    final account = ref.read(authProvider).user?.id;
+    final account = confirmedParcelMember(ref.read(authProvider));
     if (account == null) return;
     if (busy) return;
     final confirmed = await AzamanConfirmSheet.show(
@@ -385,7 +387,7 @@ class _RequestCardState extends ConsumerState<_RequestCard> {
     );
     if (!mounted ||
         confirmed != true ||
-        ref.read(authProvider).user?.id != account ||
+        confirmedParcelMember(ref.read(authProvider)) != account ||
         widget.request.id != id ||
         widget.request.status != 'REQUESTED') {
       return;
