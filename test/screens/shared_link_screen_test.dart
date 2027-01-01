@@ -3,6 +3,11 @@
 import 'dart:convert';
 
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/config.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/presence/presence_gateway.dart';
+import 'package:azaman/services/presence/presence_scanner.dart';
 import 'package:azaman/router/app_router.dart' show createAppRouter;
 import 'package:azaman/router/auth_guard.dart';
 import 'package:azaman/router/pending_deep_link.dart';
@@ -14,6 +19,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../support/chat_server_fake.dart' show SignedInMember;
+
+class _Diner extends SignedInMember {
+  @override
+  bool get isAuthenticated => true;
+}
 
 const _token = 'AbCdEfGhIjKlMnOpQrStUvWx';
 
@@ -77,7 +89,11 @@ void main() {
   });
   tearDown(() => AuthGuard.isAuthenticated = false);
 
-  Future<GoRouter> open(WidgetTester tester, String link) async {
+  Future<GoRouter> open(
+    WidgetTester tester,
+    String link, {
+    List<Override> overrides = const [],
+  }) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -95,6 +111,7 @@ void main() {
         overrides: [
           themeProvider.overrideWith((ref) => tp),
           apiClientProvider.overrideWithValue(server),
+          ...overrides,
         ],
         child: MaterialApp.router(routerConfig: router),
       ),
@@ -208,13 +225,60 @@ void main() {
       statusCode: 404,
       code: 'TABLE_NOT_FOUND',
     );
-    await open(tester, '/t/$_token');
+    AppConfig.setPresenceOverrideForTest(true);
+    addTearDown(() => AppConfig.setPresenceOverrideForTest(null));
+    final scanner = FakePresenceScanner();
+    final gateway = FakePresenceGateway(
+      preferences: const ServerPresencePreferences(
+        consentVersion: 1,
+        nearbyDiscovery: true,
+        notifications: false,
+        personalisation: false,
+      ),
+      session: PresenceSession(
+        id: 'session-1',
+        businessId: 'eat-1',
+        bizId: 'BIZ-EAT',
+        businessName: 'Kitchen',
+        locationId: 'branch-1',
+        role: PresenceRole.customer,
+        signal: PresenceSignal.beacon,
+        method: PresenceMatchMethod.beacon,
+        expiresAt: DateTime.now().add(const Duration(minutes: 2)),
+      ),
+    );
+    await open(
+      tester,
+      '/t/$_token',
+      overrides: [
+        authProvider.overrideWith((_) => _Diner()),
+        moneyAccessProvider.overrideWith((_) {
+          final money = MoneyAccessController();
+          money.finishUnlock(money.beginUnlock());
+          return money;
+        }),
+        presenceApiGatewayProvider.overrideWithValue(gateway),
+        presenceScannerProvider.overrideWithValue(scanner),
+      ],
+    );
     expect(find.byType(SharedTableScreen), findsOneWidget);
+    expect(find.text('Open my table'), findsNothing);
     expect(server.posts, isEmpty);
+    expect(scanner.scanCount, 0);
+    await tester.tap(find.text('Scan'));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Azaman Presence detected'), findsOneWidget);
+    expect(server.posts, isEmpty);
+    expect(scanner.scanCount, 1);
     await tester.tap(find.text('Open my table'));
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(milliseconds: 400));
     expect(server.posts.single.$1, '/dine-in/tables/$_token/join');
+    expect(
+      server.posts.single.$2,
+      containsPair('presenceSessionId', 'session-1'),
+    );
     expect(
       find.text('That table code is no longer in use. Please ask a waiter.'),
       findsOneWidget,
@@ -223,6 +287,7 @@ void main() {
 
   testWidgets('a broken table link has no button', (tester) async {
     await open(tester, '/t/short');
+    expect(find.text('Scan'), findsNothing);
     expect(find.text('That is not an Azaman table code.'), findsOneWidget);
     expect(find.text('Open my table'), findsNothing);
   });

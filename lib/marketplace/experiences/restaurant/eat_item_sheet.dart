@@ -17,9 +17,11 @@
 
 import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_portions.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/marketplace/store_price.dart';
 import 'package:azaman/models/business_models.dart';
@@ -132,6 +134,7 @@ class EatItemSheet extends StatefulWidget {
     this.unavailableReason,
     this.unavailableTag,
     this.atTable = false,
+    this.guests = 1,
     this.detailStyle,
     this.showCalories = false,
   });
@@ -161,6 +164,9 @@ class EatItemSheet extends StatefulWidget {
   /// A table bill is open: Add sends to the kitchen, so the button says so.
   final bool atTable;
 
+  /// Guest 1 is the person ordering. These numbers belong to this meal only.
+  final int guests;
+
   @override
   State<EatItemSheet> createState() => _EatItemSheetState();
 }
@@ -170,6 +176,30 @@ class _EatItemSheetState extends State<EatItemSheet> {
   final Map<String, Set<String>> _options = {};
   int _quantity = 1;
   final _note = TextEditingController();
+  List<int>? _split;
+
+  String? get _kitchenNote {
+    final text = _note.text.trim();
+    if (widget.guests <= 1) return text;
+    final count = widget.guests.clamp(1, 8);
+    final split = _split ?? List.generate(count, (i) => i == 0 ? _quantity : 0);
+    if (split.length != count ||
+        split.any((n) => n < 0) ||
+        split.reduce((a, b) => a + b) != _quantity) {
+      return null;
+    }
+    final assignments = [
+      for (var i = 0; i < split.length; i++)
+        if (split[i] > 0) 'Guest ${i + 1} x ${split[i]}',
+    ];
+    return [assignments.join(', '), if (text.isNotEmpty) text].join('\n');
+  }
+
+  @override
+  void didUpdateWidget(EatItemSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.guests <= 1) _split = null;
+  }
 
   @override
   void dispose() {
@@ -207,7 +237,13 @@ class _EatItemSheetState extends State<EatItemSheet> {
       selections: _selections,
     );
     final complete = eatChoicesComplete(dish, _size, _options);
-    final canAdd = reason == null && complete && quote.known;
+    final combined = _kitchenNote;
+    final error = combined == null
+        ? 'Check that portions match the quantity.'
+        : combined.length > 200
+        ? 'Shorten your note by ${combined.length - 200} characters.'
+        : null;
+    final canAdd = reason == null && complete && quote.known && error == null;
     final description = product.description?.trim();
     final facts = [
       if (widget.showCalories && product.calorieCount != null)
@@ -222,134 +258,152 @@ class _EatItemSheetState extends State<EatItemSheet> {
       key: Key('eat-dish-sheet-${product.id}'),
       // The note stays above the keyboard.
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Column(children: [
-        Expanded(
-          child: ListView(
-            controller: widget.scrollController,
-            padding: const EdgeInsets.fromLTRB(
-              AzSpace.lg,
-              AzSpace.sm,
-              AzSpace.lg,
-              AzSpace.lg,
-            ),
-            children: [
-              AspectRatio(
-                aspectRatio: 16 / 10,
-                child: LayoutBuilder(
-                  builder: (context, box) => EatDishPhoto(
-                    product: product,
-                    icon: widget.icon,
-                    colors: c,
-                    width: box.maxWidth,
-                    height: box.maxHeight,
-                    unavailableLabel: reason == null
-                        ? null
-                        : (widget.unavailableTag ?? reason),
-                  ),
-                ),
+      child: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              controller: widget.scrollController,
+              padding: const EdgeInsets.fromLTRB(
+                AzSpace.lg,
+                AzSpace.sm,
+                AzSpace.lg,
+                AzSpace.lg,
               ),
-              const SizedBox(height: AzSpace.md),
-              Text(
-                product.name,
-                style: AzText.titleL.copyWith(
-                  fontFamily: switch (widget.detailStyle) {
-                    'editorial' => 'DMSerifDisplay',
-                    'poster' => 'Anton',
-                    _ => AzText.titleL.fontFamily,
-                  },
-                  fontSize:
-                      const ['editorial', 'poster'].contains(widget.detailStyle)
-                      ? 30
-                      : null,
-                  color: c.textPrimary,
-                  fontWeight: FontWeight.w900,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                reason ?? (quote.known ? from : '—'),
-                key: const Key('eat-item-price'),
-                style: AzText.label.copyWith(
-                  color: reason == null ? c.textPrimary : c.warning,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (description != null && description.isNotEmpty) ...[
-                const SizedBox(height: AzSpace.sm),
-                Text(
-                  description,
-                  style: AzText.body.copyWith(color: c.textSecondary),
-                ),
-              ],
-              if (facts.isNotEmpty) ...[
-                const SizedBox(height: AzSpace.md),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final f in facts)
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 5,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(AzRadius.pill),
-                          border: Border.all(color: c.divider),
-                        ),
-                        child: Text(
-                          f,
-                          style: AzText.caption.copyWith(
-                            color: c.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-              if (reason == null && dish != null) ...[
-                if (dish.variants.isNotEmpty) _sizeGroup(dish, c),
-                for (final g in dish.optionGroups) _optionGroup(g, c),
-              ],
-              if (reason == null) ...[
-                const SizedBox(height: AzSpace.lg),
-                TextField(
-                  key: const Key('eat-item-note'),
-                  controller: _note,
-                  maxLength: 200,
-                  minLines: 1,
-                  maxLines: 3,
-                  textCapitalization: TextCapitalization.sentences,
-                  scrollPadding: const EdgeInsets.only(bottom: 140),
-                  style: AzText.body.copyWith(color: c.textPrimary),
-                  decoration: InputDecoration(
-                    hintText: 'Anything the kitchen should know?',
-                    hintStyle: AzText.body.copyWith(color: c.textTertiary),
-                    counterText: '',
-                    filled: true,
-                    fillColor: c.textPrimary.withValues(alpha: 0.05),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      borderSide: BorderSide.none,
+              children: [
+                AspectRatio(
+                  aspectRatio: 16 / 10,
+                  child: LayoutBuilder(
+                    builder: (context, box) => EatDishPhoto(
+                      product: product,
+                      icon: widget.icon,
+                      colors: c,
+                      width: box.maxWidth,
+                      height: box.maxHeight,
+                      unavailableLabel: reason == null
+                          ? null
+                          : (widget.unavailableTag ?? reason),
                     ),
                   ),
                 ),
-              ],
-              const SizedBox(height: AzSpace.sm),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: ReportGoodLink(
-                  product: product,
-                  what: 'dish',
-                  color: c.textSecondary,
+                const SizedBox(height: AzSpace.md),
+                Text(
+                  product.name,
+                  style: AzText.titleL.copyWith(
+                    fontFamily: switch (widget.detailStyle) {
+                      'editorial' => 'DMSerifDisplay',
+                      'poster' => 'Anton',
+                      _ => AzText.titleL.fontFamily,
+                    },
+                    fontSize:
+                        const [
+                          'editorial',
+                          'poster',
+                        ].contains(widget.detailStyle)
+                        ? 30
+                        : null,
+                    color: c.textPrimary,
+                    fontWeight: FontWeight.w900,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  reason ?? (quote.known ? from : '—'),
+                  key: const Key('eat-item-price'),
+                  style: AzText.label.copyWith(
+                    color: reason == null ? c.textPrimary : c.warning,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (description != null && description.isNotEmpty) ...[
+                  const SizedBox(height: AzSpace.sm),
+                  Text(
+                    description,
+                    style: AzText.body.copyWith(color: c.textSecondary),
+                  ),
+                ],
+                if (facts.isNotEmpty) ...[
+                  const SizedBox(height: AzSpace.md),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final f in facts)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(AzRadius.pill),
+                            border: Border.all(color: c.divider),
+                          ),
+                          child: Text(
+                            f,
+                            style: AzText.caption.copyWith(
+                              color: c.textSecondary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+                if (reason == null && dish != null) ...[
+                  if (dish.variants.isNotEmpty) _sizeGroup(dish, c),
+                  for (final g in dish.optionGroups) _optionGroup(g, c),
+                ],
+                if (reason == null) ...[
+                  const SizedBox(height: AzSpace.lg),
+                  if (widget.guests > 1) ...[
+                    EatPortions(
+                      guests: widget.guests,
+                      quantity: _quantity,
+                      colors: c,
+                      onChanged: (split) => setState(() => _split = split),
+                    ),
+                    const SizedBox(height: AzSpace.md),
+                  ],
+                  TextField(
+                    key: const Key('eat-item-note'),
+                    controller: _note,
+                    maxLength: 200,
+                    maxLengthEnforcement: MaxLengthEnforcement.none,
+                    onChanged: (_) => setState(() {}),
+                    minLines: 1,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    scrollPadding: const EdgeInsets.only(bottom: 140),
+                    style: AzText.body.copyWith(color: c.textPrimary),
+                    decoration: InputDecoration(
+                      hintText: 'Anything the kitchen should know?',
+                      hintStyle: AzText.body.copyWith(color: c.textTertiary),
+                      counterText: '',
+                      errorText: error,
+                      errorMaxLines: 3,
+                      filled: true,
+                      fillColor: c.textPrimary.withValues(alpha: 0.05),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: AzSpace.sm),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ReportGoodLink(
+                    product: product,
+                    what: 'dish',
+                    color: c.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        if (reason == null) _actionBar(c, quote, canAdd, complete),
-      ]),
+          if (reason == null) _actionBar(c, quote, canAdd, complete),
+        ],
+      ),
     );
   }
 
@@ -499,7 +553,8 @@ class _EatItemSheetState extends State<EatItemSheet> {
                 ),
                 onPressed: canAdd
                     ? () {
-                        final note = _note.text.trim();
+                        final note = _kitchenNote;
+                        if (note == null || note.length > 200) return;
                         widget.onAdd(
                           _selections,
                           _quantity,

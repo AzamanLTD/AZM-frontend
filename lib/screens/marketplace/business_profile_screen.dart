@@ -73,12 +73,13 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_menu_book.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_serving_state.dart';
-import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_visit.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart'
     show RestaurantDish;
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
-import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/models/marketplace_extensions_models.dart'
+    show DineInTab;
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/story_provider.dart' show storyFeedProvider;
 import 'package:azaman/storefront/providers/storefront_provider.dart';
@@ -296,6 +297,17 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       switch (action) {
         case ArrivalAction.dineIn:
           if (b.selfServiceDineIn) unawaited(_scanTable());
+        case ArrivalAction.pickup:
+        case ArrivalAction.delivery:
+          if (dining != 'RETAIL') {
+            unawaited(
+              _guidedVisit(
+                action == ArrivalAction.pickup
+                    ? RestaurantOrderMode.takeaway
+                    : RestaurantOrderMode.delivery,
+              ),
+            );
+          }
         case ArrivalAction.seats:
         case ArrivalAction.parcel:
           pushWithHorizontalTransition<void>(
@@ -1288,52 +1300,40 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 
-  /// Scans the code on a table and opens (or rejoins) the customer's bill
-  /// there.
-  Future<void> _scanTable() async {
-    final token = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => const QrScannerScreen.pickTable()),
-    );
-    if (token == null || !mounted) return;
+  Future<void> _scanTable() => _guidedVisit(RestaurantOrderMode.dineIn);
+
+  bool _visitOpen = false;
+  Future<void> _guidedVisit(RestaurantOrderMode mode) async {
+    final page = _eatPage;
+    if (_visitOpen ||
+        widget.asPreview ||
+        page == null ||
+        page.business.id != _business?.id ||
+        _experience != StorefrontExperience.restaurant) {
+      return;
+    }
+    final owner = ref.read(authProvider).user?.id;
+    _visitOpen = true;
     try {
-      final tab = await joinTableByToken(ref.read(apiClientProvider), token);
-      if (!mounted) return;
-      ref.invalidate(myDineInTabsProvider);
-      setState(() => _eatMode = RestaurantOrderMode.dineIn);
-      AzamanHaptics.confirm();
-      final where = tab.tableLabel == null || tab.tableLabel!.isEmpty
-          ? 'your table'
-          : 'table ${tab.tableLabel}';
-      final business = _business;
-      if (business != null && eatTabAt(business, [tab]) == null) {
-        // A code from another restaurant: the bill is there, not here.
-        context.push('/business-market/dine-in/${tab.id}');
+      final tab = await Navigator.of(context).push<DineInTab>(
+        MaterialPageRoute(
+          builder: (_) => EatVisit(
+            page: page,
+            mode: mode,
+            locationId: _locations.length == 1 ? _locations.single.id : null,
+          ),
+        ),
+      );
+      if (!mounted ||
+          ref.read(authProvider).user?.id != owner ||
+          page.business.id != _business?.id ||
+          tab == null) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage(
-          'You are at $where. Order straight to it.',
-          kind: AzMessageKind.done,
-        ),
-      );
-    } on ApiException catch (e) {
-      if (!mounted) return;
-      AzamanHaptics.warn();
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage(
-          eatTableJoinRefusal(e.code, e.message),
-          kind: AzMessageKind.problem,
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      AzamanHaptics.warn();
-      ScaffoldMessenger.of(context).showSnackBar(
-        azMessage(
-          'Could not open your table. Please ask a waiter.',
-          kind: AzMessageKind.problem,
-        ),
-      );
+      setState(() => _eatMode = RestaurantOrderMode.dineIn);
+      page.onOpenTab?.call(tab);
+    } finally {
+      _visitOpen = false;
     }
   }
 

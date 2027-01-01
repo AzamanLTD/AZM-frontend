@@ -1,3 +1,11 @@
+import 'package:azaman/config.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/presence/presence_gateway.dart';
+import 'package:azaman/services/presence/presence_scanner.dart';
+import 'package:azaman/widgets/az_category_pill.dart';
+import '../../../support/chat_server_fake.dart' show SignedInMember;
+import 'package:azaman/marketplace/experiences/restaurant/eat_visit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +23,11 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/saved_carts_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+
+class _Diner extends SignedInMember {
+  @override
+  bool get isAuthenticated => true;
+}
 
 BusinessProduct _dish(
   String id, {
@@ -293,8 +306,39 @@ void main() {
       'category': 'FOOD_BEVERAGE',
     });
 
-    Future<ProviderContainer> pump(WidgetTester tester) async {
-      final container = ProviderContainer();
+    Future<ProviderContainer> pump(
+      WidgetTester tester, {
+      RestaurantOrderMode? guided,
+      bool nearby = false,
+    }) async {
+      final container = ProviderContainer(
+        overrides: [
+          if (nearby) ...[
+            authProvider.overrideWith((_) => _Diner()),
+            presenceScannerProvider.overrideWithValue(FakePresenceScanner()),
+            presenceApiGatewayProvider.overrideWithValue(
+              FakePresenceGateway(
+                session: PresenceSession(
+                  id: 'visit',
+                  role: PresenceRole.customer,
+                  method: PresenceMatchMethod.beacon,
+                  signal: PresenceSignal.beacon,
+                  businessId: business.id,
+                  bizId: 'BIZ-1',
+                  businessName: 'Kitchen',
+                  locationId: 'restaurant',
+                  expiresAt: DateTime.now().add(const Duration(minutes: 3)),
+                ),
+                enforceConsent: true,
+              ),
+            ),
+          ],
+        ],
+      );
+      if (nearby) {
+        final access = container.read(moneyAccessProvider);
+        access.finishUnlock(access.beginUnlock());
+      }
       addTearDown(container.dispose);
       final colors = ThemeProvider.getColors(AzamanTheme.dark);
       final data = EatMenuData.of(
@@ -337,6 +381,9 @@ void main() {
                     mode: RestaurantOrderMode.takeaway,
                     onMode: (_) {},
                   );
+                  if (guided != null) {
+                    return EatVisit(page: config, mode: guided);
+                  }
                   return EatSectionBlock(
                     section: data.sections.single,
                     config: config,
@@ -351,6 +398,95 @@ void main() {
       return container;
     }
 
+    testWidgets(
+      'guided pickup revisits courses and keeps the menu in the same flow',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pump(tester, guided: RestaurantOrderMode.takeaway);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('One more guest'));
+        await tester.pump();
+        final forward = find.widgetWithText(
+          AzCategoryPill,
+          'Continue to Lunch',
+        );
+        expect(tester.widget<AzCategoryPill>(forward).action, isTrue);
+        expect(tester.getSize(forward).width, lessThan(284));
+        await tester.tap(find.text('Continue to Lunch'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dish 2'), findsOneWidget);
+        await tester.tap(find.text('Skip Lunch'));
+        await tester.pumpAndSettle();
+        expect(find.text('Your tray is empty.'), findsOneWidget);
+        await tester.tap(find.text('Choose dishes'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dish 2'), findsOneWidget);
+        await tester.tap(find.text('Back to Review'));
+        await tester.pumpAndSettle();
+        expect(find.text('Your tray is empty.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+    testWidgets(
+      'Presence unlocks table choices but never advances without a confirmed table',
+      (t) async {
+        AppConfig.setPresenceOverrideForTest(true);
+        addTearDown(() => AppConfig.setPresenceOverrideForTest(null));
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await pump(t, guided: RestaurantOrderMode.dineIn, nearby: true);
+        await t.pumpAndSettle();
+        expect(find.text('Scan table QR'), findsNothing);
+        for (final label in ['Scan', 'Turn on and scan']) {
+          await t.tap(find.text(label));
+          await t.pumpAndSettle();
+        }
+        expect(find.text('Scan table QR'), findsOneWidget);
+        await t.tap(find.text('Enter table number'));
+        await t.pumpAndSettle();
+        AzCategoryPill confirm() => t.widget<AzCategoryPill>(
+          find.widgetWithText(AzCategoryPill, 'Confirm my table'),
+        );
+        expect(confirm().onTap, isNull);
+        await t.enterText(find.byType(TextField), '4');
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        expect(confirm().onTap, isNotNull);
+        expect(find.text('How many at the table?'), findsNothing);
+        expect(find.text('Continue'), findsNothing);
+      },
+    );
+    testWidgets('dine in cannot skip the branch check from the menu', (
+      tester,
+    ) async {
+      await pump(tester, guided: RestaurantOrderMode.dineIn);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Browse the menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Browse the menu'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Confirm your table before adding dishes.'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Dish 2'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dish 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Browse the menu'), findsOneWidget);
+      expect(find.text('Scan table QR'), findsNothing);
+      expect(find.text('Enter table number'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('eat-visit-step-1')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('How many at the table?'), findsNothing);
+      expect(find.text('Send to kitchen'), findsNothing);
+    });
     testWidgets('one tap puts the dish in the basket', (tester) async {
       final container = await pump(tester);
       await tester.tap(find.byKey(const Key('eat-dish-2')));

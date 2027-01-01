@@ -22,6 +22,8 @@ class AzCategoryPill extends ConsumerWidget {
     required this.onSolid,
     required this.onTap,
     this.trailing,
+    this.action = false,
+    this.discInk = Colors.white,
   });
 
   final Key? tapKey;
@@ -35,7 +37,11 @@ class AzCategoryPill extends ConsumerWidget {
   final Color ink;
   final Color solid;
   final Color onSolid;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+
+  /// Actions share the pill silhouette without reporting a selected tab.
+  final bool action;
+  final Color discInk;
   final Widget? trailing;
 
   @override
@@ -44,7 +50,8 @@ class AzCategoryPill extends ConsumerWidget {
     final duration = motion.selection;
     return Semantics(
       button: true,
-      selected: selected,
+      selected: action ? null : selected,
+      enabled: onTap != null,
       label: semantics,
       onTap: onTap,
       excludeSemantics: true,
@@ -77,19 +84,21 @@ class AzCategoryPill extends ConsumerWidget {
                     shape: BoxShape.circle,
                   ),
                   alignment: Alignment.center,
-                  child: Icon(icon, color: Colors.white, size: 20),
+                  child: Icon(icon, color: discInk, size: 20),
                 ),
               ),
               const SizedBox(width: 10),
-              Text(
-                label,
-                maxLines: 1,
-                style: TextStyle(
-                  color: selected ? onSolid : ink,
-                  fontSize: 15,
-                  height: 1.15,
-                  fontWeight: FontWeight.w700,
-                  decoration: TextDecoration.none,
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: action ? null : 1,
+                  style: TextStyle(
+                    color: selected ? onSolid : ink,
+                    fontSize: 15,
+                    height: 1.15,
+                    fontWeight: FontWeight.w700,
+                    decoration: TextDecoration.none,
+                  ),
                 ),
               ),
               if (trailing != null) ...[const SizedBox(width: 6), trailing!],

@@ -128,13 +128,16 @@ void main() {
   group('EatItemSheet', () {
     final colors = ThemeProvider.getColors(AzamanTheme.light);
     final added = <(Map<String, String>, int)>[];
+    String? sentNote;
 
     Future<void> pump(
       WidgetTester tester, {
       BusinessProduct? product,
       RestaurantDish? dish,
       String? reason,
+      int guests = 1,
     }) async {
+      sentNote = null;
       added.clear();
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -149,13 +152,64 @@ void main() {
               colors: colors,
               scrollController: ScrollController(),
               unavailableReason: reason,
-              onAdd: (s, q, _) => added.add((s, q)),
+              guests: guests,
+              onAdd: (s, q, note) {
+                sentNote = note;
+                added.add((s, q));
+              },
             ),
           ),
         ),
       );
       await tester.pump();
     }
+
+    testWidgets('the kitchen gets the split and the complete note', (t) async {
+      await pump(t, guests: 2, dish: _dish(requireSide: false));
+      await t.tap(find.byKey(const Key('eat-size-s')));
+      await t.tap(find.byKey(const Key('eat-qty-plus')));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(
+        find.text('Share'),
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await Scrollable.ensureVisible(
+        t.element(find.text('Share')),
+        alignment: .5,
+      );
+      await t.pumpAndSettle();
+      await t.tap(find.text('Share'));
+      await t.pumpAndSettle();
+      final field = find.byKey(const Key('eat-item-note'));
+      await t.scrollUntilVisible(
+        field,
+        160,
+        scrollable: find.byType(Scrollable).first,
+      );
+      final add = find.byKey(const Key('eat-dish-add'));
+      const header = 'Guest 1 x 1, Guest 2 x 1\n';
+      final max = 'a' * (200 - header.length);
+      await t.enterText(field, '${max}b');
+      await t.pump();
+      expect(t.widget<FilledButton>(add).onPressed, isNull);
+      expect(t.widget<TextField>(field).controller!.text, '${max}b');
+      await t.enterText(field, max);
+      await t.pump();
+      await t.tap(add);
+      await t.pump();
+      expect(added.single.$2, 2);
+      expect(sentNote, '$header$max');
+    });
+
+    testWidgets('an untouched table defaults to guest one', (t) async {
+      await pump(t, guests: 3, dish: _dish(requireSide: false));
+      await t.tap(find.byKey(const Key('eat-size-s')));
+      await t.pump();
+      await t.tap(find.byKey(const Key('eat-dish-add')));
+      await t.pump();
+      expect(sentNote, 'Guest 1 x 1');
+    });
 
     testWidgets('required choices block Add; the total follows the choices', (
       tester,

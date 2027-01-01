@@ -15,6 +15,7 @@ import 'package:azaman/models/kitchen_state.dart';
 import 'package:azaman/models/shared_bill_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/shared_bill/dine_in_kitchen_timeline.dart';
 import 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart';
 
 /// Squircle avatar used throughout the shared bill.
@@ -102,7 +103,10 @@ class TableBillView extends StatelessWidget {
         ),
         const SizedBox(height: 12),
         if (showKitchen) ...[
-          KitchenProgressCard(states: kitchenStates, colors: colors),
+          if (roomBill)
+            KitchenProgressCard(states: kitchenStates, colors: colors)
+          else
+            DineInKitchenTimeline(states: kitchenStates, colors: colors),
           const SizedBox(height: 12),
         ],
         if (shared != null) ...[
@@ -721,7 +725,9 @@ class _LinesCard extends StatelessWidget {
     }
     final since = l.kitchenStateSince;
     if (since == null) return 'In kitchen for —';
-    final mins = (now ?? DateTime.now()).difference(since).inMinutes;
+    final elapsed = (now ?? DateTime.now()).difference(since);
+    if (elapsed.isNegative) return 'In kitchen for —';
+    final mins = elapsed.inMinutes;
     return mins < 1 ? 'In kitchen for under 1 min' : 'In kitchen for $mins min';
   }
 
