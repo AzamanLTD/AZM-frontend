@@ -96,7 +96,23 @@ class _State extends ConsumerState<PremiumChatInput>
   late bool _hasText;
   late String _lastText;
   Timer? _typingTimer;
-  final VoiceRecorderController _voice = VoiceRecorderController();
+  VoiceRecorderController _voice = VoiceRecorderController();
+  Timer? _hintTimer;
+  bool _showHint = false;
+
+  void _hint() {
+    if (!mounted || _hasText || _voice.active || widget.editBar != null) return;
+    _hintTimer?.cancel();
+    setState(() => _showHint = true);
+    _hintTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _showHint = false);
+    });
+  }
+
+  void _clearHint() {
+    _hintTimer?.cancel();
+    _showHint = false;
+  }
 
   @override
   void initState() {
@@ -146,6 +162,13 @@ class _State extends ConsumerState<PremiumChatInput>
   @override
   void didUpdateWidget(covariant PremiumChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller ||
+        widget.draft != oldWidget.draft) {
+      _clearHint();
+      // A pending hold or native stop must never follow a new conversation.
+      _voice.dispose();
+      _voice = VoiceRecorderController();
+    }
     if (_choosingSticker &&
         (oldWidget.controller != widget.controller ||
             oldWidget.draft != widget.draft ||
@@ -199,6 +222,7 @@ class _State extends ConsumerState<PremiumChatInput>
     if (widget.controller == null) _ctrl.dispose();
     if (widget.focusNode == null) _focus.dispose();
     _typingTimer?.cancel();
+    _clearHint();
     _voice.dispose();
     super.dispose();
   }
@@ -211,6 +235,7 @@ class _State extends ConsumerState<PremiumChatInput>
     if (_lastText == _ctrl.text) return;
     _lastText = _ctrl.text;
     final has = _lastText.trim().isNotEmpty;
+    if (has) _clearHint();
     if (has != _hasText) setState(() => _hasText = has);
     if (has) {
       widget.onTypingChanged(true);
@@ -571,6 +596,7 @@ class _State extends ConsumerState<PremiumChatInput>
   @override
   Widget build(BuildContext context) {
     final tier = azTierOf(context, ref);
+    final motion = AzControlMotion.of(context, ref);
     final theme = ref.watch(themeProvider);
     final c = theme.colors;
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
@@ -740,6 +766,7 @@ class _State extends ConsumerState<PremiumChatInput>
                         width: _kShape,
                         height: _kShape,
                         child: Stack(
+                          clipBehavior: Clip.none,
                           alignment: Alignment.center,
                           children: [
                             ExcludeSemantics(
@@ -778,6 +805,12 @@ class _State extends ConsumerState<PremiumChatInput>
                                           size: _kShape,
                                           solid: true,
                                           controller: _voice,
+                                          onHint: _hint,
+                                          onRecordingStateChanged: (active) {
+                                            if (active && _showHint) {
+                                              setState(_clearHint);
+                                            }
+                                          },
                                           onRecorded: (file, duration, peaks) =>
                                               widget.onSendFile(
                                                 ChatFileToSend(
@@ -791,11 +824,19 @@ class _State extends ConsumerState<PremiumChatInput>
                                 ),
                               ),
                             ),
-                            if (!recording)
-                              ExcludeSemantics(
-                                excluding: !_hasText,
+                            AnimatedScale(
+                              key: const ValueKey('voice_logo_motion'),
+                              duration: motion.release,
+                              curve: motion.curve,
+                              scale: recording
+                                  ? 0
+                                  : _showHint && motion.moving
+                                  ? (motion.full ? .92 : .97)
+                                  : 1,
+                              child: ExcludeSemantics(
+                                excluding: !_hasText || recording,
                                 child: IgnorePointer(
-                                  ignoring: !_hasText,
+                                  ignoring: !_hasText || recording,
                                   child: AzamanSendButton(
                                     key: const ValueKey('chat_composer_send'),
                                     ready: _hasText,
@@ -807,6 +848,34 @@ class _State extends ConsumerState<PremiumChatInput>
                                     isDark: c.isDark,
                                     size: _kShape,
                                     margin: EdgeInsets.zero,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (_showHint && !recording && !_hasText)
+                              Positioned(
+                                right: 0,
+                                bottom: _kShape + 8,
+                                child: IgnorePointer(
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Material(
+                                      color: c.textPrimary,
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 8,
+                                        ),
+                                        child: Text(
+                                          'Hold to record',
+                                          style: TextStyle(
+                                            color: c.surface,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

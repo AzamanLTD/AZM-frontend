@@ -120,6 +120,68 @@ Future<TestGesture> _hold(WidgetTester tester, _Mic mic) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('learning survives a new composer after a usable note', (
+    tester,
+  ) async {
+    final mic = _Mic();
+    final gesture = await _hold(tester, mic);
+    await gesture.up();
+    await tester.pump();
+    expect(mic.sent, [mic.file]);
+    await tester.pumpWidget(const SizedBox.shrink());
+    mic.controller.dispose();
+    final next = _Mic();
+    await tester.pumpWidget(_host(next.controller));
+    await tester.tap(find.byKey(const ValueKey('mic')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Hold to record, release to send'), findsNothing);
+    expect(next.starts, 0);
+    next.controller.dispose();
+  });
+
+  testWidgets(
+    'left swipe during slow startup discards and leaves guidance available',
+    (tester) async {
+      final mic = _Mic()..starting = Completer<void>();
+      final gesture = await _hold(tester, mic);
+      await gesture.moveBy(const Offset(-100, 0));
+      mic.starting!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await gesture.up();
+      await tester.pump();
+      expect(mic.stops, 1);
+      expect(mic.sent, isEmpty);
+      expect(mic.controller.active, isFalse);
+      await tester.tap(find.byKey(const ValueKey('mic')));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Hold to record, release to send'), findsOneWidget);
+      mic.controller.dispose();
+    },
+  );
+
+  testWidgets('slide up locks until an explicit tap and slide left discards', (
+    tester,
+  ) async {
+    final mic = _Mic();
+    final gesture = await _hold(tester, mic);
+    await gesture.moveBy(const Offset(0, -85));
+    await gesture.up();
+    await tester.pump();
+    expect(mic.controller.locked, isTrue);
+    expect(mic.sent, isEmpty);
+    await tester.tap(find.byKey(const ValueKey('mic')));
+    await tester.pump();
+    expect(mic.sent, [mic.file]);
+    final second = await _hold(tester, mic);
+    await second.moveBy(const Offset(-100, 0));
+    await second.up();
+    await tester.pump();
+    expect(mic.sent, hasLength(1));
+    expect(mic.stops, 2);
+    mic.controller.dispose();
+  });
+
   testWidgets('held recording still sends once on an ordinary release', (
     tester,
   ) async {

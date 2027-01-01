@@ -42,6 +42,58 @@ Widget _host({
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('a pending press and guidance cannot follow a different chat', (
+    tester,
+  ) async {
+    final first = TextEditingController();
+    final second = TextEditingController();
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    await tester.pumpWidget(_host(controller: first));
+    final button = find.byKey(const ValueKey('chat_composer_mic'));
+    await tester.tap(button);
+    await tester.pump();
+    expect(find.text('Hold to record'), findsOneWidget);
+    final gesture = await tester.startGesture(tester.getCenter(button));
+    await tester.pumpWidget(_host(controller: second));
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('Hold to record'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  for (final tier in AzTier.values) {
+    testWidgets('empty tap teaches holding without recording in $tier', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(tier: tier));
+      final button = find.byKey(const ValueKey('chat_composer_mic'));
+      final hint = find.text('Hold to record');
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(hint, findsOneWidget);
+      expect(
+        tester.getBottomRight(hint).dy,
+        lessThan(tester.getTopLeft(button).dy),
+      );
+      final motion = tester.widget<AnimatedScale>(
+        find.byKey(const ValueKey('voice_logo_motion')),
+      );
+      expect(motion.scale, tier == AzTier.still ? 1 : lessThan(1));
+      await tester.pump(const Duration(seconds: 2));
+      expect(hint, findsNothing);
+      await tester.tap(button);
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.pump();
+      expect(hint, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets(
     'the arches follow meaningful text and submit before the next animation frame',
     (tester) async {
