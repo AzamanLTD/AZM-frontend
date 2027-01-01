@@ -91,20 +91,43 @@ class DevicePairingService {
       'deviceName': ?deviceName,
     });
     final body = _body(res.body);
-    return PortalPairing.fromJson(
+    final paired = PortalPairing.fromJson(
       _map(body['pairing']) ?? const {},
       business: _map(body['business']),
     );
+    if (body['success'] != true ||
+        paired.status != 'PAIRED' ||
+        paired.id.trim().isEmpty) {
+      throw const FormatException('Unconfirmed pairing');
+    }
+    return paired;
   }
 
   Future<PortalPairing?> mine() async {
     final res = await _api.get('/devices/pairings/me');
-    final p = _map(_body(res.body)['pairing']);
-    return p == null ? null : PortalPairing.fromJson(p);
+    final body = _body(res.body);
+    if (body['success'] != true || !body.containsKey('pairing')) {
+      throw const FormatException('Unconfirmed pairing');
+    }
+    if (body['pairing'] == null) return null;
+    final p = _map(body['pairing']);
+    if (p?['status'] == 'ENDED') return null;
+    if (p == null ||
+        p['status'] != 'PAIRED' ||
+        p['id'] is! String ||
+        (p['id'] as String).trim().isEmpty) {
+      throw const FormatException('Unconfirmed pairing');
+    }
+    return PortalPairing.fromJson(p);
   }
 
   Future<void> leave(String id) async {
-    await _api.post('/devices/pairings/$id/leave', const {});
+    final res = await _api.post('/devices/pairings/$id/leave', const {});
+    final body = _body(res.body);
+    final p = _map(body['pairing']);
+    if (body['success'] != true || p?['id'] != id || p?['status'] != 'ENDED') {
+      throw const FormatException('Unconfirmed pairing end');
+    }
   }
 
   /// [kind] is BARCODE or QR.
@@ -113,10 +136,14 @@ class DevicePairingService {
     required String kind,
     required String value,
   }) async {
-    await _api.post('/devices/pairings/$id/scan', {
+    final res = await _api.post('/devices/pairings/$id/scan', {
       'kind': kind,
       'value': value,
     });
+    final body = _body(res.body);
+    if (body['success'] != true || body['delivered'] != true) {
+      throw const FormatException('Unconfirmed scan');
+    }
   }
 }
 

@@ -54,10 +54,37 @@ class PortalCompanionScreen extends ConsumerStatefulWidget {
       _PortalCompanionScreenState();
 }
 
-class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
+class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen>
+    with WidgetsBindingObserver {
   PortalPairing? _pairing;
   bool _loading = true;
   bool _busy = false;
+  bool _checking = false;
+  bool _unverified = false;
+  bool _typingSend = false;
+  final _inFlight = <(String, String)>{};
+
+  Route<void>? _scanner;
+
+  void _forget() {
+    // Dismiss only the scanner opened for the retired pairing.
+    final scanner = _scanner;
+    _scanner = null;
+    if (scanner != null && scanner.isActive) {
+      scanner.navigator?.removeRoute(scanner);
+    }
+    _pairing = null;
+    _typed.clear();
+    _sent.clear();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _pairing != null && !_busy) {
+      _load();
+    }
+  }
+
   final List<String> _sent = [];
   final _typed = TextEditingController();
 
@@ -66,22 +93,41 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _typed.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
+    final prior = _pairing;
+    if (_checking) return;
+    setState(() {
+      _checking = true;
+      _loading = true;
+    });
     try {
       final p = await _svc.mine();
-      if (mounted) setState(() => _pairing = p);
+      if (!mounted || !identical(prior, _pairing)) return;
+      setState(() {
+        _unverified = false;
+        if (prior?.id != p?.id) _forget();
+        _pairing = p;
+      });
     } catch (_) {
-      // Shown as not paired; pairing again still works.
+      if (mounted && identical(prior, _pairing)) {
+        setState(() {
+          _forget();
+          _unverified = true;
+        });
+      }
     } finally {
+      _checking = false;
       if (mounted) setState(() => _loading = false);
     }
   }
@@ -117,24 +163,48 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
   Future<bool> _send(String value) async {
     final p = _pairing;
     final v = value.trim();
-    if (p == null || v.isEmpty) return false;
+    if (!mounted ||
+        p == null ||
+        _checking ||
+        _busy ||
+        v.isEmpty ||
+        !_inFlight.add((p.id, v))) {
+      return false;
+    }
     try {
       await _svc.scan(
         p.id,
         kind: v.contains('://') || v.length > 32 ? 'QR' : 'BARCODE',
         value: v,
       );
+      if (!mounted || _pairing?.id != p.id) return false;
       AzamanHaptics.selection();
-      if (mounted) setState(() => _sent.insert(0, v));
+      setState(() => _sent.insert(0, v));
       return true;
     } catch (e) {
-      if (!mounted) return false;
-      _say(pairingErrorText(e));
+      if (!mounted || _pairing?.id != p.id) return false;
+      _say(
+        e is ApiException
+            ? pairingErrorText(e)
+            : 'Delivery was not confirmed. Check the portal before trying again.',
+      );
       if (e is ApiException &&
           (e.code == 'PAIRING_ENDED' || e.code == 'PAIRING_NOT_FOUND')) {
-        setState(() => _pairing = null);
+        setState(_forget);
       }
       return false;
+    } finally {
+      _inFlight.remove((p.id, v));
+    }
+  }
+
+  Future<void> _sendTyped(String value) async {
+    if (_typingSend) return;
+    _typingSend = true;
+    try {
+      if (await _send(value) && mounted && _typed.text == value) _typed.clear();
+    } finally {
+      _typingSend = false;
     }
   }
 
@@ -145,10 +215,7 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
     try {
       await _svc.leave(p.id);
       if (mounted) {
-        setState(() {
-          _pairing = null;
-          _sent.clear();
-        });
+        setState(_forget);
       }
     } catch (e) {
       if (mounted) _say(pairingErrorText(e));
@@ -164,15 +231,19 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
         ),
       );
 
-  void _scanInto() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => _CameraPage(
-          title: 'Scan into ${_pairing?.label ?? 'the portal'}',
-          onEach: _send,
-        ),
+  Future<void> _scanInto() async {
+    final target = _pairing;
+    if (_scanner != null || target == null || _checking || _busy) return;
+    final route = MaterialPageRoute<void>(
+      builder: (_) => _CameraPage(
+        title: 'Scan into ${target.label}',
+        onEach: (code) async =>
+            mounted && _pairing?.id == target.id && await _send(code),
       ),
     );
+    _scanner = route;
+    await Navigator.of(context).push(route);
+    if (identical(route, _scanner)) _scanner = null;
   }
 
   @override
@@ -198,6 +269,22 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
       ),
       body: _loading
           ? AzLoadingRows(ink: lower.textPrimary)
+          : _unverified
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Could not verify this pairing.',
+                    style: TextStyle(color: lower.textPrimary),
+                  ),
+                  TextButton(
+                    onPressed: _load,
+                    child: const Text('Check pairing'),
+                  ),
+                ],
+              ),
+            )
           : Stack(
               fit: StackFit.expand,
               children: [
@@ -368,9 +455,7 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
                                         borderSide: BorderSide.none,
                                       ),
                                     ),
-                                    onSubmitted: (v) async {
-                                      if (await _send(v)) _typed.clear();
-                                    },
+                                    onSubmitted: _sendTyped,
                                   ),
                                 ),
                                 const SizedBox(width: 8),
@@ -380,11 +465,7 @@ class _PortalCompanionScreenState extends ConsumerState<PortalCompanionScreen> {
                                     backgroundColor: lower.textPrimary,
                                     foregroundColor: ink,
                                   ),
-                                  onPressed: () async {
-                                    if (await _send(_typed.text)) {
-                                      _typed.clear();
-                                    }
-                                  },
+                                  onPressed: () => _sendTyped(_typed.text),
                                   icon: const Icon(HugeIconsStroke.sent),
                                   tooltip: 'Send to the portal',
                                 ),

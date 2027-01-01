@@ -1,6 +1,7 @@
 // "Pair with the portal": a staff member scans the portal's code, the phone
 // is paired for the shift, codes are sent to the portal page, and the phone
 // ends the pairing. A wrong code and the server's refusals read plainly.
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -29,6 +30,10 @@ class _Server {
   final bodies = <Map<String, dynamic>>[];
   Map<String, dynamic>? pairing;
   String? refuse;
+  bool delivered = true;
+  bool offline = false;
+  Completer<void>? wait;
+  bool wrongLeave = false;
 
   late final client = MockClient((req) async {
     final path = req.url.path.replaceFirst(RegExp(r'^.*/api'), '');
@@ -41,6 +46,7 @@ class _Server {
       return _json({'success': false, 'code': refuse, 'message': 'no'}, 409);
     }
     if (path == '/devices/pairings/me') {
+      if (offline) return _json({'success': false});
       return _json({'success': true, 'pairing': pairing});
     }
     if (path == '/devices/pairings/claim') {
@@ -60,13 +66,14 @@ class _Server {
       });
     }
     if (path.endsWith('/scan')) {
-      return _json({'success': true, 'delivered': true});
+      await wait?.future;
+      return _json({'success': true, 'delivered': delivered});
     }
     if (path.endsWith('/leave')) {
       pairing = null;
       return _json({
         'success': true,
-        'pairing': {'id': 'p1', 'status': 'ENDED'},
+        'pairing': {'id': wrongLeave ? 'wrong' : 'p1', 'status': 'ENDED'},
       });
     }
     return http.Response('{}', 404);
@@ -195,6 +202,120 @@ void main() {
       findsOneWidget,
     );
     expect(find.byKey(const Key('companion-unpaired')), findsOneWidget);
+  });
+
+  const paired = {'id': 'p1', 'status': 'PAIRED', 'label': 'Till 1'};
+  final input = find.byKey(const Key('companion-type'));
+  final send = find.byKey(const Key('companion-send'));
+
+  testWidgets('a 200 without delivery cannot clear the draft or count a scan', (
+    t,
+  ) async {
+    final server = _Server()
+      ..pairing = paired
+      ..delivered = false;
+    await _pump(t, server);
+    await t.enterText(input, '123');
+    await t.tap(send);
+    await _settle(t);
+    expect(find.byKey(const Key('companion-sent-123')), findsNothing);
+    expect(t.widget<TextField>(input).controller!.text, '123');
+    expect(find.textContaining('Delivery was not confirmed'), findsOneWidget);
+  });
+
+  testWidgets('duplicate taps send once and a late reply preserves new text', (
+    t,
+  ) async {
+    final server = _Server()
+      ..pairing = paired
+      ..wait = Completer<void>();
+    await _pump(t, server);
+    await t.enterText(input, '123');
+    await t.tap(send);
+    await t.tap(send);
+    await t.enterText(input, '456');
+    await _settle(t);
+    expect(server.calls.where((path) => path.endsWith('/scan')), hasLength(1));
+    server.wait!.complete();
+    await _settle(t);
+    expect(t.widget<TextField>(input).controller!.text, '456');
+    expect(find.byKey(const Key('companion-sent-123')), findsOneWidget);
+  });
+
+  testWidgets(
+    'resume clears codes on replacement and ignores an old scan receipt',
+    (t) async {
+      final server = _Server()..pairing = paired;
+      await _pump(t, server);
+      await t.enterText(input, '123');
+      await t.tap(send);
+      await _settle(t);
+      expect(find.byKey(const Key('companion-sent-123')), findsOneWidget);
+      server.wait = Completer<void>();
+      await t.enterText(input, '456');
+      await t.tap(send);
+      await _settle(t);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      server.pairing = {...paired, 'id': 'p2', 'label': 'Till 2'};
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await _settle(t);
+      server.wait!.complete();
+      await _settle(t);
+      expect(find.text('Till 2'), findsOneWidget);
+      expect(t.widget<TextField>(input).controller!.text, isEmpty);
+      expect(find.byKey(const Key('companion-sent-123')), findsNothing);
+      expect(find.byKey(const Key('companion-sent-456')), findsNothing);
+    },
+  );
+
+  testWidgets('a leave receipt for another pairing is not confirmation', (
+    t,
+  ) async {
+    final server = _Server()
+      ..pairing = paired
+      ..wrongLeave = true;
+    await _pump(t, server);
+    await t.tap(find.byKey(const Key('companion-end')));
+    await _settle(t);
+    expect(find.byKey(const Key('companion-paired')), findsOneWidget);
+  });
+
+  testWidgets(
+    'an unavailable pairing read offers a check instead of a new pairing',
+    (t) async {
+      final server = _Server()
+        ..pairing = paired
+        ..offline = true;
+      await _pump(t, server);
+      expect(find.byKey(const Key('companion-unpaired')), findsNothing);
+      server.offline = false;
+      await t.tap(find.text('Check pairing'));
+      await _settle(t);
+      expect(find.text('Till 1'), findsOneWidget);
+      expect(server.calls.where((path) => path.startsWith('POST')), isEmpty);
+    },
+  );
+
+  testWidgets('portal revocation is noticed on resume without sending a scan', (
+    t,
+  ) async {
+    final server = _Server()..pairing = paired;
+    await _pump(t, server);
+    await t.enterText(input, 'previous customer');
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    server.pairing = null;
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await _settle(t);
+    expect(find.byKey(const Key('companion-unpaired')), findsOneWidget);
+    expect(server.calls.where((path) => path.startsWith('POST')), isEmpty);
+    expect(find.text('previous customer'), findsNothing);
+  });
+
+  testWidgets('an incomplete active pairing cannot send scans', (t) async {
+    final server = _Server()..pairing = {'status': 'PAIRED'};
+    await _pump(t, server);
+    expect(find.text('Check pairing'), findsOneWidget);
+    expect(send, findsNothing);
   });
 
   testWidgets('an ended pairing goes back to unpaired when a send is refused', (
