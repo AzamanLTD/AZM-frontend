@@ -156,7 +156,11 @@ class _ChatDayPillState extends State<ChatDayPill> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) {
+      _refresh();
+    } else {
+      _request = null;
+    }
   }
 
   @override

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat_date_header.dart';
@@ -34,6 +35,8 @@ void main() {
     WidgetTester tester,
     List<ChatMessage> initial, {
     Future<void> Function()? load,
+    bool Function()? searching,
+    ChatFinder Function()? finder,
   }) async {
     SharedPreferences.setMockInitialValues({});
     final theme = ThemeProvider();
@@ -53,6 +56,8 @@ void main() {
               builder: (_, messages, _) => ChatMessageList(
                 controller: controller,
                 messages: messages,
+                searching: searching?.call() ?? false,
+                finder: finder?.call(),
                 hasMore: more,
                 historyFailed: failed,
                 onLoadDayPage: load ?? () async {},
@@ -175,6 +180,72 @@ void main() {
     expect(calls, 2);
     expect(tester.getTopLeft(find.text('Message 1')).dy, closeTo(52, 1));
   });
+
+  testWidgets(
+    'a replacement finder can jump to its first result even with the same request count',
+    (tester) async {
+      final first = ChatFinder();
+      final next = ChatFinder();
+      addTearDown(first.dispose);
+      addTearDown(next.dispose);
+      var finder = first;
+      await open(tester, [
+        for (int i = 60; i > 0; i--) message(i, 0),
+      ], finder: () => finder);
+      first.show('m45');
+      await tester.pumpAndSettle();
+      expect(find.text('Message 45'), findsOneWidget);
+      next.show('m4');
+      finder = next;
+      rows.value = [...rows.value];
+      await tester.pumpAndSettle();
+      expect(find.text('Message 4'), findsOneWidget);
+      expect(find.text('Message 45'), findsNothing);
+      first.show('m55');
+      await tester.pumpAndSettle();
+      expect(find.text('Message 4'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    },
+  );
+
+  for (final interruption in ['inline search', 'app switch']) {
+    testWidgets(
+      'a late history page cannot move the reader after $interruption',
+      (tester) async {
+        final pending = Completer<void>();
+        var searching = false;
+        await open(
+          tester,
+          [for (int i = 30; i > 1; i--) message(i, 0)],
+          searching: () => searching,
+          load: () async {
+            await pending.future;
+            more = false;
+            rows.value = [...rows.value, message(1, 0)];
+          },
+        );
+        await tester.tap(pill);
+        await tester.pump();
+        if (interruption == 'inline search') {
+          searching = true;
+          rows.value = [...rows.value];
+        } else {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+        }
+        await tester.pump();
+        pending.complete();
+        await tester.pumpAndSettle();
+        expect(rows.value.last.id, 'm1');
+        expect(find.text('Message 1'), findsNothing);
+        expect(find.text('Message 30'), findsOneWidget);
+      },
+    );
+  }
 
   testWidgets('a user drag supersedes an in-flight search for the day', (
     tester,
