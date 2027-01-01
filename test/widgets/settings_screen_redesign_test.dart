@@ -158,6 +158,17 @@ void main() {
     await tester.pump();
 
     expect(find.text('No settings match that.'), findsOneWidget);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('settings-search-field')),
+    );
+    expect(field.decoration!.focusedBorder, InputBorder.none);
+    expect(field.textInputAction, TextInputAction.search);
+    expect(field.enableIMEPersonalizedLearning, isFalse);
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(field.controller!.text, isEmpty);
+    expect(find.text('No settings match that.'), findsNothing);
+    expect(find.byTooltip('Clear search'), findsNothing);
   });
 
   testWidgets('the settings destinations are unique and all searchable', (

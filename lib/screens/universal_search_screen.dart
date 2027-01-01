@@ -40,6 +40,7 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/inbox/inbox_search_results.dart' show chatsNamed;
 import 'package:azaman/widgets/scale_tap.dart';
+import 'package:azaman/widgets/az_search_field.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -424,80 +425,20 @@ class _UniversalSearchScreenState extends ConsumerState<UniversalSearchScreen> {
     );
   }
 
-  Widget _field(AzTwoTone tone) {
-    final ink = tone.upper.textPrimary;
-    return Container(
-      height: 48,
-      padding: const EdgeInsets.symmetric(horizontal: 14),
-      decoration: ShapeDecoration(
-        color: tone.chipFill,
-        shape: activitySquircle(48),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            HugeIconsStroke.search01,
-            size: 20,
-            color: tone.upper.textTertiary,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Semantics(
-              textField: true,
-              label: 'Search',
-              child: TextField(
-                key: const ValueKey('search-field'),
-                controller: _searchController,
-                focusNode: _focusNode,
-                style: AzText.body.copyWith(
-                  color: ink,
-                  fontWeight: FontWeight.w500,
-                ),
-                cursorColor: ink,
-                decoration: InputDecoration(
-                  hintText: 'Search chats, pages, settings',
-                  hintStyle: AzText.body.copyWith(
-                    color: tone.upper.textTertiary,
-                  ),
-                  filled: false,
-                  border: InputBorder.none,
-                  enabledBorder: InputBorder.none,
-                  focusedBorder: InputBorder.none,
-                  isDense: true,
-                  contentPadding: EdgeInsets.zero,
-                ),
-                textInputAction: TextInputAction.search,
-                onChanged: (v) => setState(() => _query = v),
-              ),
-            ),
-          ),
-          if (_query.isNotEmpty)
-            Semantics(
-              button: true,
-              label: 'Clear search',
-              child: GestureDetector(
-                key: const ValueKey('search-clear'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  AzamanHaptics.nav();
-                  _searchController.clear();
-                  setState(() => _query = '');
-                },
-                child: SizedBox(
-                  width: 44,
-                  height: 44,
-                  child: Icon(
-                    HugeIconsStroke.cancel01,
-                    size: 18,
-                    color: tone.upper.textTertiary,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+  Widget _field(AzTwoTone tone) => Semantics(
+    textField: true,
+    label: 'Search',
+    child: AzSearchField(
+      tone: tone,
+      controller: _searchController,
+      focusNode: _focusNode,
+      fieldKey: const ValueKey('search-field'),
+      clearKey: const ValueKey('search-clear'),
+      hint: 'Search chats, pages, settings',
+      onClear: () => AzamanHaptics.nav(),
+      onChanged: (v) => setState(() => _query = v),
+    ),
+  );
 
   Widget _jumpTo(AzTwoTone tone) {
     final actions = _visibleQuickActions();
