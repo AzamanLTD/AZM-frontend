@@ -11,6 +11,8 @@ import 'package:azaman/launch/launch_edition.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/app_router.dart' show createAppRouter;
 import 'package:azaman/router/auth_guard.dart';
+import 'package:azaman/router/route_registry.dart';
+import 'package:azaman/screens/auth/identity_setup_screen.dart';
 import 'package:azaman/screens/bills/bills_home_screen.dart';
 import 'package:azaman/screens/savings_screen.dart';
 import 'package:azaman/screens/susu/susu_hub_screen.dart';
@@ -61,6 +63,35 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   }
+
+  testWidgets(
+    'an unfinished account cannot bypass setup with a protected link',
+    (tester) async {
+      final router = await open(tester);
+      AuthGuard.bindIdentity('member', const {
+        'identityRequired': true,
+        'handleChosen': true,
+        'phoneVerified': false,
+      });
+      router.go(AzRoutes.shell);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      final setup = tester.widget<IdentitySetupScreen>(
+        find.byType(IdentitySetupScreen),
+      );
+      expect(setup.handleChosen, isTrue);
+      expect(setup.phoneVerified, isFalse);
+      router.go(AzRoutes.onboarding, extra: {'identityRequired': false});
+      await tester.pump();
+      expect(find.byType(IdentitySetupScreen), findsOneWidget);
+      AuthGuard.bindIdentity('legacy', null);
+      router.go('/savings');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.byType(ComingSoonScreen), findsOneWidget);
+      await closeRoute(tester);
+    },
+  );
 
   const cases = <String, LaunchFeature>{
     '/savings': LaunchFeature.save,

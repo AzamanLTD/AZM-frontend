@@ -137,6 +137,35 @@ void main() {
 
   group('the backend round-trip', () {
     test(
+      'nested signup records setup before making the session resumable',
+      () async {
+        final writes = <String>[];
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(_storageChannel, (call) async {
+              if (call.method == 'write') {
+                writes.add(call.arguments['key'] as String);
+              }
+              return null;
+            });
+        final rec = _Recorder(200, {
+          'success': true,
+          'data': {'token': 'jwt-abc', 'user': _userJson(), 'isNewUser': true},
+        });
+        final svc = SsoService(
+          gateway: _FakeGateway(),
+          client: rec.client(),
+          hydrateSession: (ref, user) async => AuthStatus.authenticated,
+        );
+        final result = await svc.signInWithGoogle(_refOf(container()));
+        expect(result.isNewUser, isTrue);
+        expect(
+          writes,
+          containsAllInOrder(['identity_setup_v1_user-1', 'auth_token']),
+        );
+      },
+    );
+
+    test(
       'Google posts the FIREBASE token to /auth/sso and hydrates the session',
       () async {
         final rec = _Recorder(200, {

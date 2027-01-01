@@ -253,15 +253,17 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
     final ink = tone.lowerInk;
     final upper = tone.upper.textPrimary;
     final code = _target != null;
+    final muted = tone.lower.textSecondary;
     final ready = _claimed && _verified;
     final number = setupNumber(_phone.text);
     final prefix = _phone.text.trimLeft();
-    final international =
+    final explicitPrefix =
         prefix.startsWith('+') ||
-        prefix.startsWith('00') ||
-        (prefix.startsWith('233') && prefix.length > 9);
+        prefix.startsWith('0') ||
+        prefix.startsWith('233');
     InputDecoration field(String hint, String text) => InputDecoration(
       hintText: hint,
+      hintStyle: TextStyle(color: muted),
       prefixIcon: text.isEmpty
           ? null
           : Padding(
@@ -286,6 +288,11 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
         borderRadius: BorderRadius.circular(18),
         borderSide: BorderSide.none,
       ),
+    );
+    final action = TextButton.styleFrom(
+      foregroundColor: ink,
+      disabledForegroundColor: ink.withValues(alpha: .72),
+      minimumSize: const Size(48, 48),
     );
     final label = TextStyle(
       color: ink,
@@ -321,9 +328,14 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                           fill2: 1,
                           fill3: 1,
                         ),
-                        Text(
-                          code || ready ? 'Step 2 of 2' : 'Step 1 of 2',
-                          style: TextStyle(color: upper),
+                        Flexible(
+                          child: Text(
+                            code || ready ? 'Step 2 of 2' : 'Step 1 of 2',
+                            style: TextStyle(
+                              color: upper,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       ],
                     ),
@@ -333,7 +345,9 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                           ? 'Check your texts'
                           : ready
                           ? 'Phone verified'
-                          : 'Make it yours',
+                          : _claimed
+                          ? 'Verify your phone'
+                          : 'Join Azaman',
                       style: TextStyle(
                         fontFamily: 'DMSerifDisplay',
                         fontSize: 38,
@@ -347,7 +361,9 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                           ? 'Enter the code sent to $_target'
                           : ready
                           ? 'Continue to finish setting up your account.'
-                          : 'Choose how people find you and verify your phone number.',
+                          : _claimed
+                          ? 'Enter your mobile number to finish setting up your account.'
+                          : 'Choose a username so friends can find you without your email.',
                       style: TextStyle(color: upper, fontSize: 16),
                     ),
                   ],
@@ -381,6 +397,7 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                     ),
                     if (_delivery != null) Text(_delivery!),
                     TextButton(
+                      style: action,
                       onPressed: _busy || _remaining > 0
                           ? null
                           : () => _submit(resend: true),
@@ -391,6 +408,7 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                       ),
                     ),
                     TextButton(
+                      style: action,
                       onPressed: _busy ? null : _change,
                       child: const Text('Change phone number'),
                     ),
@@ -403,13 +421,20 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                         controller: _name,
                         enabled: !_busy,
                         autocorrect: false,
+                        textCapitalization: TextCapitalization.none,
+                        onChanged: (_) {
+                          if (_error != null) setState(() => _error = null);
+                        },
                         enableSuggestions: false,
-                        textInputAction: TextInputAction.next,
+                        textInputAction: _verified
+                            ? TextInputAction.done
+                            : TextInputAction.next,
+                        onSubmitted: _verified ? (_) => _submit() : null,
                         style: TextStyle(color: ink),
                         decoration: field('username', '@ '),
                       ),
                       const SizedBox(height: 8),
-                      const Text(NewHandleRules.help),
+                      Text(NewHandleRules.help, style: TextStyle(color: muted)),
                     ] else
                       Text(
                         _name.text.isEmpty
@@ -427,19 +452,25 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                         enabled: !_busy,
                         keyboardType: TextInputType.phone,
                         autofillHints: const [AutofillHints.telephoneNumber],
-                        onChanged: (_) => setState(() {}),
+                        onChanged: (_) => setState(() => _error = null),
                         onSubmitted: (_) => _submit(),
                         decoration: field(
                           '24 000 0000',
-                          international ? '' : '+233  ',
+                          explicitPrefix ? '' : '+233  ',
                         ),
                         style: TextStyle(color: ink),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         number == null
-                            ? 'Use + for another country. Your email stays private.'
-                            : 'We will text a code to $number. Your email stays private.',
+                            ? 'Use + for another country.'
+                            : 'We’ll text a code to $number.',
+                        style: TextStyle(color: muted),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Choose whether contacts can find you by phone in Azaman ID.',
+                        style: TextStyle(color: muted),
                       ),
                       MomoCheck(
                         controller: _phone,
@@ -475,12 +506,14 @@ class _IdentitySetupState extends ConsumerState<IdentitySetupScreen> {
                     ),
                   ),
                   TextButton(
+                    style: action,
                     onPressed: _busy
                         ? null
                         : () => context.push(AzRoutes.support),
                     child: const Text('Get help'),
                   ),
                   TextButton(
+                    style: action,
                     onPressed: _busy ? null : _switchAccount,
                     child: const Text('Use a different account'),
                   ),
