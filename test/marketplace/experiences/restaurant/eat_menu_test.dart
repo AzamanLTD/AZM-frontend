@@ -1,3 +1,10 @@
+import 'package:azaman/config.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/presence/presence_gateway.dart';
+import 'package:azaman/services/presence/presence_scanner.dart';
+import 'package:azaman/widgets/azaman_button.dart';
+import '../../../support/chat_server_fake.dart' show SignedInMember;
 import 'package:azaman/marketplace/experiences/restaurant/eat_visit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +23,11 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/cart_provider.dart';
 import 'package:azaman/providers/saved_carts_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
+
+class _Diner extends SignedInMember {
+  @override
+  bool get isAuthenticated => true;
+}
 
 BusinessProduct _dish(
   String id, {
@@ -297,8 +309,36 @@ void main() {
     Future<ProviderContainer> pump(
       WidgetTester tester, {
       RestaurantOrderMode? guided,
+      bool nearby = false,
     }) async {
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [
+          if (nearby) ...[
+            authProvider.overrideWith((_) => _Diner()),
+            presenceScannerProvider.overrideWithValue(FakePresenceScanner()),
+            presenceApiGatewayProvider.overrideWithValue(
+              FakePresenceGateway(
+                session: PresenceSession(
+                  id: 'visit',
+                  role: PresenceRole.customer,
+                  method: PresenceMatchMethod.beacon,
+                  signal: PresenceSignal.beacon,
+                  businessId: business.id,
+                  bizId: 'BIZ-1',
+                  businessName: 'Kitchen',
+                  locationId: 'restaurant',
+                  expiresAt: DateTime.now().add(const Duration(minutes: 3)),
+                ),
+                enforceConsent: true,
+              ),
+            ),
+          ],
+        ],
+      );
+      if (nearby) {
+        final access = container.read(moneyAccessProvider);
+        access.finishUnlock(access.beginUnlock());
+      }
       addTearDown(container.dispose);
       final colors = ThemeProvider.getColors(AzamanTheme.dark);
       final data = EatMenuData.of(
@@ -381,6 +421,36 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Your tray is empty.'), findsOneWidget);
         expect(tester.takeException(), isNull);
+      },
+    );
+    testWidgets(
+      'Presence unlocks table choices but never advances without a confirmed table',
+      (t) async {
+        AppConfig.setPresenceOverrideForTest(true);
+        addTearDown(() => AppConfig.setPresenceOverrideForTest(null));
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await pump(t, guided: RestaurantOrderMode.dineIn, nearby: true);
+        await t.pumpAndSettle();
+        expect(find.text('Scan table QR'), findsNothing);
+        for (final label in ['Scan', 'Turn on and scan']) {
+          await t.tap(find.text(label));
+          await t.pumpAndSettle();
+        }
+        expect(find.text('Scan table QR'), findsOneWidget);
+        await t.tap(find.text('Enter table number'));
+        await t.pumpAndSettle();
+        AzamanButton confirm() => t.widget<AzamanButton>(
+          find.widgetWithText(AzamanButton, 'Confirm my table'),
+        );
+        expect(confirm().onPressed, isNull);
+        await t.enterText(find.byType(TextField), '4');
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 400));
+        expect(confirm().onPressed, isNotNull);
+        expect(find.text('How many at the table?'), findsNothing);
+        expect(find.text('Continue'), findsNothing);
       },
     );
     testWidgets('dine in cannot skip the branch check from the menu', (

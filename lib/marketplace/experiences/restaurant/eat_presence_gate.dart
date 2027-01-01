@@ -149,7 +149,8 @@ class _EatPresenceGateState extends ConsumerState<EatPresenceGate> {
       }
     }
 
-    final scheme = Theme.of(context).colorScheme;
+    final surface = Theme.of(context).colorScheme.primary;
+    final ink = surface.computeLuminance() > .18 ? Colors.black : Colors.white;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -166,14 +167,19 @@ class _EatPresenceGateState extends ConsumerState<EatPresenceGate> {
               borderRadius: BorderRadius.circular(38),
             ),
             padding: const EdgeInsets.all(16),
-            disabledBackgroundColor: scheme.primary,
-            disabledForegroundColor: scheme.onPrimary,
+            backgroundColor: surface,
+            foregroundColor: ink,
+            disabledBackgroundColor: surface,
+            disabledForegroundColor: ink,
           ),
           onPressed: busy ? null : scan,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _ScanMark(running: busy, tier: azTierOf(context, ref)),
+              DefaultTextStyle.merge(
+                style: TextStyle(color: ink),
+                child: _ScanMark(running: busy, tier: azTierOf(context, ref)),
+              ),
               const SizedBox(height: 8),
               Text(
                 busy
@@ -181,6 +187,7 @@ class _EatPresenceGateState extends ConsumerState<EatPresenceGate> {
                     : needsConsent
                     ? 'Turn on and scan'
                     : 'Scan',
+                style: TextStyle(color: ink, fontWeight: FontWeight.w700),
               ),
             ],
           ),

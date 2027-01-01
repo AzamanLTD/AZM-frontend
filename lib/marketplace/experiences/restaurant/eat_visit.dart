@@ -276,28 +276,41 @@ class _VisitState extends ConsumerState<EatVisit> {
           ),
           TextButton(
             onPressed: busy ? null : () => setState(() => manual = !manual),
-            child: const Text('Enter table number'),
+            child: Text(manual ? 'Hide table number' : 'Enter table number'),
           ),
           if (manual) ...[
             const Text('Ask your waiter to open a bill for you first.'),
+            const SizedBox(height: 12),
             TextField(
+              style: TextStyle(color: lowerInk),
+              cursorColor: lowerInk,
               controller: number,
               enabled: !busy,
               maxLength: 32,
               textInputAction: TextInputAction.done,
               onSubmitted: (_) => join(scan: false),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
+                counterText: '',
                 labelText: 'Table number',
+                labelStyle: TextStyle(color: lowerInk),
+                floatingLabelStyle: TextStyle(color: lowerInk),
+                fillColor: lowerInk.withValues(alpha: .08),
                 filled: true,
-                border: OutlineInputBorder(
+                border: const OutlineInputBorder(
                   borderSide: BorderSide.none,
                   borderRadius: BorderRadius.all(Radius.circular(18)),
                 ),
               ),
             ),
-            AzamanButton(
-              label: 'Confirm my table',
-              onPressed: busy ? null : () => join(scan: false),
+            const SizedBox(height: 12),
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: number,
+              builder: (_, value, _) => AzamanButton(
+                label: 'Confirm my table',
+                onPressed: busy || value.text.trim().isEmpty
+                    ? null
+                    : () => join(scan: false),
+              ),
             ),
           ],
         ],
@@ -305,13 +318,15 @@ class _VisitState extends ConsumerState<EatVisit> {
     );
   }
 
+  Color get lowerInk => AzTwoTone.of(ref.read(themeProvider)).lower.textPrimary;
   Widget heading(String text) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 12),
     child: Text(
       text,
-      style: Theme.of(
-        context,
-      ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w800,
+        color: lowerInk,
+      ),
     ),
   );
   Widget party() => Column(
@@ -342,7 +357,9 @@ class _VisitState extends ConsumerState<EatVisit> {
               child: Text(
                 '$guests',
                 key: ValueKey(guests),
-                style: Theme.of(context).textTheme.displayMedium,
+                style: Theme.of(
+                  context,
+                ).textTheme.displayMedium?.copyWith(color: lowerInk),
               ),
             ),
           ),
