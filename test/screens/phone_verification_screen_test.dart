@@ -226,6 +226,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final input in [
+    '0244123456',
+    '+233 24 412 3456',
+    '233244123456',
+    '00233244123456',
+    '+44 7700 900123',
+  ]) {
+    testWidgets('the preview, challenge and server agree for $input', (
+      tester,
+    ) async {
+      final expected = input.startsWith('+44')
+          ? '+447700900123'
+          : '+233244123456';
+      final display = expected.startsWith('+44') ? expected : '+233 244123456';
+      String? sent;
+      await _pump(
+        tester,
+        _serviceThat((request) {
+          sent = jsonDecode(request.body)['phoneNumber'] as String;
+          return http.Response(jsonEncode({'success': true}), 200);
+        }),
+      );
+      await tester.enterText(find.byType(TextField), input);
+      await tester.pumpAndSettle();
+      expect(find.text('Code goes to $display'), findsOneWidget);
+      if (!input.startsWith('024')) {
+        expect(
+          tester
+              .widget<TextField>(find.byType(TextField))
+              .decoration
+              ?.prefixText,
+          isNull,
+        );
+      }
+      await tester.tap(find.text('Send code'));
+      await tester.pumpAndSettle();
+      expect(sent, expected);
+      expect(find.textContaining(display), findsOneWidget);
+    });
+  }
+
   group('code stage', () {
     testWidgets('a real send moves to the code stage without a test banner', (
       tester,

@@ -7,7 +7,8 @@
 
 import 'dart:convert';
 
-import 'package:meta/meta.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:azaman/utils/people_query.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/utils/durable_operation_registry.dart';
 
@@ -52,7 +53,9 @@ class FriendService {
     String query,
     String token,
   ) async {
-    final response = await _api.get('/friends/search?q=$query');
+    final path = peopleQuery(query);
+    if (path == null) return const [];
+    final response = await _api.get(path);
 
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
