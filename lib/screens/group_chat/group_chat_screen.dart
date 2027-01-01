@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/widgets/friends/open_person.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/widgets/chat/chat_edit_bar.dart';
 import 'package:azaman/widgets/az_action_reveal.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/providers/auth_provider.dart';
@@ -70,6 +71,21 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   bool _inputHasText = false;
 
   // Mention Picker States
+  final _editInput = TextEditingController();
+  String? _editingId;
+  bool _savingEdit = false;
+  TextEditingController get _writing =>
+      _editingId == null ? _input : _editInput;
+
+  void _closeEdit() {
+    setState(() {
+      _editingId = null;
+      _savingEdit = false;
+      _showMentionPicker = false;
+    });
+    _editInput.clear();
+  }
+
   bool _showMentionPicker = false;
   String _mentionFilter = '';
 
@@ -105,6 +121,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
       });
     }
     _input.addListener(_onInputChanged);
+    _editInput.addListener(_onInputChanged);
     _input.addListener(() {
       final has = _input.text.trim().isNotEmpty;
       if (has != _inputHasText) setState(() => _inputHasText = has);
@@ -312,6 +329,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     _finder.dispose();
     _entrance?.removeStatusListener(_onRouteMotion);
     _covering?.removeStatusListener(_onRouteMotion);
+    _editInput.dispose();
     _input.removeListener(_onInputChanged);
     _input.dispose();
     _focusNode.dispose();
@@ -320,51 +338,25 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
   }
 
   void _onInputChanged() {
-    final txt = _input.text;
-    final selection = _input.selection;
-    if (!selection.isValid) return;
-    final caret = selection.end;
-    int at = -1;
-    for (int i = caret - 1; i >= 0; i--) {
-      final ch = txt[i];
-      if (ch == ' ' || ch == '\n') break;
-      if (ch == '@') {
-        at = i;
-        break;
-      }
+    final value = _writing.value;
+    final range = GroupMentions.editing(value);
+    final filter = range == null
+        ? ''
+        : value.text
+              .substring(range.start + 1, value.selection.end)
+              .toLowerCase();
+    if (_showMentionPicker == (range != null) && _mentionFilter == filter) {
+      return;
     }
-    if (at >= 0) {
-      final filter = txt.substring(at + 1, caret).toLowerCase();
-      setState(() {
-        _showMentionPicker = true;
-        _mentionFilter = filter;
-      });
-    } else if (_showMentionPicker) {
-      setState(() => _showMentionPicker = false);
-    }
+    setState(() {
+      _showMentionPicker = range != null;
+      _mentionFilter = filter;
+    });
   }
 
   void _insertMention(String username) {
-    final txt = _input.text;
-    final caret = _input.selection.end;
-    int at = -1;
-    for (int i = caret - 1; i >= 0; i--) {
-      final ch = txt[i];
-      if (ch == ' ' || ch == '\n') break;
-      if (ch == '@') {
-        at = i;
-        break;
-      }
-    }
-    if (at >= 0) {
-      final before = txt.substring(0, at);
-      final after = txt.substring(caret);
-      final newText = '$before@$username $after';
-      _input.text = newText;
-      _input.selection = TextSelection.collapsed(
-        offset: at + username.length + 2,
-      );
-    }
+    if (_savingEdit) return;
+    _writing.value = GroupMentions.insert(_writing.value, username);
     setState(() => _showMentionPicker = false);
   }
 
@@ -438,7 +430,33 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     final group = groupAsync.valueOrNull;
     final currentMember = ref.watch(authProvider.select((a) => a.user?.id));
     final drafts = ref.watch(chatDraftsProvider);
+    final editing =
+        _editingId == null ||
+            headerState.noLongerMember ||
+            currentMember != _myUserId
+        ? null
+        : headerState.messages
+              .where(
+                (m) =>
+                    m.id == _editingId &&
+                    m.isMe &&
+                    m.senderId == currentMember &&
+                    !m.isDeleted &&
+                    !m.isExpired &&
+                    !m.isEncrypted &&
+                    m.kind == MessageKind.text,
+              )
+              .firstOrNull;
+    if (_editingId != null && editing == null) {
+      _editingId = null;
+      _savingEdit = false;
+      _showMentionPicker = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _editingId == null) _editInput.clear();
+      });
+    }
     void discardInput() {
+      _closeEdit();
       _input.clear();
       setState(() {
         _showMentionPicker = false;
@@ -814,12 +832,26 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                                 ).notifier,
                                               )
                                               .reactToMessage(id, emoji),
-                                          onEdit: (m) => _showEditDialog(
-                                            context,
-                                            colors,
-                                            m,
-                                            params,
-                                          ),
+                                          onEdit: (m) {
+                                            if (_savingEdit ||
+                                                m.isExpired ||
+                                                m.isDeleted ||
+                                                !m.isMe ||
+                                                m.isEncrypted) {
+                                              return;
+                                            }
+                                            setState(() {
+                                              _editingId = m.id;
+                                              _showMentionPicker = false;
+                                            });
+                                            _editInput.value = TextEditingValue(
+                                              text: m.text,
+                                              selection:
+                                                  TextSelection.collapsed(
+                                                    offset: m.text.length,
+                                                  ),
+                                            );
+                                          },
                                           onDelete: (id) => id.isEmpty
                                               ? chat.discardMessage(msg.localId)
                                               : chat.deleteMessage(id),
@@ -873,7 +905,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                 },
               ),
 
-              if (_showMentionPicker && !headerState.noLongerMember)
+              if (_showMentionPicker &&
+                  !_savingEdit &&
+                  !headerState.noLongerMember)
                 groupAsync.when(
                   loading: () => const SizedBox(),
                   error: (_, __) => const SizedBox(),
@@ -889,7 +923,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                   .toLowerCase()
                                   .contains(_mentionFilter),
                         )
-                        .take(5)
                         .toList();
                     if (filtered.isEmpty) return const SizedBox();
                     return AzActionReveal(
@@ -903,70 +936,82 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                           color: tone.incomingFill,
                           borderRadius: BorderRadius.circular(18),
                         ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: filtered
-                              .map(
-                                (m) => InkWell(
-                                  onTap: () => _insertMention(m.username!),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 8,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        ChatAvatar(
-                                          name: profile(m)!.name,
-                                          imageUrl: profile(m)!.photo,
-                                          size: 32,
-                                        ),
-                                        const SizedBox(width: 10),
-                                        Expanded(
-                                          child: NameWithTeamBadge(
-                                            badge: m.badge,
-                                            ink: tone.incomingInk,
-                                            paper: tone.incomingFill,
-                                            name: personLabel(
-                                              profile(m)!.name,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                color: colors.textPrimary,
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        // What the tap writes.
-                                        Flexible(
-                                          child: Text(
-                                            '@${m.username}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                              color: tone.incomingInk
-                                                  .withValues(alpha: 0.7),
-                                              fontSize: 12,
-                                            ),
-                                          ),
-                                        ),
-                                        if (m.role == 'ADMIN') ...[
-                                          const SizedBox(width: 8),
-                                          GroupAdminMark(
-                                            color: tone.incomingInk.withValues(
-                                              alpha: 0.7,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
+                        constraints: BoxConstraints(
+                          maxHeight:
+                              ((MediaQuery.sizeOf(context).height -
+                                          MediaQuery.viewInsetsOf(
+                                            context,
+                                          ).bottom) *
+                                      .28)
+                                  .clamp(60.0, 210.0),
+                        ),
+                        child: ListView.builder(
+                          key: ValueKey(_mentionFilter),
+                          primary: false,
+                          shrinkWrap: true,
+                          itemCount: filtered.length,
+                          itemBuilder: (_, index) {
+                            final m = filtered[index];
+                            return InkWell(
+                              onTap: () => _insertMention(m.username!),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
                                 ),
-                              )
-                              .toList(),
+                                child: Row(
+                                  children: [
+                                    ChatAvatar(
+                                      name: profile(m)!.name,
+                                      imageUrl: profile(m)!.photo,
+                                      size: 32,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: NameWithTeamBadge(
+                                        badge: m.badge,
+                                        ink: tone.incomingInk,
+                                        paper: tone.incomingFill,
+                                        name: personLabel(
+                                          profile(m)!.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: colors.textPrimary,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    // What the tap writes.
+                                    Flexible(
+                                      child: Text(
+                                        '@${m.username}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: tone.incomingInk.withValues(
+                                            alpha: 0.7,
+                                          ),
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                    if (m.role == 'ADMIN') ...[
+                                      const SizedBox(width: 8),
+                                      GroupAdminMark(
+                                        color: tone.incomingInk.withValues(
+                                          alpha: 0.7,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     );
@@ -1015,6 +1060,41 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                   return PremiumChatInput(
                     key: ValueKey((currentMember, widget.groupId)),
                     controller: _input,
+                    editBar: editing == null
+                        ? null
+                        : ChatEditBar(
+                            key: ValueKey((
+                              currentMember,
+                              widget.groupId,
+                              editing.id,
+                            )),
+                            controller: _editInput,
+                            message: editing,
+                            colors: colors,
+                            onClose: _closeEdit,
+                            onSaving: (saving) =>
+                                setState(() => _savingEdit = saving),
+                            onSave: (text) async {
+                              if (!mounted ||
+                                  currentMember !=
+                                      ref.read(authProvider).user?.id ||
+                                  _editingId != editing.id ||
+                                  widget.groupId != params.contextId ||
+                                  !identical(
+                                    thread,
+                                    ref.read(
+                                      premiumChatProvider(params).notifier,
+                                    ),
+                                  ) ||
+                                  ref
+                                      .read(premiumChatProvider(params))
+                                      .noLongerMember ||
+                                  editing.isExpired) {
+                                return false;
+                              }
+                              return thread.editMessage(editing.id, text);
+                            },
+                          ),
                     draft: _myUserId == currentMember
                         ? thread.draftFor(drafts)
                         : null,
@@ -1078,52 +1158,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
         if (!popped && searching) _closeSearch();
       },
       child: page,
-    );
-  }
-
-  void _showEditDialog(
-    BuildContext ctx,
-    AzamanColors c,
-    ChatMessage msg,
-    ChatContextParams params,
-  ) {
-    final editCtrl = TextEditingController(text: msg.text);
-    showDialog(
-      context: ctx,
-      builder: (_) => AlertDialog(
-        backgroundColor: c.card,
-        title: Text(
-          'Edit Message',
-          style: TextStyle(color: c.textPrimary, fontSize: 16),
-        ),
-        content: TextField(
-          controller: editCtrl,
-          maxLines: null,
-          style: TextStyle(color: c.textPrimary),
-          decoration: InputDecoration(
-            hintText: 'Edit your message',
-            hintStyle: TextStyle(color: c.textTertiary),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel', style: TextStyle(color: c.textTertiary)),
-          ),
-          TextButton(
-            onPressed: () {
-              final newText = editCtrl.text.trim();
-              if (newText.isNotEmpty) {
-                ref
-                    .read(premiumChatProvider(params).notifier)
-                    .editMessage(msg.id, newText);
-              }
-              Navigator.pop(ctx);
-            },
-            child: Text('Save', style: TextStyle(color: c.accent)),
-          ),
-        ],
-      ),
     );
   }
 }

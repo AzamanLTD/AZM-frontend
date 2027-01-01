@@ -390,6 +390,103 @@ void main() {
       expect(find.text('@null'), findsNothing);
     });
 
+    screenTest('the picker ignores email and replaces a whole name mid-word', (
+      tester,
+    ) async {
+      await show(tester);
+      final input = find.byType(TextField).first;
+      await tester.enterText(input, 'help@ama');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('@ama'), findsNothing);
+      final controller = tester.widget<TextField>(input).controller!;
+      controller.value = const TextEditingValue(
+        text: 'Ask @amanda, please',
+        selection: TextSelection.collapsed(offset: 7),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('@ama'));
+      await tester.pump();
+      expect(controller.text, 'Ask @ama, please');
+      expect(controller.selection.extentOffset, 8);
+      expect(find.text('@ama'), findsNothing);
+    });
+
+    screenTest('edit a tag inline and keep the unsent group draft', (
+      tester,
+    ) async {
+      socket.connected = true;
+      for (final path in ['/g1/messages', '/g1/messages-v2']) {
+        _answers[path] = (
+          200,
+          {
+            'messages': [row(1, from: me)],
+          },
+        );
+      }
+      await show(tester);
+      await tester.enterText(find.byType(TextField).first, 'My unsent draft');
+      await tester.pump();
+      final bubble = tester.widget<PremiumMessageBubble>(
+        find.byType(PremiumMessageBubble).first,
+      );
+      bubble.onEdit!(bubble.message);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      final editor = find.byKey(const ValueKey('chat_inline_edit'));
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.enterText(editor, 'Ask @am');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('@ama'));
+      await tester.pump();
+      expect(tester.widget<TextField>(editor).controller!.text, 'Ask @ama ');
+      await tester.tap(find.byTooltip('Save edit'));
+      await tester.pump();
+      expect(find.text('Saving changes'), findsOneWidget);
+      expect(
+        socket.sent.lastWhere((e) => e.$1 == 'edit_message').$2['newContent'],
+        'Ask @ama',
+      );
+      socket.acks['edit_message']!({'ok': true});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(editor, findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first).controller!.text,
+        'My unsent draft',
+      );
+    });
+
+    screenTest('losing membership closes an edit and its member suggestions', (
+      tester,
+    ) async {
+      for (final path in ['/g1/messages', '/g1/messages-v2']) {
+        _answers[path] = (
+          200,
+          {
+            'messages': [row(1, from: me)],
+          },
+        );
+      }
+      await show(tester);
+      final bubble = tester.widget<PremiumMessageBubble>(
+        find.byType(PremiumMessageBubble).first,
+      );
+      bubble.onEdit!(bubble.message);
+      await tester.pump();
+      final editor = find.byKey(const ValueKey('chat_inline_edit'));
+      await tester.enterText(editor, 'Hello @am');
+      await tester.pump();
+      expect(find.text('@ama'), findsOneWidget);
+      socket.receive('group_changed', {'groupId': 'g1', 'member': false});
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(editor, findsNothing);
+      expect(find.text('@ama'), findsNothing);
+      expect(socket.sent.where((e) => e.$1 == 'edit_message'), isEmpty);
+    });
+
     screenTest('notes about people are lines that name them, not bubbles', (
       tester,
     ) async {

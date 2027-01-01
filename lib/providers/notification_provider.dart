@@ -271,7 +271,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     final request = ++_request;
     try {
       _setLoad(NotificationLoadState.loading);
-      final existing = state.map((n) => n.id).toSet();
+      final existing = {for (final n in state) n.id: n.isRead};
       final response = await _api.get('/notifications?limit=50');
       if (!mounted || request != _request) return;
 
@@ -282,9 +282,16 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
         // A socket alert can arrive after the server built the list.
         final arrivals = state
             .where(
-              (n) => ChatNoticeStore.local(n.id) || !existing.contains(n.id),
+              (n) => ChatNoticeStore.local(n.id) || !existing.containsKey(n.id),
             )
             .toList();
+        // Opening an alert or reading it on another device can race a
+        // refresh. Keep only changes made since this request began so a
+        // later refresh can still reconcile an unsuccessful read.
+        final readDuringFetch = {
+          for (final n in state)
+            if (n.isRead && existing[n.id] == false) n.id,
+        };
         final seen = arrivals.map((n) => n.id).toSet();
         final fetched = notificationsJson
             .map<AppNotification>(
@@ -294,7 +301,12 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
                     : Map<String, dynamic>.from(json),
               ),
             )
-            .where((n) => !_hidden(n) && seen.add(n.id));
+            .where((n) => !_hidden(n) && seen.add(n.id))
+            .map(
+              (n) => !n.isRead && readDuringFetch.contains(n.id)
+                  ? n.copyWith(isRead: true)
+                  : n,
+            );
         state = [...arrivals, ...fetched];
         _setLoad(NotificationLoadState.loaded);
         debugPrint(

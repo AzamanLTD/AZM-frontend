@@ -57,7 +57,7 @@ class MentionPill extends StatelessWidget {
     excludeSemantics: true,
     child: Container(
       constraints: const BoxConstraints(maxWidth: 196),
-      padding: const EdgeInsets.fromLTRB(3, 2, 8, 2),
+      padding: const EdgeInsetsDirectional.fromSTEB(8, 2, 3, 2),
       decoration: BoxDecoration(
         color: ink.withValues(alpha: .11),
         borderRadius: BorderRadius.circular(24),
@@ -65,8 +65,6 @@ class MentionPill extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ChatAvatar(name: person.name, imageUrl: person.photo, size: 19),
-          const SizedBox(width: 4),
           Flexible(
             child: personLabel(
               person.name,
@@ -80,6 +78,8 @@ class MentionPill extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: 4),
+          ChatAvatar(name: person.name, imageUrl: person.photo, size: 19),
         ],
       ),
     ),
@@ -144,9 +144,47 @@ class GroupMentions extends InheritedWidget {
     return handles;
   }
 
-  static final _tag = RegExp(
-    r'''(^|[\s(\[{"'])@([A-Za-z0-9_]{3,30})(?=$|[\s,!?;:)"'}\]]|\.(?=\s|$))''',
-  );
+  static const _before = r'''(^|[\s(\[{"'])''';
+  static const _after = r'''(?=$|[\s,!?;:)"'}\]]|\.(?=\s|$))''';
+  static final _tag = RegExp('$_before@([A-Za-z0-9_]{3,30})$_after');
+  static final _draft = RegExp('$_before@([A-Za-z0-9_]{0,30})$_after');
+
+  /// The picker and the rendered message agree on token boundaries. Only
+  /// inspect the neighbourhood of the caret, even for a long pasted message.
+  static TextRange? editing(TextEditingValue value) {
+    final selection = value.selection;
+    if (!selection.isValid ||
+        !selection.isCollapsed ||
+        selection.end > value.text.length ||
+        !value.composing.isCollapsed) {
+      return null;
+    }
+    final caret = selection.end;
+    final start = caret > 32 ? caret - 32 : 0;
+    for (final match in _draft.allMatches(value.text, start)) {
+      if (match.start >= caret) break;
+      final at = match.start + match[1]!.length;
+      if (at < caret && caret <= match.end) {
+        return TextRange(start: at, end: match.end);
+      }
+    }
+    return null;
+  }
+
+  static TextEditingValue insert(TextEditingValue value, String username) {
+    final range = editing(value);
+    final handle = PersonName.handle(username);
+    if (range == null || handle.isEmpty) return value;
+    final after = range.textAfter(value.text);
+    final replacement = after.isEmpty ? '$handle ' : handle;
+    return TextEditingValue(
+      text: '${range.textBefore(value.text)}$replacement$after',
+      selection: TextSelection.collapsed(
+        offset:
+            range.start + replacement.length + (after.startsWith(' ') ? 1 : 0),
+      ),
+    );
+  }
 
   /// Only the plain ranges outside the link recognizers enter this method.
   TextSpan span(String source, Color ink) {
@@ -166,7 +204,11 @@ class GroupMentions extends InheritedWidget {
         person != null
             ? WidgetSpan(
                 alignment: PlaceholderAlignment.middle,
-                child: MentionPill(person: person, token: token, ink: ink),
+                // WidgetSpan scales its entire child with the paragraph.
+                // Applying it again inside the name would scale text twice.
+                child: MediaQuery.withNoTextScaling(
+                  child: MentionPill(person: person, token: token, ink: ink),
+                ),
               )
             : TextSpan(
                 text: token,

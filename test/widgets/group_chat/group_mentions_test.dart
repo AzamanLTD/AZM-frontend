@@ -33,6 +33,53 @@ List<String> _tags(InlineSpan span) {
 }
 
 void main() {
+  TextEditingValue typing(String text) => TextEditingValue(
+    text: text.replaceFirst('|', ''),
+    selection: TextSelection.collapsed(offset: text.indexOf('|')),
+  );
+
+  test('replace the entire handle and keep punctuation and adjacent text', () {
+    expect(
+      GroupMentions.insert(typing('Hi (@am|anda), @esi'), 'kofi'),
+      typing('Hi (@kofi|), @esi'),
+    );
+    expect(
+      GroupMentions.insert(typing('Hi @es|i there'), 'kofi'),
+      typing('Hi @kofi |there'),
+    );
+    expect(GroupMentions.insert(typing('Hi @|'), 'esi'), typing('Hi @esi |'));
+    expect(
+      GroupMentions.insert(typing('Hi @es|i.'), 'ama'),
+      typing('Hi @ama|.'),
+    );
+  });
+
+  test('no picker for email, links, selections or composing text', () {
+    for (final text in [
+      'me@es|i',
+      'https://example.org/@kofi|',
+      '@ama|.org',
+      'Hi |@kofi',
+    ]) {
+      expect(GroupMentions.editing(typing(text)), isNull);
+    }
+    final input = typing('Hi @ama|');
+    expect(
+      GroupMentions.editing(
+        input.copyWith(
+          selection: const TextSelection(baseOffset: 4, extentOffset: 7),
+        ),
+      ),
+      isNull,
+    );
+    expect(
+      GroupMentions.editing(
+        input.copyWith(composing: const TextRange(start: 4, end: 7)),
+      ),
+      isNull,
+    );
+  });
+
   testWidgets(
     'each reader sees their own saved name or the public name, never a rewritten message',
     (t) async {
@@ -83,6 +130,16 @@ void main() {
       expect(find.text('My sister'), findsOneWidget);
       expect(find.text('Hidden'), findsNothing);
       expect(t.widget<ChatAvatar>(find.byType(ChatAvatar)).name, 'My sister');
+      final photo = t.getRect(find.byType(ChatAvatar));
+      final name = t.getRect(find.text('My sister'));
+      // The inline widget is drawn at the paragraph's 2x accessibility scale.
+      expect(photo.left, closeTo(name.right + 8, .1));
+      expect(name.height, lessThan(40));
+      expect(photo.center.dy, closeTo(name.center.dy, .1));
+      expect(
+        photo.right,
+        closeTo(t.getRect(find.byType(MentionPill)).right - 6, .1),
+      );
       expect(t.widget<MentionPill>(find.byType(MentionPill)).token, '@ESI');
       await show({});
       expect(find.byType(MentionPill), findsNWidgets(2));
@@ -93,6 +150,11 @@ void main() {
         1: 'A very long private name with more than a line of text',
         2: '\u{1f60a} Kofi',
       });
+      final longPill = t.getRect(find.byType(MentionPill).first);
+      final trailingPhoto = t.getRect(find.byType(ChatAvatar).first);
+      expect(longPill.width, lessThanOrEqualTo(180));
+      expect(trailingPhoto.size, const Size.square(38));
+      expect(trailingPhoto.right, closeTo(longPill.right - 6, .1));
       expect(t.takeException(), isNull);
     },
   );

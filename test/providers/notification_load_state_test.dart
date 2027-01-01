@@ -156,6 +156,42 @@ void main() {
     },
   );
 
+  for (final bulk in [false, true]) {
+    test('stale inbox cannot undo an in-flight read (bulk=$bulk)', () async {
+      final api = _Api()
+        ..onGet = () async => http.Response(
+          '{"notifications":[{"id":"first"},{"id":"second"}]}',
+          200,
+        );
+      final c = make(api, _Auth('token'));
+      final notifier = c.read(notificationProvider.notifier);
+      await c.pump();
+      expect(c.read(unreadCountProvider), 2);
+      final pending = Completer<http.Response>();
+      api.onGet = () => pending.future;
+      final refresh = notifier.fetchNotifications();
+      if (bulk) {
+        final socket = c.read(socketServiceProvider) as _Socket;
+        socket.update({'type': 'MARKED_ALL_READ', 'userId': 'u1'});
+      } else {
+        notifier.markAsRead('first');
+      }
+      expect(c.read(unreadCountProvider), bulk ? 0 : 1);
+      pending.complete(
+        http.Response(
+          '{"notifications":[{"id":"third"},{"id":"first"},{"id":"second"}]}',
+          200,
+        ),
+      );
+      await refresh;
+      final rows = c.read(notificationProvider);
+      expect(rows.singleWhere((n) => n.id == 'first').isRead, isTrue);
+      expect(rows.singleWhere((n) => n.id == 'second').isRead, bulk);
+      expect(rows.singleWhere((n) => n.id == 'third').isRead, isFalse);
+      expect(c.read(unreadCountProvider), bulk ? 1 : 2);
+    });
+  }
+
   test(
     'switching users clears alerts and rejects stale fetch and dismissal rollback',
     () async {
