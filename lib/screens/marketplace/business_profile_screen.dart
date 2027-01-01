@@ -478,33 +478,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     _hideMark.dispose();
     _menuLifecycle.dispose();
     _eatMenu.dispose();
-    // Leaving the store hands search scope back to its world (or the whole
-    // marketplace when the category is unknown). The notifier was captured
-    // when the scope was claimed; when the whole ProviderScope is being torn
-    // down (app exit, tests) it is already unmounted and there is no scope
-    // left to hand back.
-    //
-    // dispose runs while the navigator finalises the tree, and Riverpod
-    // refuses a provider change at that moment, so the hand-back waits one
-    // microtask. The notifier is checked again then: the scope may have been
-    // unmounted in between.
-    final business = _business;
+    // Riverpod cannot update while the Navigator finalizes the tree.
     final search = _claimedSearch;
-    if (search != null && search.mounted) {
-      final category = business?.category ?? '';
-      scheduleMicrotask(() {
-        if (!search.mounted) return;
-        if (category.isNotEmpty) {
-          search.setScope(MarketplaceSearchScope.world, worldWire: category);
-        } else {
-          search.setScope(MarketplaceSearchScope.marketplace);
-        }
-      });
+    if (search != null) {
+      scheduleMicrotask(() => search.leaveStore(_searchRoute));
     }
     super.dispose();
   }
 
-  /// The search notifier this screen scoped to its store (null until loaded).
+  final _searchRoute = Object();
   MarketplaceSearchNotifier? _claimedSearch;
 
   Future<void> _load() async {
@@ -605,10 +587,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       // scoped to it (placeholders: `Search for food in "<store>"`).
       final search = ref.read(marketplaceSearchProvider.notifier);
       _claimedSearch = search;
-      search.setScope(
-        MarketplaceSearchScope.store,
-        worldWire: business.category,
-        storeBizId: business.bizId,
+      search.enterStore(
+        _searchRoute,
+        wire: business.category,
+        bizId: business.bizId,
       );
       _loadUnpaidInvoices(business);
       _loadMenu(business.bizId);

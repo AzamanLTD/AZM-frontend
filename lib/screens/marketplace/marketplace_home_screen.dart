@@ -975,7 +975,17 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     // The top search field writes to the AUTHORITATIVE provider through
     // [MarketplaceSearchBinding]; the screen reacts to text changes with
     // its existing debounced plumbing, and the field mirrors a clear.
-    ref.listen(marketplaceSearchProvider.select((s) => s.text), (_, text) {
+    ref.listen(marketplaceSearchProvider.select((s) => (s.scope, s.text)), (
+      _,
+      next,
+    ) {
+      final (scope, text) = next;
+      // The underlying page stays mounted while a store filters its own menu.
+      // Never send its local terms to the wider Marketplace search.
+      if (scope == MarketplaceSearchScope.store) {
+        _debounce?.cancel();
+        return;
+      }
       if (_searchCtrl.text != text) _searchCtrl.text = text;
       _onProviderTextChanged(text);
     });

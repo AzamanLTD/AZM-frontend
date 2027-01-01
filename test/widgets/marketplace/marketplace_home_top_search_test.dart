@@ -216,9 +216,7 @@ void main() {
           fieldRect.bottom,
           lessThan(
             tester
-                .getRect(
-                  find.byKey(const ValueKey('marketplace-control-row')),
-                )
+                .getRect(find.byKey(const ValueKey('marketplace-control-row')))
                 .top,
           ),
         );
@@ -266,6 +264,23 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 450));
       expect(search.calls, [('jollof', null)]);
+    });
+
+    _testScreen('a store filter never triggers a wider search underneath', (
+      tester,
+    ) async {
+      final search = await _pump(tester, initialCategory: 'FOOD_BEVERAGE');
+      search.calls.clear();
+      final scope = _container(tester).read(marketplaceSearchProvider.notifier);
+      final route = Object();
+      scope.changed('waakye');
+      scope.enterStore(route, wire: 'FOOD_BEVERAGE', bizId: 'A');
+      scope.changed('extra pepper');
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(search.calls, isEmpty);
+      scope.leaveStore(route);
+      await tester.pump(const Duration(milliseconds: 450));
+      expect(search.calls, [('waakye', 'FOOD_BEVERAGE')]);
     });
 
     _testScreen('the search key commits at once, records the recent search '
