@@ -155,6 +155,18 @@ class FakeChatServer {
       headers: const {'content-type': 'application/json; charset=utf-8'},
     );
     final path = request.url.path;
+    if (request.method == 'GET' && path.endsWith('/friends')) {
+      return json({
+        'success': true,
+        'friends': [
+          if (person != null)
+            {'friendshipId': 'f1', 'blockedByMe': false, 'friend': person},
+        ],
+        'count': person == null ? 0 : 1,
+        'hasMore': false,
+        'nextCursor': null,
+      });
+    }
     if (path.endsWith('/read')) return json({'success': true, 'count': 1});
     if (path.endsWith('/unread-count')) return json({'unreadCount': 0});
     if (path.endsWith('/messages/search')) {
