@@ -887,6 +887,15 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       return ChatMoneyEvent.of(source)?.label ?? source.replySnippet;
     }
 
+    final currentQuote = byId[_replyTo?.id];
+    _replyTo =
+        !blocked &&
+            currentQuote != null &&
+            !currentQuote.isDeleted &&
+            !currentQuote.isExpired &&
+            currentQuote.senderId == _replyTo?.senderId
+        ? currentQuote
+        : null;
     final replyTo = _replyTo;
     final replyMoney = replyTo == null
         ? null

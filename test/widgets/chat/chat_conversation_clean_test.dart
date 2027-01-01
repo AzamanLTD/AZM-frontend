@@ -443,6 +443,82 @@ void main() {
     },
   );
 
+  testWidgets(
+    'long replies expand in place, scroll, collapse and reset on a new target',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 640));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final message = _msg(
+        id: 'q1',
+        text: 'Meet here \u2764\n' * 60,
+        me: false,
+      );
+      Widget host(ChatMessage source) => _host(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(320, 640),
+            viewInsets: EdgeInsets.only(bottom: 300),
+            disableAnimations: true,
+          ),
+          child: _composer(replyTo: source),
+        ),
+      );
+      await tester.pumpWidget(host(message));
+      await tester.pump();
+      final toggle = find.byKey(const ValueKey('reply-preview-toggle'));
+      final body = find.byKey(const ValueKey('reply-preview-words'));
+      Text words() => tester.widget<Text>(body);
+      expect(words().textSpan!.toPlainText(), contains('\u2764\ufe0f'));
+      expect(words().maxLines, 1);
+      final initial = tester.getSize(toggle).height;
+      await tester.tap(toggle);
+      await tester.pump();
+      expect(words().maxLines, isNull);
+      expect(tester.getSize(toggle).height, greaterThan(initial));
+      expect(tester.getSize(toggle).height, lessThan(160));
+      final scroll = find.byKey(const ValueKey(('reply-scroll', 'q1')));
+      final before = tester.getTopLeft(body);
+      await tester.drag(scroll, const Offset(0, -60));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.getTopLeft(body).dy, lessThan(before.dy));
+      await tester.tapAt(tester.getTopLeft(toggle) + const Offset(12, 12));
+      await tester.pump();
+      expect(words().maxLines, 1);
+      await tester.tap(toggle);
+      await tester.pump();
+      await tester.pumpWidget(host(message.copyWith(id: 'q2')));
+      await tester.pump();
+      expect(words().maxLines, 1);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'removed and timed messages cannot be opened from the reply preview',
+    (tester) async {
+      final message = _msg(id: 'q1', text: 'Never show this', me: false);
+      for (final source in [
+        message.copyWith(isDeleted: true),
+        message.copyWith(disappearAfterSeconds: 60),
+        message.copyWith(expiresAt: DateTime.utc(2000)),
+      ]) {
+        await tester.pumpWidget(_host(_composer(replyTo: source)));
+        await tester.pump();
+        final toggle = find.byKey(const ValueKey('reply-preview-toggle'));
+        expect(tester.widget<GestureDetector>(toggle).onTap, isNull);
+        expect(find.text('Never show this'), findsNothing);
+        expect(
+          find.text(
+            source.isDeleted || source.isExpired
+                ? 'Message unavailable'
+                : 'Disappearing message',
+          ),
+          findsOneWidget,
+        );
+      }
+    },
+  );
+
   testWidgets('the reply preview above the composer has no side bar', (
     tester,
   ) async {

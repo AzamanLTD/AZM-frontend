@@ -26,6 +26,8 @@ import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/chat/chat_emoji.dart';
+import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/widgets/chat/message_input_style.dart';
 import 'package:azaman/widgets/glass/az_glass.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
@@ -586,8 +588,7 @@ class _State extends ConsumerState<PremiumChatInput>
                 padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
                 child: ChatReplyPreview(
                   key: const ValueKey('chat_reply_preview'),
-                  senderName: widget.replyTo!.senderUsername ?? 'Message',
-                  text: widget.replyTo!.quoteText,
+                  target: widget.replyTo!,
                   tone: tone,
                   onClose: widget.onClearReply,
                 ),
@@ -791,61 +792,172 @@ class _State extends ConsumerState<PremiumChatInput>
 /// The diameter of the + and mic circles, and the field's resting height.
 const double _kShape = 48;
 
-/// The message being replied to, shown above the composer: the sender's
-/// name and one line of the message in a soft glass card, with a close
-/// button. Deliberately no coloured side bar.
-class ChatReplyPreview extends StatelessWidget {
+/// The preview stays part of the composer. Expanding only reveals the
+/// safe quote, never private plaintext or a copy of disappearing content.
+class ChatReplyPreview extends ConsumerStatefulWidget {
   const ChatReplyPreview({
     super.key,
-    required this.senderName,
-    required this.text,
+    required this.target,
     required this.tone,
     this.onClose,
   });
 
-  final String senderName;
-  final String text;
+  final ChatMessage target;
   final ChatTone tone;
   final VoidCallback? onClose;
 
   @override
+  ConsumerState<ChatReplyPreview> createState() => _ChatReplyPreviewState();
+}
+
+class _ChatReplyPreviewState extends ConsumerState<ChatReplyPreview> {
+  bool _expanded = false;
+
+  @override
+  void didUpdateWidget(ChatReplyPreview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.target.id != widget.target.id ||
+        oldWidget.target.localId != widget.target.localId ||
+        oldWidget.target.text != widget.target.text) {
+      _expanded = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final ink = tone.header.textPrimary;
+    final target = widget.target;
+    final removed = target.isDeleted || target.isExpired;
+    final sender = removed ? 'Message' : target.senderUsername ?? 'Message';
+    final text = removed
+        ? 'Message unavailable'
+        : target.isEncrypted
+        ? ChatMessage.encryptedLabel
+        : target.quoteText;
+    final ink = widget.tone.header.textPrimary;
+    final motion = AzControlMotion.of(context, ref);
+    final viewport =
+        MediaQuery.sizeOf(context).height -
+        MediaQuery.viewInsetsOf(context).bottom;
+    final limit = (viewport * .24).clamp(48.0, 168.0);
+    final style = TextStyle(color: ink.withValues(alpha: .72), fontSize: 13);
     return AzGlassSurface(
       tier: AzGlassTier.frosted,
       borderRadius: BorderRadius.circular(18),
       castShadow: false,
-      padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+      padding: const EdgeInsetsDirectional.fromSTEB(14, 4, 4, 4),
       child: Row(
         children: [
-          Icon(HugeIconsSolid.arrowTurnBackward, size: 16, color: tone.accent),
-          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Replying to $senderName',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: ink,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
+            child: LayoutBuilder(
+              builder: (context, bounds) {
+                // Reserve the same amount of room for the leading glyph in
+                // either state so the text never shifts under the finger.
+                final measure =
+                    TextPainter(
+                      text: TextSpan(
+                        style: DefaultTextStyle.of(context).style.merge(style),
+                        children: [chatGlyphs(text)],
+                      ),
+                      textDirection: Directionality.of(context),
+                      textScaler: MediaQuery.textScalerOf(context),
+                      maxLines: 1,
+                      ellipsis: '…',
+                    )..layout(
+                      maxWidth: (bounds.maxWidth - 26).clamp(
+                        0.0,
+                        double.infinity,
+                      ),
+                    );
+                final canOpen =
+                    !removed &&
+                    !target.hasQuoteDeadline &&
+                    !target.isEncrypted &&
+                    measure.didExceedMaxLines;
+                measure.dispose();
+                final open = canOpen && _expanded;
+                final words = personLabel(
                   text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: ink.withValues(alpha: 0.62),
-                    fontSize: 13,
+                  key: const ValueKey('reply-preview-words'),
+                  maxLines: open ? null : 1,
+                  overflow: open ? TextOverflow.clip : TextOverflow.ellipsis,
+                  style: style,
+                );
+                final preview = open
+                    ? ConstrainedBox(
+                        constraints: BoxConstraints(maxHeight: limit),
+                        child: SingleChildScrollView(
+                          key: ValueKey(('reply-scroll', target.id)),
+                          primary: false,
+                          child: words,
+                        ),
+                      )
+                    : words;
+                return Semantics(
+                  button: canOpen,
+                  expanded: canOpen ? open : null,
+                  hint: canOpen
+                      ? (open ? 'Collapse quote' : 'Expand quote')
+                      : null,
+                  child: GestureDetector(
+                    key: const ValueKey('reply-preview-toggle'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: canOpen
+                        ? () => setState(() => _expanded = !open)
+                        : null,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      child: Row(
+                        children: [
+                          if (canOpen)
+                            Icon(
+                              open
+                                  ? HugeIconsStroke.arrowDown01
+                                  : HugeIconsStroke.arrowUp01,
+                              size: 16,
+                              color: widget.tone.accent,
+                            )
+                          else
+                            ExcludeSemantics(
+                              child: Text(
+                                '💬',
+                                style: nativeEmojiStyle.copyWith(fontSize: 18),
+                              ),
+                            ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                personLabel(
+                                  'Replying to $sender',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: ink,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                if (!motion.moving)
+                                  preview
+                                else
+                                  AnimatedSize(
+                                    alignment: AlignmentDirectional.topStart,
+                                    duration: motion.selection,
+                                    curve: motion.curve,
+                                    child: preview,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                );
+              },
             ),
           ),
           Semantics(
@@ -853,14 +965,13 @@ class ChatReplyPreview extends StatelessWidget {
             label: 'Cancel reply',
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: onClose,
-              child: SizedBox(
-                width: 36,
-                height: 36,
+              onTap: widget.onClose,
+              child: SizedBox.square(
+                dimension: 48,
                 child: Icon(
                   HugeIconsStroke.cancel01,
                   size: 18,
-                  color: ink.withValues(alpha: 0.55),
+                  color: ink.withValues(alpha: .55),
                 ),
               ),
             ),

@@ -1,11 +1,7 @@
 // =============================================================================
-// CHAT MESSAGE MENU — what a long press on a bubble opens
-//
-// The pressed bubble stays where it is (a picture of it, lifted a little), a
-// reaction pill floats above it and the actions sit below it, the way iMessage
-// (tapback pill over the bubble), Telegram (reaction strip over the message)
-// and WhatsApp (emoji row above, menu below) all do it. The old bottom sheet
-// is kept as the fallback if the bubble cannot be captured.
+// CHAT MESSAGE MENU
+// A tap or long press anchors reactions and actions beside the live message.
+// Keep the thread visible and avoid a GPU readback, even on tall attachments.
 //
 // Honest by construction:
 //   * the pill ring marks the reactions the SERVER holds for the message, never
@@ -16,15 +12,10 @@
 //   * Forward shows only for messages the server agrees to copy, and only in
 //     chats that provide a [ChatForwardScope] (friend and group chats).
 //
-// Effects: Full lifts the bubble, blurs the page a little, springs the pill in
-// with its emoji staggered and pops the tapped emoji; Lite is one short fade;
-// Still has no motion at all (reduced motion resolves to Still).
-// =============================================================================
-
-import 'dart:ui' as ui;
-
+// The route drives entrance and dismissal together. Still omits both.
+import 'dart:math' as math;
+import 'package:azaman/theme/az_motion.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -291,31 +282,6 @@ class ChatMenuActions {
 }
 
 /// A picture of a bubble and where it is on screen.
-@immutable
-class ChatBubbleSnapshot {
-  const ChatBubbleSnapshot(this.image, this.rect);
-  final ui.Image image;
-  final Rect rect;
-
-  /// Captures the repaint boundary behind [key]. Null when it cannot be done
-  /// (not laid out, or the platform refuses); callers fall back to the sheet.
-  static Future<ChatBubbleSnapshot?> capture(
-    GlobalKey key, {
-    required double pixelRatio,
-  }) async {
-    try {
-      final ctx = key.currentContext;
-      final box = ctx?.findRenderObject();
-      if (box is! RenderRepaintBoundary || !box.hasSize) return null;
-      final origin = box.localToGlobal(Offset.zero);
-      final image = await box.toImage(pixelRatio: pixelRatio);
-      return ChatBubbleSnapshot(image, origin & box.size);
-    } catch (_) {
-      return null;
-    }
-  }
-}
-
 /// Where everything goes. Pure, so the geometry is tested without a screen.
 @immutable
 class ChatMenuLayout {
@@ -363,11 +329,12 @@ class ChatMenuLayout {
   }
 }
 
-/// Opens the menu. Returns false when the bubble could not be captured, so the
-/// caller can open the old sheet instead.
+/// Returns false for protected messages and missing anchors so callers can
+/// use the restricted fallback.
 Future<bool> showChatMessageMenu(
   BuildContext context, {
   required GlobalKey bubbleKey,
+  Offset? position,
   required ChatMessage message,
   required bool isMe,
   required ChatTone tone,
@@ -384,17 +351,17 @@ Future<bool> showChatMessageMenu(
   final onForward = ChatForwardScope.maybeOf(context);
   final onStar = ChatForwardScope.starOf(context);
   final safety = ChatSafetyScope.maybeOf(context);
-  final shot = await ChatBubbleSnapshot.capture(
-    bubbleKey,
-    pixelRatio: MediaQuery.devicePixelRatioOf(context),
-  );
-  if (shot == null || !context.mounted) return false;
+  final box = bubbleKey.currentContext?.findRenderObject();
+  if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+  final rect = box.localToGlobal(Offset.zero) & box.size;
+  if (!rect.isFinite || rect.isEmpty) return false;
+  final point = position != null && position.isFinite ? position : rect.center;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final page = ModalRoute.of(context);
   HapticFeedback.mediumImpact();
   final duration = switch (tier) {
-    AzTier.full => const Duration(milliseconds: 320),
-    AzTier.lite => const Duration(milliseconds: 140),
+    AzTier.full => AzMotion.tokens(context).base,
+    AzTier.lite => AzMotion.tokens(context).fast,
     AzTier.still => Duration.zero,
   };
   await showGeneralDialog<void>(
@@ -403,8 +370,10 @@ Future<bool> showChatMessageMenu(
     barrierLabel: 'Close',
     barrierColor: Colors.transparent,
     transitionDuration: duration,
-    pageBuilder: (menuContext, _, __) => _ChatMessageMenu(
-      snapshot: shot,
+    pageBuilder: (menuContext, animation, _) => _ChatMessageMenu(
+      rect: rect,
+      position: point,
+      animation: animation,
       message: message,
       isMe: isMe,
       tone: tone,
@@ -435,7 +404,9 @@ Future<bool> showChatMessageMenu(
 
 class _ChatMessageMenu extends StatefulWidget {
   const _ChatMessageMenu({
-    required this.snapshot,
+    required this.rect,
+    required this.position,
+    required this.animation,
     required this.message,
     required this.isMe,
     required this.tone,
@@ -452,7 +423,9 @@ class _ChatMessageMenu extends StatefulWidget {
     this.onDelete,
   });
 
-  final ChatBubbleSnapshot snapshot;
+  final Rect rect;
+  final Offset position;
+  final Animation<double> animation;
   final ChatMessage message;
   final bool isMe;
   final ChatTone tone;
@@ -472,38 +445,8 @@ class _ChatMessageMenu extends StatefulWidget {
   State<_ChatMessageMenu> createState() => _ChatMessageMenuState();
 }
 
-class _ChatMessageMenuState extends State<_ChatMessageMenu>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _in;
+class _ChatMessageMenuState extends State<_ChatMessageMenu> {
   String? _popped;
-
-  @override
-  void initState() {
-    super.initState();
-    final ms = switch (widget.tier) {
-      AzTier.full => 380,
-      AzTier.lite => 140,
-      AzTier.still => 0,
-    };
-    _in = AnimationController(
-      vsync: this,
-      duration: Duration(milliseconds: ms),
-    );
-    if (ms == 0) {
-      _in.value = 1;
-    } else {
-      _in.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _in.dispose();
-    // The menu owns the picture: it is still on screen while the route fades
-    // out, so it is released here and not when the route is popped.
-    widget.snapshot.image.dispose();
-    super.dispose();
-  }
 
   void _close() => Navigator.of(context).pop();
 
@@ -548,36 +491,83 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
       if (widget.safety?.offersBlock(widget.message) ?? false) _Row.block,
     ];
     const rowHeight = 48.0;
-    final cardHeight = rows.length * rowHeight + 12;
-    final shot = widget.snapshot;
+    // A dialog can occupy the full screen even while the keyboard is up.
+    // Keep its scrollable actions inside the visible part of the thread.
+    final safe = media.padding.copyWith(
+      bottom: math.max(media.padding.bottom, media.viewInsets.bottom),
+    );
+    final point = widget.position;
+    final available = math.max(0.0, media.size.width - safe.horizontal - 24);
+    final pillWidth = math.min(9 * 48.0 + 16, available);
+    final cardWidth = math.min(224.0, available);
+    final minX = safe.left + 12;
+    double leftFor(double width) =>
+        (point.dx - width * (widget.isMe ? .82 : .18))
+            .clamp(minX, minX + available - width)
+            .toDouble();
+    final space = math.max(
+      0.0,
+      media.size.height -
+          safe.vertical -
+          24 -
+          ChatMenuLayout.pillHeight -
+          2 * ChatMenuLayout.gap,
+    );
+    final cardHeight = math.min(
+      rows.length * rowHeight + 12,
+      math.max(0.0, space - math.min(56.0, widget.rect.height) - 12),
+    );
+    final focusHeight = math.min(widget.rect.height, 56.0);
+    final focus = Rect.fromCenter(
+      center: Offset(
+        point.dx,
+        point.dy.clamp(
+          widget.rect.top + focusHeight / 2,
+          math.max(
+            widget.rect.top + focusHeight / 2,
+            widget.rect.bottom - focusHeight / 2,
+          ),
+        ),
+      ),
+      width: 1,
+      height: focusHeight,
+    );
     final layout = ChatMenuLayout.compute(
-      bubble: shot.rect,
+      bubble: focus,
       screenHeight: media.size.height,
-      safe: media.padding,
+      safe: safe,
       cardHeight: rows.isEmpty ? 0 : cardHeight,
     );
-    final pillWidth = (9 * 48.0 + 16).clamp(0.0, media.size.width - 24);
-    final cardWidth = 224.0.clamp(0.0, media.size.width - 24);
-    double leftFor(double w) => widget.isMe
-        ? (shot.rect.right - w).clamp(12.0, media.size.width - 12 - w)
-        : shot.rect.left.clamp(12.0, media.size.width - 12 - w);
+    // Near the lower edge, stack actions above the reaction strip so the
+    // controls never obscure the selected line just to keep a fixed order.
+    final above =
+        focus.bottom + cardHeight + 22 > media.size.height - safe.bottom &&
+        focus.top - safe.top >= cardHeight + ChatMenuLayout.pillHeight + 32;
+    final below =
+        focus.top - safe.top < ChatMenuLayout.pillHeight + 22 &&
+        media.size.height - safe.bottom - focus.bottom >=
+            cardHeight + ChatMenuLayout.pillHeight + 32;
+    final pillTop = below
+        ? focus.bottom + ChatMenuLayout.gap
+        : above
+        ? focus.top - ChatMenuLayout.gap - ChatMenuLayout.pillHeight
+        : layout.pillTop;
+    final cardTop = below
+        ? pillTop + ChatMenuLayout.pillHeight + ChatMenuLayout.gap
+        : above
+        ? pillTop - cardHeight - ChatMenuLayout.gap
+        : layout.cardTop;
     final tier = widget.tier;
     final c = widget.colors;
 
     return AnimatedBuilder(
-      animation: _in,
+      animation: widget.animation,
       builder: (context, _) {
-        final t = _in.value;
-        final ease = Curves.easeOutCubic.transform(t);
-        final dim = Colors.black.withValues(alpha: 0.38 * ease);
-        Widget scrim = ColoredBox(color: dim, child: const SizedBox.expand());
-        if (tier == AzTier.full && t > 0) {
-          scrim = BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 7 * ease, sigmaY: 7 * ease),
-            child: scrim,
-          );
-        }
-        final lift = tier == AzTier.full ? 1 + 0.03 * ease : 1.0;
+        final t = widget.tier == AzTier.still ? 1.0 : widget.animation.value;
+        final scrim = ColoredBox(
+          color: Colors.black.withValues(alpha: .09 * t),
+          child: const SizedBox.expand(),
+        );
         return Material(
           type: MaterialType.transparency,
           child: Stack(
@@ -590,42 +580,16 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
                   child: scrim,
                 ),
               ),
-              // The pressed bubble, in the same place it was.
-              Positioned(
-                left: shot.rect.left,
-                top: layout.bubbleTop,
-                width: shot.rect.width,
-                height: layout.bubbleHeight,
-                child: IgnorePointer(
-                  child: Transform.scale(
-                    scale: lift,
-                    alignment: widget.isMe
-                        ? Alignment.centerRight
-                        : Alignment.centerLeft,
-                    child: ClipRect(
-                      // A bubble too tall for the screen shows its lower part.
-                      child: OverflowBox(
-                        alignment: Alignment.bottomCenter,
-                        minWidth: shot.rect.width,
-                        maxWidth: shot.rect.width,
-                        minHeight: shot.rect.height,
-                        maxHeight: shot.rect.height,
-                        child: RawImage(image: shot.image, fit: BoxFit.fill),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
               // Reaction pill above the bubble.
               Positioned(
                 left: leftFor(pillWidth),
-                top: layout.pillTop,
+                top: pillTop,
                 width: pillWidth,
                 height: ChatMenuLayout.pillHeight,
                 child: _enter(
                   t,
                   tier,
-                  from: Alignment.bottomCenter,
+                  from: below ? Alignment.topCenter : Alignment.bottomCenter,
                   child: _ReactionPill(
                     key: const ValueKey('chat_menu_pill'),
                     message: widget.message,
@@ -643,14 +607,15 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
               if (rows.isNotEmpty)
                 Positioned(
                   left: leftFor(cardWidth),
-                  top: layout.cardTop,
+                  top: cardTop,
                   width: cardWidth,
                   child: _enter(
                     t,
                     tier,
-                    from: Alignment.topCenter,
+                    from: above ? Alignment.bottomCenter : Alignment.topCenter,
                     child: Container(
                       key: const ValueKey('chat_menu_actions'),
+                      constraints: BoxConstraints(maxHeight: cardHeight),
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       decoration: ShapeDecoration(
                         color: c.card,
@@ -665,18 +630,21 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
                           borderRadius: BorderRadius.circular(40),
                         ),
                       ),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          for (final r in rows)
-                            _ActionRow(
-                              row: r,
-                              sent: widget.message.id.isNotEmpty,
-                              colors: c,
-                              height: rowHeight,
-                              onTap: () => _run(r),
-                            ),
-                        ],
+                      child: SingleChildScrollView(
+                        primary: false,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final r in rows)
+                              _ActionRow(
+                                row: r,
+                                sent: widget.message.id.isNotEmpty,
+                                colors: c,
+                                height: rowHeight,
+                                onTap: () => _run(r),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -696,11 +664,11 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu>
   }) {
     if (tier == AzTier.still) return child;
     if (tier == AzTier.lite) return Opacity(opacity: t, child: child);
-    final pop = Curves.easeOutBack.transform(t.clamp(0.0, 1.0));
+    final pop = Curves.easeOutCubic.transform(t.clamp(0.0, 1.0));
     return Opacity(
       opacity: (t * 2.5).clamp(0.0, 1.0),
       child: Transform.scale(
-        scale: 0.7 + 0.3 * pop,
+        scale: 0.86 + 0.14 * pop,
         alignment: from,
         child: child,
       ),
