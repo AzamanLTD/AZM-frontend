@@ -65,6 +65,11 @@ class _Api extends ApiClient {
 
 class _Socket implements SocketService {
   late void Function(Map<String, dynamic>) receive;
+  late void Function(Map<String, dynamic>) update;
+  @override
+  void onNotificationsUpdated(void Function(Map<String, dynamic>) cb) =>
+      update = cb;
+
   @override
   void onNewNotification(void Function(Map<String, dynamic>) cb) =>
       receive = cb;
@@ -76,6 +81,9 @@ class _Auth extends AuthProvider {
   _Auth(this._token);
 
   String? _token;
+
+  @override
+  bool sessionUnconfirmed = false;
 
   String id = 'u1';
   String memberRole = 'USER';
@@ -175,6 +183,83 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(c.read(notificationProvider), isEmpty);
       expect(c.read(notificationLoadProvider), NotificationLoadState.idle);
+    },
+  );
+
+  test('refresh and socket replay cannot undo a dismissal or badge', () async {
+    final api = _Api()
+      ..onGet = () async =>
+          http.Response('{"notifications":[{"id":"alert"}]}', 200);
+    final auth = _Auth('token');
+    final c = make(api, auth);
+    final notifier = c.read(notificationProvider.notifier);
+    await c.pump();
+    final socket = c.read(socketServiceProvider) as _Socket;
+    expect(c.read(unreadCountProvider), 1);
+    final deletion = notifier.deleteNotification('alert');
+    await notifier.refresh();
+    socket.receive({'id': 'alert', 'userId': 'u1'});
+    expect(c.read(notificationProvider), isEmpty);
+    expect(c.read(unreadCountProvider), 0);
+    api.deletion.complete(http.Response('{}', 200));
+    expect(await deletion, isTrue);
+    socket.receive({'id': 'alert', 'userId': 'u1'});
+    await notifier.refresh();
+    expect(c.read(notificationProvider), isEmpty);
+    auth.signIn('next', account: 'u2');
+    await c.pump();
+    expect(c.read(notificationProvider).single.id, 'alert');
+    expect(c.read(unreadCountProvider), 1);
+  });
+
+  for (final type in ['MARKED_READ', 'MARKED_ALL_READ']) {
+    test('a rejected dismissal preserves a concurrent $type', () async {
+      final api = _Api();
+      final c = make(api, _Auth('token'));
+      final notifier = c.read(notificationProvider.notifier);
+      await c.pump();
+      final socket = c.read(socketServiceProvider) as _Socket;
+      socket.receive({'id': 'alert', 'userId': 'u1'});
+      final deletion = notifier.deleteNotification('alert');
+      socket.update({'type': type, 'notificationId': 'alert'});
+      socket.receive({'id': 'alert', 'userId': 'u1'});
+      expect(c.read(notificationProvider), isEmpty);
+      api.deletion.complete(http.Response('{}', 503));
+      expect(await deletion, isFalse);
+      expect(c.read(notificationProvider).single.isRead, isTrue);
+      expect(c.read(unreadCountProvider), 0);
+    });
+  }
+
+  test(
+    'only confirmed sessions receive alerts and recipient updates',
+    () async {
+      final api = _Api();
+      final auth = _Auth('token');
+      final c = make(api, auth);
+      final notifier = c.read(notificationProvider.notifier);
+      await c.pump();
+      final socket = c.read(socketServiceProvider) as _Socket;
+      socket.receive({'id': 'live', 'userId': 'u1'});
+      socket.update({'type': 'MARKED_ALL_READ', 'userId': 'u2'});
+      expect(c.read(unreadCountProvider), 1);
+      auth.sessionUnconfirmed = true;
+      auth.signIn('token');
+      await notifier.refresh();
+      socket.receive({'id': 'private', 'userId': 'u1'});
+      await c.pump();
+      expect(c.read(notificationProvider), isEmpty);
+      expect(c.read(notificationLoadProvider), NotificationLoadState.idle);
+      expect(api.gets, 1);
+      auth.sessionUnconfirmed = false;
+      auth.signIn('token');
+      await c.pump();
+      expect(api.gets, 2);
+      socket.receive({'id': 'new', 'userId': 'u1'});
+      expect(c.read(notificationProvider).single.id, 'new');
+      auth.signIn(null);
+      socket.receive({'id': 'late'});
+      expect(c.read(notificationProvider), isEmpty);
     },
   );
 

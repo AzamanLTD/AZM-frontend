@@ -38,6 +38,9 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   // outranks our rejected request. Soft dismissal is permanent
   // server-side, so ids collected here never legitimately reappear.
   final Set<String> _authoritativelyDismissed = <String>{};
+  // A refresh or socket replay can race a DELETE. Keep its row hidden until
+  // the response, but carry forward read receipts if the row must return.
+  final Map<String, AppNotification> _pendingDismissals = {};
   Future<void> _restoring = Future.value();
   int _session = 0;
   int _request = 0;
@@ -67,6 +70,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
           _session++;
           _request++;
           _authoritativelyDismissed.clear();
+          _pendingDismissals.clear();
           state = [];
           _restoring = _restoreChatPreviews();
           _setLoad(NotificationLoadState.idle);
@@ -195,7 +199,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   }
 
   void _handleNewNotification(Map<String, dynamic> data) {
-    if (!mounted) return;
+    if (_owner == null) return;
     final recipient = data['userId'];
     final member = _ref.read(authProvider).user;
     if (recipient != null && recipient.toString() != member?.id.toString()) {
@@ -223,6 +227,9 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   }
 
   void _handleNotificationsUpdated(Map<String, dynamic> raw) {
+    if (!mounted || _ref.read(authProvider).sessionUnconfirmed) return;
+    final recipient = raw['userId'];
+    if (recipient != null && recipient.toString() != _owner) return;
     try {
       final type = raw['type']?.toString();
       if (type == 'MARKED_READ') {
@@ -260,12 +267,9 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
 
   /// Fetch notifications from the backend API.
   Future<void> fetchNotifications() async {
+    if (_owner == null) return;
     final request = ++_request;
     try {
-      final auth = _ref.read(authProvider);
-      final token = auth.user?.token;
-      if (token == null || token.isEmpty) return;
-
       _setLoad(NotificationLoadState.loading);
       final existing = state.map((n) => n.id).toSet();
       final response = await _api.get('/notifications?limit=50');
@@ -290,12 +294,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
                     : Map<String, dynamic>.from(json),
               ),
             )
-            .where(
-              (n) =>
-                  !ChatNoticeStore.local(n.id) &&
-                  !_authoritativelyDismissed.contains(n.id) &&
-                  seen.add(n.id),
-            );
+            .where((n) => !_hidden(n) && seen.add(n.id));
         state = [...arrivals, ...fetched];
         _setLoad(NotificationLoadState.loaded);
         debugPrint(
@@ -396,6 +395,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
   /// the socket-echo path. Idempotent: calling it on an already-read
   /// notification is a no-op.
   void _applyMarkAsReadLocal(String id) {
+    _rememberPendingRead(id);
     var changed = false;
     final next = state.map((n) {
       if (n.id == id && !n.isRead) {
@@ -409,6 +409,12 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
 
   /// Same as `_applyMarkAsReadLocal` but for the bulk path.
   void _applyMarkAllAsReadLocal({bool includeDevice = true}) {
+    if (!includeDevice) {
+      // An acknowledgement from another session includes hidden rows.
+      for (final id in _pendingDismissals.keys) {
+        _rememberPendingRead(id);
+      }
+    }
     final hasAnyUnread = state.any((n) => !n.isRead);
     if (!hasAnyUnread) return;
     state = state
@@ -420,9 +426,25 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
         .toList();
   }
 
+  void _rememberPendingRead(String id) {
+    final row = _pendingDismissals[id];
+    if (row != null && !row.isRead) {
+      _pendingDismissals[id] = row.copyWith(isRead: true);
+    }
+  }
+
+  bool _hidden(AppNotification row) {
+    if (ChatNoticeStore.local(row.id) ||
+        _authoritativelyDismissed.contains(row.id)) {
+      return true;
+    }
+    if (!_pendingDismissals.containsKey(row.id)) return false;
+    if (row.isRead) _rememberPendingRead(row.id);
+    return true;
+  }
+
   void addNotification(AppNotification notification) {
-    // A server row cannot impersonate a device-only notice.
-    if (ChatNoticeStore.local(notification.id)) return;
+    if (_hidden(notification)) return;
     // Dedup: don't add if we already have this id
     if (state.any((n) => n.id == notification.id)) return;
     state = [notification, ...state];
@@ -484,6 +506,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     final index = state.indexWhere((n) => n.id == id);
     if (index < 0) return true; // already gone (idempotent dismissal)
     final dismissedItem = state[index];
+    if (!ChatNoticeStore.local(id)) _pendingDismissals[id] = dismissedItem;
     state = state.where((n) => n.id != id).toList();
     if (ChatNoticeStore.local(id)) {
       final owner = _owner;
@@ -505,6 +528,7 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
       final response = await _api.delete('/notifications/$id');
       if (!mounted || session != _session) return response.statusCode == 200;
       if (response.statusCode == 200) {
+        _pendingDismissals.remove(id);
         _authoritativelyDismissed.add(id);
         return true;
       }
@@ -514,7 +538,10 @@ class NotificationNotifier extends StateNotifier<List<AppNotification>> {
     } catch (e) {
       debugPrint('[NotificationProvider] dismissal error: $e');
     }
-    if (mounted && session == _session) _restoreDismissed(dismissedItem, index);
+    if (mounted && session == _session) {
+      final row = _pendingDismissals.remove(id);
+      if (row != null) _restoreDismissed(row, index);
+    }
     return false;
   }
 

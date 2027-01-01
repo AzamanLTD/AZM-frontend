@@ -16,6 +16,7 @@ class ChatPictureUsage {
     this.sizes,
     this.bytes, {
     this.previewFiles = const {},
+    this.copies = const {},
     this.videoPreviews = const {},
     this.documents = const {},
   });
@@ -23,6 +24,14 @@ class ChatPictureUsage {
   /// Only populated in memory while storage settings are open. Cache filenames
   /// never go into preferences. The preview uses the smallest available copy.
   final Map<String, String> previewFiles;
+
+  /// The exact measured files covered by a local removal confirmation.
+  /// Only safe cache basenames are retained, never paths or source URLs.
+  final Map<String, Map<String, int>> copies;
+  int get pictureBytes => copies.values.fold(
+    0,
+    (sum, group) => sum + group.values.fold<int>(0, (n, bytes) => n + bytes),
+  );
 
   /// Opaque account-scoped hashes, never a name, URL, message or local path.
   final String chat;
@@ -322,6 +331,7 @@ abstract final class ChatPictureIndex {
     }
     final sizes = <String, Map<String, int>>{};
     final previews = <String, String>{};
+    final measured = <String, Map<String, int>>{};
     final frames = <String>{};
     // An interrupted cache replacement can leave multiple URLs pointing
     // at a single file. Never guess which conversation owns its pixels.
@@ -345,6 +355,7 @@ abstract final class ChatPictureIndex {
       if (RegExp(
         r'^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)?$',
       ).hasMatch(item.file)) {
+        measured.putIfAbsent(picture, () => {})[item.file] = bytes;
         final existing = previews[picture];
         if (existing == null || bytes < sizeOf(existing)) {
           previews[picture] = item.file;
@@ -370,6 +381,11 @@ abstract final class ChatPictureIndex {
           videoPreviews: Set.unmodifiable(
             chat.value.keys.where(frames.contains),
           ),
+          copies: Map.unmodifiable({
+            for (final key in chat.value.keys)
+              if (measured[key] != null)
+                key: Map<String, int>.unmodifiable(measured[key]!),
+          }),
           previewFiles: Map.unmodifiable({
             for (final key in chat.value.keys)
               if (previews[key] != null) key: previews[key]!,

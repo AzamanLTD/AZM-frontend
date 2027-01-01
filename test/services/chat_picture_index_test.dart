@@ -1,5 +1,7 @@
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/services/chat_picture_index.dart';
+import 'package:azaman/services/chat_picture_removal.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:azaman/services/chat_profile_service.dart';
 import 'package:azaman/utils/picture_size.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -55,6 +57,66 @@ void main() {
             }[file] ??
             0,
       );
+
+  test(
+    'remove only measured copies still exclusive to the selected chat',
+    () async {
+      await ChatPictureIndex.record(owner, 'friend', chat, [
+        photo('1', image),
+        photo('2', other),
+      ]);
+      final rows = [
+        (url: image, file: 'original.jpg'),
+        (url: sizedPictureUrl(image, 640), file: 'small.jpg'),
+        (url: other, file: 'other.jpg'),
+        (url: image, file: '../outside.jpg'),
+      ];
+      final selection = (await ChatPictureIndex.rank(
+        owner,
+        rows,
+        (_) => 20,
+      )).single;
+      expect(selection.pictureBytes, 60);
+      final removed = <String>[];
+      final key = ChatPictureIndex.pictureKey(owner, image)!;
+      var active = true;
+      Future<int> clear() => removeChatPictures(
+        owner,
+        selection,
+        () => active,
+        selected: {key},
+        readCache: () async => [
+          for (final row in rows)
+            CacheObject(
+              row.url,
+              id: rows.indexOf(row) + 1,
+              relativePath: row.file,
+              validTill: DateTime(2030),
+            ),
+        ],
+        evict: (row, bytes, current) async {
+          expect(bytes, 20);
+          removed.add(row.relativePath);
+          return true;
+        },
+      );
+      rows.add((url: image, file: 'after.jpg'));
+      expect(await clear(), 40);
+      expect(removed, ['original.jpg', 'small.jpg']);
+      removed.clear();
+      rows.add((url: other, file: 'small.jpg'));
+      expect(await clear(), 20);
+      expect(removed, ['original.jpg']);
+      active = false;
+      expect(await clear(), 0);
+      active = true;
+      await ChatPictureIndex.record(owner, 'group', 'elsewhere', [
+        photo('3', image),
+      ]);
+      expect(await clear(), 0);
+      expect(removed, ['original.jpg']);
+    },
+  );
 
   test(
     'conflicting files cannot preview another chat in either order',

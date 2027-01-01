@@ -279,6 +279,74 @@ void main() {
     );
 
     chatTest(
+      '${kind.name}: late acknowledgements keep the edit and reactions',
+      (tester) async {
+        chat().setDisappearTimer(60);
+        await chat().sendTextMessage('before');
+        await settle(tester);
+        final id = mine().single.localId;
+        socket.receive(event, {
+          ...row(6, from: me),
+          'localId': null,
+          'content': 'before',
+        });
+        socket.receive('message_edited', {
+          'context': kind.name,
+          'messageId': 'm6',
+          'newContent': 'after',
+        });
+        socket.receive('reaction_updated', {
+          'context': kind.name,
+          'messageId': 'm6',
+          'reactions': {
+            '👍': [friend],
+          },
+        });
+        socket.receive('message_ack', {'localId': id, 'id': 'm6'});
+        final at = mine().single.timestamp;
+        socket.receive('message_ack', {
+          'localId': id,
+          'id': 'm6',
+          'createdAt': at.add(const Duration(minutes: 1)).toIso8601String(),
+        });
+        final message = mine().single;
+        expect(message.localId, id);
+        expect(message.isEdited, isTrue);
+        expect(message.text, 'after');
+        expect(message.reactions['👍'], [friend]);
+        expect(message.timestamp, at);
+        expect(message.expiresAt, at.add(const Duration(seconds: 60)));
+      },
+      kind: kind,
+    );
+
+    chatTest(
+      '${kind.name}: a late acknowledgement cannot restore a deleted echo',
+      (tester) async {
+        await chat().sendTextMessage('withdrawn');
+        await settle(tester);
+        final id = mine().single.localId;
+        socket.receive(event, {...row(6, from: me), 'localId': null});
+        final foreign = {'messageId': 'm6', 'contextId': 'another'};
+        socket.receive('message_edited', {...foreign, 'newContent': 'wrong'});
+        socket.receive('message_deleted', foreign);
+        final echo = mine().singleWhere((m) => m.id == 'm6');
+        expect(echo.isEdited, isFalse);
+        expect(echo.isDeleted, isFalse);
+        socket.receive('message_deleted', {
+          'messageId': 'm6',
+          'context': kind.name,
+        });
+        socket.receive('message_ack', {'localId': id, 'id': 'm6'});
+        await settle(tester);
+        expect(mine().single.localId, id);
+        expect(mine().single.isDeleted, isTrue);
+        expect(kept, isNot(contains(ChatOutbox.storageKey)));
+      },
+      kind: kind,
+    );
+
+    chatTest(
       '${kind.name}: messages written offline survive a restart and go out in '
       'order, each once',
       (tester) async {
