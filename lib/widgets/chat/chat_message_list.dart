@@ -157,6 +157,9 @@ class _ChatMessageListState extends State<ChatMessageList>
   @override
   void didUpdateWidget(ChatMessageList old) {
     super.didUpdateWidget(old);
+    // Entering search supersedes any outstanding date jump even before
+    // the first search result is chosen.
+    if (widget.searching && !old.searching) _dayRequest++;
     // Search jumps change the reversed sliver pivot. An offset alone would
     // return the reader to the wrong part of the conversation.
     if (widget.controller != old.controller || widget.finder != old.finder) {
@@ -192,8 +195,12 @@ class _ChatMessageListState extends State<ChatMessageList>
     }
     if (old.finder != widget.finder) {
       _dayRequest++;
+      _answered = 0;
       old.finder?.removeListener(_onAsked);
       widget.finder?.addListener(_onAsked);
+      if (widget.finder?.lit != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _onAsked());
+      }
     }
     final newest = widget.messages.firstOrNull;
     final sentNow =
@@ -238,7 +245,11 @@ class _ChatMessageListState extends State<ChatMessageList>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _queueReadCheck();
+    if (state == AppLifecycleState.resumed) {
+      _queueReadCheck();
+    } else {
+      _dayRequest++;
+    }
   }
 
   @override
