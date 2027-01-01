@@ -34,6 +34,40 @@ List<String> _tags(InlineSpan span) {
 }
 
 void main() {
+  test('confirmed tags use IDs even when the picker has no unique handle', () {
+    final members = [
+      GroupMember.fromJson({
+        'id': 'one',
+        'userId': 1,
+        'user': {
+          'displayName': 'Esi',
+          'profilePictureUrl': 'https://example.org/esi.jpg',
+        },
+      }),
+      _member(2, 'ama'),
+      _member(3, 'AMA'),
+      _member(4, 'yaw', left: true),
+      _member(5, 'kofi'),
+      _member(6, 'six'),
+      _member(6, 'six2'),
+    ];
+    final contacts = mentionContacts(
+      [
+        {'friendId': 1, 'nickname': '  My sister  '},
+        {'friendId': 5, 'blockedByMe': true},
+        {'friendId': 5, 'nickname': 'Stale contact'},
+      ],
+      {3: true},
+    );
+    final idMap = GroupMentions.boundProfiles(members, contacts);
+    expect(idMap.keys, [1, 2]);
+    expect(idMap[1]?.name, 'My sister');
+    expect(idMap[1]?.photo, 'https://example.org/esi.jpg');
+    expect(idMap[2]?.name, 'Display');
+    expect(GroupMentions.index(members).containsKey('@ama'), isFalse);
+    expect(GroupMentions.boundProfiles(members, {})[1]?.name, 'Esi');
+  });
+
   testWidgets(
     'a reassigned handle opens only the bound member and never a replacement',
     (t) async {

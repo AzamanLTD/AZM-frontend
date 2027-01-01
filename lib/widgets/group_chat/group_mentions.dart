@@ -31,7 +31,8 @@ Map<int, String?> mentionContacts(
       ((person is Map ? person['id'] : null) ?? row['friendId']).toString(),
     );
     if (id == null || id <= 0) continue;
-    if (row['blockedByMe'] == true || blocked[id] == true) {
+    if (row['blockedByMe'] == true ||
+        (result.containsKey(id) && result[id] == null)) {
       result[id] = null;
     } else if (row['nickname'] is String) {
       final nickname = (row['nickname'] as String).trim();
@@ -106,6 +107,29 @@ class GroupMentions extends InheritedWidget {
   final Map<String, int>? bindings;
   final Map<int, MentionPerson> byId;
   final void Function(int, String)? onOpen;
+
+  /// An existing, server-bound mention survives a handle change. The picker
+  /// still requires a unique handle, but a confirmed tag needs only one
+  /// active member with that ID and a safe name for this reader.
+  static Map<int, MentionPerson> boundProfiles(
+    Iterable<GroupMember> members,
+    Map<int, String?> contacts,
+  ) {
+    final result = <int, MentionPerson>{};
+    final seen = <int>{};
+    for (final member in members) {
+      final id = member.userId;
+      if (id <= 0 || member.removedAt != null) continue;
+      if (!seen.add(id)) {
+        result.remove(id);
+        continue;
+      }
+      final name = contacts.containsKey(id) ? contacts[id] : member.name;
+      if (name == null || name.trim().isEmpty) continue;
+      result[id] = (name: name, photo: member.profilePictureUrl);
+    }
+    return result;
+  }
 
   static Map<String, MentionPerson> profiles(
     Iterable<GroupMember> members,

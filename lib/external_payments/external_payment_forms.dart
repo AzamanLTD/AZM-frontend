@@ -511,6 +511,7 @@ class _PaymentFormState extends State<_PaymentForm> {
               if (_channel == 'MOMO')
                 MomoCheck(
                   controller: _accountNumber,
+                  offerSavedNumbers: true,
                   api: widget.api,
                   enabled: !_busy,
                   onMatch: (value) => _match = value,

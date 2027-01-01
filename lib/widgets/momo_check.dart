@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/providers/saved_momo_provider.dart';
 import 'package:azaman/services/contact_service.dart' show normalizeToE164;
 import 'package:azaman/external_payments/external_payments_api.dart';
 
@@ -23,11 +25,13 @@ class MomoCheck extends StatefulWidget {
     required this.api,
     this.onMatch,
     this.enabled = true,
+    this.offerSavedNumbers = false,
   });
   final TextEditingController controller;
   final ExternalPaymentsApi api;
   final ValueChanged<MomoMatch?>? onMatch;
   final bool enabled;
+  final bool offerSavedNumbers;
   @override
   State<MomoCheck> createState() => _MomoCheckState();
 }
@@ -36,6 +40,7 @@ class _MomoCheckState extends State<MomoCheck> {
   int revision = 0;
   String? selected, message;
   bool checking = false;
+  bool showSaved = false;
   String get raw => widget.controller.text.trim();
   late String previous;
   String? get local => _localWallet(raw);
@@ -105,6 +110,36 @@ class _MomoCheckState extends State<MomoCheck> {
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.offerSavedNumbers) return _networks();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton(
+          onPressed: !widget.enabled || checking
+              ? null
+              : () => setState(() => showSaved = !showSaved),
+          child: Text(
+            showSaved ? 'Hide saved numbers' : 'Use a saved MoMo number',
+          ),
+        ),
+        if (showSaved)
+          _SavedNumbers(
+            onPick: !widget.enabled || checking
+                ? null
+                : (network, number) {
+                    FocusScope.of(context).unfocus();
+                    setState(() => showSaved = false);
+                    widget.controller.text = number;
+                    // A saved nickname or cached account name is never proof.
+                    check(network);
+                  },
+          ),
+        _networks(),
+      ],
+    );
+  }
+
+  Widget _networks() {
     if (local == null) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -134,6 +169,55 @@ class _MomoCheckState extends State<MomoCheck> {
           Semantics(
             liveRegion: true,
             child: Text(checking ? 'Checking registered name…' : message!),
+          ),
+      ],
+    );
+  }
+}
+
+/// Only open this member's saved numbers on request. Picking one starts
+/// the same fresh network check as typing. Sharing still needs owner proof.
+class _SavedNumbers extends ConsumerWidget {
+  const _SavedNumbers({required this.onPick});
+
+  final void Function(String, String)? onPick;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved = ref.watch(savedMomoProvider);
+    if (saved.isLoading) return const Text('Loading saved numbers…');
+    if (saved.hasError) {
+      return TextButton(
+        onPressed: () => ref.invalidate(savedMomoProvider),
+        child: const Text('Could not load saved numbers. Retry'),
+      );
+    }
+    final choices = <(String, String)>{};
+    for (final account in saved.value ?? const <SavedMomoAccount>[]) {
+      final number = _localWallet(account.phoneNumber);
+      final network = switch (account.provider.trim().toUpperCase()) {
+        'MTN' || 'MTN_MOMO' => 'MTN',
+        'TELECEL' ||
+        'VODAFONE' ||
+        'TELECEL_CASH' ||
+        'VODAFONE_CASH' => 'TELECEL',
+        'AIRTELTIGO' || 'AIRTELTIGO_CASH' || 'AT' => 'AIRTELTIGO',
+        _ => null,
+      };
+      if (network != null && number != null) choices.add((network, number));
+    }
+    if (choices.isEmpty) {
+      return const Text('No saved mobile numbers. Enter one above.');
+    }
+    return Wrap(
+      spacing: 8,
+      children: [
+        for (final (network, number) in choices)
+          OutlinedButton(
+            onPressed: onPick == null ? null : () => onPick!(network, number),
+            child: Text(
+              "${network == 'AIRTELTIGO' ? 'AT' : network} · $number",
+            ),
           ),
       ],
     );

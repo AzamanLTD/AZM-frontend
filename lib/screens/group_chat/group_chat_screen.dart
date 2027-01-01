@@ -484,29 +484,23 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     ref.listen(premiumChatProvider(params), (_, next) {
       if (next.noLongerMember) discardInput();
     });
-    final handles =
+    final mentionMembers =
         currentMember != null &&
             currentMember == _myUserId &&
             !headerState.noLongerMember &&
             !groupAsync.isLoading &&
             !groupAsync.hasError &&
             group?.id == widget.groupId
-        ? GroupMentions.index(group!.members)
-        : const <String, DateTime>{};
-    final people = handles.isEmpty
-        ? const <String, MentionPerson>{}
-        : GroupMentions.profiles(
-            group!.members,
-            handles,
-            ref.watch(mentionContactsProvider),
-          );
+        ? group!.members
+        : const <GroupMember>[];
+    final contacts = mentionMembers.isEmpty
+        ? const <int, String?>{}
+        : ref.watch(mentionContactsProvider);
+    final handles = GroupMentions.index(mentionMembers);
+    final people = GroupMentions.profiles(mentionMembers, handles, contacts);
     MentionPerson? profile(GroupMember m) =>
         people[PersonName.handle(m.username).toLowerCase()];
-    final byId = <int, MentionPerson>{
-      if (group != null && people.isNotEmpty)
-        for (final member in group.activeMembers)
-          if (profile(member) case final person?) member.userId: person,
-    };
+    final byId = GroupMentions.boundProfiles(mentionMembers, contacts);
     void openMention(int id, String name) {
       if (!mounted ||
           currentMember == null ||
