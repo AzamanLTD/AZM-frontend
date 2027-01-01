@@ -11,6 +11,7 @@
 // and write PNGs to docs/screenshots/shop/.
 // =============================================================================
 
+import '../support/enter_store.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'catalogue_connection.dart';
@@ -348,6 +349,7 @@ Future<void> _capture(
   for (var i = 0; i < 30; i++) {
     await tester.pump(const Duration(milliseconds: 50));
   }
+  await enterStoreIfOffered(tester);
   if (interrupt) {
     await checkCatalogueConnection(
       tester,

@@ -1,3 +1,4 @@
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart';
 import 'package:azaman/theme/merchant_identity.dart';
@@ -328,9 +329,11 @@ void openBusinessShop(
     context.push('/business/${business.bizId}');
     return;
   }
-  final build =
-      shopBuilder ??
-      (BusinessProfile b) => BusinessProfileScreen(bizId: b.bizId);
+  if (shopBuilder == null) {
+    pushStoreEntry(context, BusinessProfileScreen(bizId: business.bizId));
+    return;
+  }
+  final build = shopBuilder;
   Navigator.of(context, rootNavigator: true).push(
     AzPageRoute<void>(
       transitionDuration: const Duration(milliseconds: 380),

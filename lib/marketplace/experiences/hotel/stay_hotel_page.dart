@@ -28,6 +28,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:azaman/storefront/widgets/business_tide.dart';
 import 'package:azaman/theme/merchant_identity.dart' show storefrontInitials;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
@@ -292,36 +293,29 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
       };
     }
 
-    Widget gallery() => Stack(
-      children: [
-        _Gallery(
-          photos: widget.photos,
-          heroTag: storefrontCoverHeroTag(b.id),
-          height: galleryHeight,
-          accent: colors.accent,
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 0,
-          height: 44,
-          child: IgnorePointer(
-            child: ListenableBuilder(
-              listenable: _scroll,
-              builder: (context, _) => CustomPaint(
-                key: const Key('stay-waterline'),
-                painter: StoreWaterline(
-                  front: colors.background,
-                  rear: Color.lerp(colors.background, colors.accent, .24)!,
-                  swell: tier == AzTier.full
-                      ? math.sin(progress() * math.pi)
-                      : 0,
-                ),
-              ),
-            ),
+    Widget gallery() => _Gallery(
+      photos: widget.photos,
+      heroTag: storefrontCoverHeroTag(b.id),
+      height: galleryHeight,
+      accent: colors.accent,
+    );
+
+    // A designed Stay opens with rooms, even if there are no gallery images.
+    // Put the seam on the actual header, never on an inset photo further down.
+    Widget waterline() => IgnorePointer(
+      key: BusinessTide.sheetKeyOf(context),
+      child: ListenableBuilder(
+        listenable: _scroll,
+        builder: (context, _) => CustomPaint(
+          key: const Key('stay-waterline'),
+          painter: StoreWaterline(
+            front: colors.background,
+            rear: Color.lerp(colors.background, colors.accent, .24)!,
+            strength: design == null ? 1 : .28,
+            swell: tier == AzTier.full ? math.sin(progress() * math.pi) : 0,
           ),
         ),
-      ],
+      ),
     );
     final roomTypes = _Rooms(
       rooms: rooms,
@@ -377,44 +371,69 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                     padding: EdgeInsets.only(
                       top: galleryFirst ? safeTop + 8 : 0,
                     ),
-                    child: gallery(),
+                    child: Stack(
+                      children: [
+                        gallery(),
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: 44,
+                          child: waterline(),
+                        ),
+                      ],
+                    ),
                   ),
                 )
               else ...[
                 SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      20,
-                      widget.beforeRooms == null ? safeTop + 166 : 12,
-                      20,
-                      14,
-                    ),
-                    child: _DesignHead(
-                      business: b,
-                      colors: colors,
-                      namedInHero:
-                          design.template == 'retreat' && listed.isNotEmpty,
+                  child: ColoredBox(
+                    color: Color.lerp(colors.background, colors.accent, .10)!,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            widget.beforeRooms == null ? safeTop + 166 : 12,
+                            20,
+                            0,
+                          ),
+                          child: _DesignHead(
+                            business: b,
+                            colors: colors,
+                            namedInHero:
+                                design.template == 'retreat' &&
+                                listed.isNotEmpty,
+                          ),
+                        ),
+                        SizedBox(height: 14, child: waterline()),
+                      ],
                     ),
                   ),
                 ),
                 SliverToBoxAdapter(
-                  // Loading, failed and empty are said by the room list.
-                  child: listed.isEmpty
-                      ? Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                          child: roomTypes,
-                        )
-                      : StayStorefront(
-                          presentation: design,
-                          business: b,
-                          rooms: listed,
-                          colors: colors,
-                          initialRoomId: widget.initialRoomId,
-                          initialLeadId: _leadId,
-                          onLead: (r) => setState(() => _leadId = r.id),
-                          onContinue: continueWith,
-                          onAboutType: _openRoom,
-                        ),
+                  child: ColoredBox(
+                    key: const Key('stay-designed-sheet'),
+                    color: colors.background,
+                    // Loading, failed and empty are said by the room list.
+                    child: listed.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                            child: roomTypes,
+                          )
+                        : StayStorefront(
+                            presentation: design,
+                            business: b,
+                            rooms: listed,
+                            colors: colors,
+                            initialRoomId: widget.initialRoomId,
+                            initialLeadId: _leadId,
+                            onLead: (r) => setState(() => _leadId = r.id),
+                            onContinue: continueWith,
+                            onAboutType: _openRoom,
+                          ),
+                  ),
                 ),
                 if (widget.onOpenSections case final open?)
                   SliverToBoxAdapter(
@@ -439,12 +458,8 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
               ],
               SliverToBoxAdapter(
                 child: Container(
-                  decoration: BoxDecoration(
-                    color: colors.background,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(AzRadius.xxl),
-                    ),
-                  ),
+                  key: const Key('stay-facts-sheet'),
+                  color: colors.background,
                   padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
                   child: _Facts(business: b, colors: colors, rooms: rooms),
                 ),

@@ -28,7 +28,7 @@ import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_empty_state.dart';
 import 'package:azaman/widgets/business_card.dart';
-import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
@@ -620,7 +620,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
               return BusinessCard(
                 business: biz,
                 tall: true,
-                onTap: () => pushWithVerticalTransition(
+                onTap: () => pushStoreEntry(
                   context,
                   BusinessProfileScreen(bizId: biz.bizId),
                 ),

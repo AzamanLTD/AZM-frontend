@@ -31,6 +31,7 @@
 // `openNotification` below only goes there.
 // =============================================================================
 
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'dart:io';
 import 'package:image_picker/image_picker.dart' show XFile;
 
@@ -1496,18 +1497,23 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/business/:bizId',
       name: AzRouteNames.businessProfile,
-      builder: (_, state) => BusinessProfileScreen(
-        bizId: state.pathParameters['bizId']!,
-        nearbyTill: switch (state.extra) {
-          {
-            'nearbyBusiness': String business,
-            'nearbyLocation': String location,
-          } =>
-            (businessId: business, locationId: location),
-          _ => null,
-        },
-        initialProductId: state.uri.queryParameters['product'],
-        initialRoomId: state.uri.queryParameters['room'],
+      pageBuilder: (_, state) => StoreEntryPage(
+        key: state.pageKey,
+        restorationId: state.pageKey.value,
+        name: state.name,
+        child: BusinessProfileScreen(
+          bizId: state.pathParameters['bizId']!,
+          nearbyTill: switch (state.extra) {
+            {
+              'nearbyBusiness': String business,
+              'nearbyLocation': String location,
+            } =>
+              (businessId: business, locationId: location),
+            _ => null,
+          },
+          initialProductId: state.uri.queryParameters['product'],
+          initialRoomId: state.uri.queryParameters['room'],
+        ),
       ),
     ),
 
@@ -1561,10 +1567,15 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/storefront/:businessProfileId',
       name: AzRouteNames.storefront,
-      builder: (context, state) => StorefrontScreen(
-        external: true,
-        businessProfileId: state.pathParameters['businessProfileId']!,
-        businessName: state.uri.queryParameters['name'],
+      pageBuilder: (_, state) => StoreEntryPage(
+        key: state.pageKey,
+        restorationId: state.pageKey.value,
+        name: state.name,
+        child: StorefrontScreen(
+          external: true,
+          businessProfileId: state.pathParameters['businessProfileId']!,
+          businessName: state.uri.queryParameters['name'],
+        ),
       ),
     ),
     GoRoute(

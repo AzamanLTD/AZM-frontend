@@ -1,6 +1,9 @@
 /// Versioned Studio input. Availability is never granted by this document.
 class StoreWelcome {
   const StoreWelcome._(this.template, this.palette, this.motion, this.logoLeft);
+  // A published style customizes the entrance. Its absence never disables it.
+  static const standard = StoreWelcome._('signature', 'brand', 'settle', false);
+
   final String template;
   final String palette;
   final String motion;

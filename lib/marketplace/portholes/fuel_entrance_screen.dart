@@ -1,3 +1,4 @@
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/theme/print_field.dart';
 import 'package:azaman/router/top_route_observer.dart';
 import 'package:azaman/theme/nav_band_clearance.dart';
@@ -13,6 +14,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/fuel/pump_note_page.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
+import 'package:azaman/screens/marketplace/storefront_frame.dart'
+    show StoreWaterline;
 import 'package:azaman/marketplace/portholes/category_art.dart';
 import 'package:azaman/marketplace/portholes/porthole_vertical.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
@@ -331,12 +334,13 @@ class _FuelHeader extends SliverPersistentHeaderDelegate {
                 right: 0,
                 bottom: 0,
                 height: _lip,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(_lip),
-                    ),
+                child: CustomPaint(
+                  key: const ValueKey('marketplace-sheet-crest'),
+                  painter: StoreWaterline(
+                    front: surface,
+                    rear: Color.lerp(_gold, surface, .55)!,
+                    strength: .68,
+                    swell: 0,
                   ),
                 ),
               ),
@@ -344,7 +348,7 @@ class _FuelHeader extends SliverPersistentHeaderDelegate {
                 child: ToneTide(
                   upper: _gold,
                   lower: surface,
-                  fromBottom: _lip,
+                  fromBottom: _lip / 2,
                   anchor: true,
                 ),
               ),
@@ -1150,11 +1154,9 @@ void _seeStation(
   BuildContext context,
   String bizId, [
   BusinessLocation? stop,
-]) => Navigator.of(context).push(
-  MaterialPageRoute<void>(
-    builder: (_) =>
-        BusinessProfileScreen(bizId: bizId.trim(), initialStationId: stop?.id),
-  ),
+]) => pushStoreEntry(
+  context,
+  BusinessProfileScreen(bizId: bizId.trim(), initialStationId: stop?.id),
 );
 
 class _Branch extends StatelessWidget {

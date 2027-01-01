@@ -29,6 +29,8 @@
 // wired here as delegates.
 // =============================================================================
 
+import 'package:azaman/storefront/widgets/business_welcome.dart'
+    show OpeningStore;
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/router/back_aware_route.dart';
 import 'package:azaman/utils/plain_error.dart';
@@ -188,6 +190,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   String? _error;
   BusinessProfile? _business;
   StoreWelcome? _arrival;
+  BusinessProfile? _openingProfile;
   bool _arrived = false;
   bool _showTransition = false;
   bool _logoLeft = false;
@@ -217,52 +220,63 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       return null;
     }
     final member = ref.read(authProvider).user?.id;
-    try {
-      StoreWelcome? welcome = widget.publishedWelcome;
-      if (welcome == null) {
-        if (widget.publishedDesign != null) return null;
+    // Resolve style independently of service eligibility. Older Studio
+    // documents omitted the style entirely, including when switched off.
+    Future<StoreWelcome> style() async {
+      if (widget.publishedWelcome case final config?) return config;
+      if (widget.publishedDesign != null) return StoreWelcome.standard;
+      try {
         final source = storefrontExperienceProvider(b.id);
-        // Keep the existing design read alive for the eventual store.
         ref.listenManual(source, (_, __) {});
-        welcome = StoreWelcome.fromExperience(await ref.read(source.future));
+        final data = await ref.read(source.future);
+        return StoreWelcome.fromExperience(data) ?? StoreWelcome.standard;
+      } catch (_) {
+        return StoreWelcome.standard;
       }
-      if (welcome == null || !mounted) return null;
-      _logoLeft = welcome.logoLeft;
-      final live = await experience;
-      if (!mounted || live == null || live.pausedByOwner != false) return null;
-      final category = (live.vertical ?? b.category).toUpperCase();
-      // Station inventory and requests belong only to primary Fuel businesses.
-      // A secondary offering must not switch either side of that boundary.
-      if ((category == 'FUEL') != (b.category.toUpperCase() == 'FUEL')) {
-        return null;
-      }
-      if (!const {
-        'FOOD_BEVERAGE',
-        'RESTAURANT',
-        'RETAIL',
-        'HOSPITALITY',
-        'LOGISTICS',
-        'TRANSIT',
-        'FUEL',
-      }.contains(category)) {
-        return null;
-      }
-      if (category == 'FOOD_BEVERAGE' || category == 'RESTAURANT') {
-        if (member != null) {
-          ref.listenManual(myDineInTabsProvider, (_, __) {});
-          final tabs = await ref.read(myDineInTabsProvider.future);
-          if (!mounted || eatTabAt(b, tabs) != null) return null;
-        }
-      }
-      if (!mounted || _arrived || ref.read(authProvider).user?.id != member) {
-        return null;
-      }
-      _storeExperience = live;
-      return welcome;
-    } catch (_) {
+    }
+
+    final appearance = style().timeout(
+      const Duration(milliseconds: 850),
+      onTimeout: () => StoreWelcome.standard,
+    );
+    final live = await experience;
+    if (!mounted || live?.pausedByOwner == true) return null;
+    final category = (live?.vertical ?? b.category).toUpperCase();
+    // Station inventory and requests belong only to primary Fuel businesses.
+    if ((category == 'FUEL') != (b.category.toUpperCase() == 'FUEL')) {
       return null;
     }
+    if (!const {
+      'FOOD_BEVERAGE',
+      'RESTAURANT',
+      'RETAIL',
+      'HOSPITALITY',
+      'LOGISTICS',
+      'TRANSIT',
+      'FUEL',
+    }.contains(category)) {
+      return null;
+    }
+    _storeExperience = live;
+    if ((category == 'FOOD_BEVERAGE' || category == 'RESTAURANT') &&
+        member != null) {
+      try {
+        ref.listenManual(myDineInTabsProvider, (_, __) {});
+        final tabs = await ref.read(myDineInTabsProvider.future);
+        if (!mounted || eatTabAt(b, tabs) != null) return null;
+      } catch (_) {
+        // A failed tab read cannot grant service or suppress the entrance.
+        _arrivalBrowseOnly = true;
+      }
+    }
+    final welcome = await appearance;
+    if (!mounted || _arrived || ref.read(authProvider).user?.id != member) {
+      return null;
+    }
+    return welcome;
   }
+
+  bool _arrivalBrowseOnly = false;
 
   void _enter(BusinessProfile b, ArrivalAction action) {
     if (_arrived || !mounted || _arrival == null) return;
@@ -502,7 +516,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final service = _service;
     // Alongside the business read, never awaited by it: the page opens on
     // the category's experience if this has not answered yet.
-    final experience = service.getStoreExperience(widget.bizId);
+    final experience = service
+        .getStoreExperience(widget.bizId)
+        .catchError((Object _) => null);
     try {
       final business = await service.getBusinessByBizId(widget.bizId);
       if (business == null) {
@@ -514,10 +530,20 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         return;
       }
       if (!mounted) return;
-      final welcome = _readWelcome(
-        business,
-        experience,
-      ).timeout(const Duration(milliseconds: 1200), onTimeout: () => null);
+      _arrivalBrowseOnly = false;
+      final welcome = _readWelcome(business, experience);
+      // Show the verified identity as soon as its style is known. Outlet
+      // availability can take longer, especially for station directories.
+      unawaited(
+        welcome.then((style) {
+          if (!mounted || !_loading || _arrived || style == null) return;
+          setState(() {
+            _openingProfile = business;
+            _arrival = style;
+            _showTransition = true;
+          });
+        }),
+      );
       // Locations are non-critical — failure shouldn't blank the page.
       List<BusinessLocation> locations = const [];
       _stationsFailed = false;
@@ -536,9 +562,20 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _stations = const [];
         _stationsFailed = true;
       }
-      final arrival = await welcome;
+      // Time spent fetching the locations should not consume the grace
+      // period for the welcome. Never interrupt an already visible page.
+      final arrival = await welcome.timeout(
+        const Duration(seconds: 2),
+        onTimeout: () {
+          // A slow style or availability read must not skip the opening or
+          // authorize an action. Never replace a visible page when it arrives.
+          _arrivalBrowseOnly = true;
+          return widget.publishedWelcome ?? StoreWelcome.standard;
+        },
+      );
       if (!mounted) return;
       setState(() {
+        _openingProfile = null;
         _arrival = _arrived ? null : arrival;
         _logoLeft =
             widget.publishedWelcome?.logoLeft ?? arrival?.logoLeft ?? _logoLeft;
@@ -2384,62 +2421,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     final colors = ref.watch(themeProvider).colors;
 
     if (_loading) {
-      final tones = StorefrontTones.of(ref.watch(themeProvider));
-      final safeTop = MediaQuery.paddingOf(context).top;
-      return Scaffold(
-        backgroundColor: tones.upperFill,
-        body: Column(
-          key: const Key('storefront-loading'),
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(12, safeTop + 4, 12, 16),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SkeletonBlock(
-                    height: 132,
-                    borderRadius: BorderRadius.all(Radius.circular(28)),
-                  ),
-                  SizedBox(height: 14),
-                  Padding(
-                    padding: EdgeInsets.only(left: 92),
-                    child: SkeletonBlock(height: 22, width: 180),
-                  ),
-                  SizedBox(height: 18),
-                  SkeletonBlock(
-                    height: 36,
-                    width: 220,
-                    borderRadius: BorderRadius.all(Radius.circular(18)),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Container(
-                decoration: BoxDecoration(
-                  color: tones.lowerFill,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                ),
-                // A list, so that a short page cuts it off instead of failing.
-                child: ListView(
-                  physics: const NeverScrollableScrollPhysics(),
-                  padding: const EdgeInsets.all(16),
-                  children: const [
-                    SkeletonBlock(height: 120),
-                    SizedBox(height: 16),
-                    SkeletonBlock(height: 76),
-                    SizedBox(height: 10),
-                    SkeletonBlock(height: 76),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
+      final opening = _openingProfile;
+      final config = _arrival;
+      if (opening != null && config != null) {
+        return StoreArrival(
+          source: _welcomeSource,
+          config: config,
+          business: opening,
+          stations: const [],
+          preparing: true,
+          onSelect: (_) {},
+        );
+      }
+      return const OpeningStore();
     }
 
     final business = _business;
@@ -2483,6 +2477,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     if (_arrival case final config?) {
       return StoreArrival(
         source: _welcomeSource,
+        browseOnly:
+            _arrivalBrowseOnly || _storeExperience?.pausedByOwner != false,
         config: config,
         business: _experienceBusiness,
         stations: _welcomeStations(business),

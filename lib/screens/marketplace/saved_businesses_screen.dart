@@ -18,7 +18,7 @@ import 'package:azaman/widgets/premium_glass_container.dart';
 import 'package:azaman/widgets/animated_rating_stars.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
 import 'package:azaman/widgets/marketplace/saved_products_row.dart';
-import 'package:azaman/widgets/nav_transitions.dart';
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -152,7 +152,7 @@ class SavedBusinessesScreen extends ConsumerWidget {
                                     ),
                                   )
                                 : GestureDetector(
-                                    onTap: () => pushWithVerticalTransition(
+                                    onTap: () => pushStoreEntry(
                                       context,
                                       BusinessProfileScreen(bizId: bizId),
                                     ),

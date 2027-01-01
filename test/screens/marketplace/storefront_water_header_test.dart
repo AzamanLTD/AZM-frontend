@@ -173,6 +173,19 @@ void main() {
       actions: actions,
     );
     expect(tester.getTopLeft(_mark).dx, 25);
+    final edge = find.byKey(const Key('storefront-sheet-water'));
+    final sheet = tester.widget<DecoratedSliver>(
+      find.byKey(const Key('storefront-lower-area')),
+    );
+    final painter = tester.widget<CustomPaint>(edge).painter! as StoreWaterline;
+    expect(painter.front, (sheet.decoration as BoxDecoration).color);
+    expect(
+      tester.getBottomLeft(edge).dy,
+      closeTo(
+        tester.getBottomLeft(find.byKey(const Key('storefront-header'))).dy,
+        .1,
+      ),
+    );
     for (final action in ['back', 'follow', 'share']) {
       final target = find.byKey(Key('storefront-$action'));
       expect(tester.getSize(target).height, greaterThanOrEqualTo(48));

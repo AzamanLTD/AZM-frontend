@@ -20,6 +20,7 @@
 // are swallowed by their catch blocks, as in production offline use.
 // =============================================================================
 
+import '../../support/enter_store.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:azaman/providers/money_access_provider.dart';
@@ -32,6 +33,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/screens/marketplace/business_profile_screen.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/storefront/providers/storefront_provider.dart';
 
 /// HttpClient is an interface: implement it, block every request at
 /// openUrl, and let noSuchMethod fail loudly for anything unexpected.
@@ -106,6 +108,9 @@ BusinessInvoice _invoice({
 /// for a different market (proving the per-business filter is a projection,
 /// not an extra request).
 class _CountingInvoiceService extends BusinessService {
+  @override
+  Future<StoreExperience?> getStoreExperience(String bizId) async => null;
+
   int invoiceCalls = 0;
   Completer<void>? delay;
 
@@ -145,7 +150,10 @@ Future<void> _pumpScreen(
   if (access == null) lock.finishUnlock(lock.beginUnlock());
   return tester.pumpWidget(
     ProviderScope(
-      overrides: [moneyAccessProvider.overrideWith((ref) => lock)],
+      overrides: [
+        moneyAccessProvider.overrideWith((ref) => lock),
+        storefrontExperienceProvider.overrideWith((ref, id) async => null),
+      ],
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
         home: BusinessProfileScreen(bizId: 'BIZ-TEST01', service: service),
@@ -158,6 +166,7 @@ Future<void> _pumpScreen(
 /// discipline as the shell suite: pumpAndSettle alone can freeze mid-dip).
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 200));
+  await enterStoreIfOffered(tester);
   await tester.pump(const Duration(milliseconds: 240));
   await tester.pump(const Duration(milliseconds: 260));
   await tester.pump(const Duration(milliseconds: 420));

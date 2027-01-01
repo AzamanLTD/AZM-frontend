@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
+import 'package:azaman/storefront/widgets/business_tide.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
@@ -512,6 +513,7 @@ class _StationPageState extends ConsumerState<StationPage>
         lower: (context, tone) {
           final look = SettingsLook.of(tone);
           return Padding(
+            key: BusinessTide.sheetKeyOf(context),
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,

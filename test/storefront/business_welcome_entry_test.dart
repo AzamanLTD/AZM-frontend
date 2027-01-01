@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/storefront/widgets/business_tide.dart';
+import 'package:azaman/storefront/widgets/store_entry.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
 
 import 'package:azaman/marketplace/fuel/pump_note_page.dart';
 import 'package:azaman/marketplace/fuel/station_page.dart';
@@ -135,6 +139,23 @@ class _Service extends BusinessService {
   }) async => (invoices: <BusinessInvoice>[], hasMore: false, nextCursor: null);
 }
 
+class _Delayed extends _Service {
+  _Delayed(_Client client) : super(client, 'RETAIL', false, null, const []);
+  final gate = Completer<void>();
+  final outlets = Completer<void>();
+  @override
+  Future<List<BusinessLocation>> getPublicLocations(String bizId) async {
+    await outlets.future;
+    return const [];
+  }
+
+  @override
+  Future<BusinessProfile?> getBusinessByBizId(String bizId) async {
+    await gate.future;
+    return super.getBusinessByBizId(bizId);
+  }
+}
+
 Future<void> _frames(WidgetTester tester) async {
   for (var i = 0; i < 12; i++) {
     await tester.pump(const Duration(milliseconds: 75));
@@ -150,13 +171,16 @@ Future<ValueNotifier<int>> _open(
   bool paused = false,
   bool preview = false,
   bool fromProfile = false,
+  Future<Map<String, dynamic>?>? style,
   String? vertical,
   String? productId,
   String? stationId,
   List<BusinessLocation> stations = const [],
 }) async {
-  await tester.binding.setSurfaceSize(const Size(390, 844));
-  addTearDown(() => tester.binding.setSurfaceSize(null));
+  tester.view
+    ..devicePixelRatio = 1
+    ..physicalSize = const Size(390, 844);
+  addTearDown(tester.view.reset);
   final client = _Client(category);
   final service = _Service(client, category, paused, vertical, stations);
   final revision = ValueNotifier(0);
@@ -170,7 +194,9 @@ Future<ValueNotifier<int>> _open(
           StorefrontService(apiClient: client),
         ),
         storefrontExperienceProvider.overrideWith(
-          (ref, id) async => fromProfile && id == _profileId
+          (ref, id) async => style != null
+              ? await style
+              : fromProfile && id == _profileId
               ? {
                   'welcome': {
                     'version': 1,
@@ -214,6 +240,95 @@ Future<ValueNotifier<int>> _open(
 }
 
 void main() {
+  for (final slow in [false, true]) {
+    testWidgets(
+      'the route takes over the source tide once, slow profile = $slow',
+      (tester) async {
+        final client = _Client('RETAIL');
+        final service = _Delayed(client);
+        final navigator = GlobalKey<NavigatorState>();
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              fixedTier(AzTier.full),
+              apiClientProvider.overrideWithValue(client),
+              arrivalOptionsProvider.overrideWith(
+                (ref, id) async => const ShopFulfilmentOptions(),
+              ),
+            ],
+            child: ToneTideHost(
+              enabled: true,
+              child: MaterialApp(
+                navigatorKey: navigator,
+                navigatorObservers: [ToneTideObserver()],
+                home: const Scaffold(
+                  body: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Text('Marketplace'),
+                      ToneTide(
+                        upper: Colors.white,
+                        lower: Colors.blue,
+                        fromTop: 240,
+                        anchor: true,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final source = tester.element(find.text('Marketplace'));
+        final screen = BusinessProfileScreen(
+          bizId: _bizId,
+          service: service,
+          publishedWelcome: _published(),
+        );
+        if (slow) {
+          pushStoreEntry(source, screen);
+        } else {
+          navigator.currentState!.push(
+            StoreEntryPage(child: screen).createRoute(source),
+          );
+        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        final clip = tester.widget<ClipPath>(
+          find.byKey(const ValueKey('store-entry-rise')),
+        );
+        final edge = clip.clipper!.getClip(const Size(800, 600)).getBounds();
+        expect(edge.top, inInclusiveRange(210, 245));
+        expect(find.text('Marketplace'), findsOneWidget);
+        expect(find.byKey(const Key('storefront-loading')), findsNothing);
+        if (slow) {
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.text('Opening store…'), findsOneWidget);
+        }
+        service.gate.complete();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        final identity = find.byKey(const Key('welcome-fill'));
+        expect(find.byType(BusinessWelcome), findsOneWidget);
+        expect(find.text('Palm'), findsOneWidget);
+        expect(find.text('Browse the collection'), findsNothing);
+        expect(identity, findsNothing);
+        final original = tester.element(find.byType(BusinessWelcome));
+        service.outlets.complete();
+        await tester.pump();
+        await tester.pump();
+        expect(tester.element(find.byType(BusinessWelcome)), same(original));
+        expect(identity, findsNothing);
+        await _frames(tester);
+        expect(find.text('Browse the collection'), findsOneWidget);
+        navigator.currentState!.pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Marketplace'), findsOneWidget);
+      },
+    );
+  }
+
   BusinessLocation station(
     String id, {
     bool active = true,
@@ -235,6 +350,30 @@ void main() {
     ('LOGISTICS', 'View the operator'),
     ('FUEL', 'Browse stations'),
   ]) {
+    testWidgets('a $category without Studio styling welcomes by default', (
+      tester,
+    ) async {
+      await _open(
+        tester,
+        category: category,
+        published: false,
+        stations: [station('main')],
+      );
+      final welcome = tester.widget<BusinessWelcome>(
+        find.byType(BusinessWelcome),
+      );
+      expect(welcome.template, 'signature');
+      expect(welcome.motion, 'settle');
+      expect(welcome.browseLabel, browse);
+      await tester.tap(find.text(browse));
+      await _frames(tester);
+      expect(find.byType(BusinessWelcome), findsNothing);
+      final mark = find.byKey(const Key('business-header-mark'));
+      expect(mark, findsOneWidget);
+      expect(tester.getCenter(mark).dx, closeTo(195, 1));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets(
       'the published marketplace welcome reaches the branded header for $category',
       (tester) async {
@@ -258,6 +397,26 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'slow Studio reads keep the default and do not hide services or reopen the store',
+    (tester) async {
+      final style = Completer<Map<String, dynamic>?>();
+      await _open(tester, published: false, style: style.future);
+      await _frames(tester);
+      final welcome = tester.widget<BusinessWelcome>(
+        find.byType(BusinessWelcome),
+      );
+      expect(welcome.template, 'signature');
+      expect(welcome.choices, hasLength(2));
+      await tester.tap(find.text('Browse the menu'));
+      await _frames(tester);
+      style.complete({'welcome': null});
+      await _frames(tester);
+      expect(find.byType(BusinessWelcome), findsNothing);
+      expect(find.byKey(const Key('eat-section-rail')), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'See the station welcomes the chosen outlet and routes its request there',
@@ -303,9 +462,7 @@ void main() {
     });
   }
 
-  testWidgets('the station directory respects a disabled welcome', (
-    tester,
-  ) async {
+  testWidgets('the default welcome keeps the selected station', (tester) async {
     await _open(
       tester,
       category: 'FUEL',
@@ -313,6 +470,9 @@ void main() {
       published: false,
       stations: [station('main'), station('east')],
     );
+    expect(find.byType(BusinessWelcome), findsOneWidget);
+    await tester.tap(find.text('Browse stations'));
+    await _frames(tester);
     expect(
       tester.widget<StationPage>(find.byType(StationPage)).stationId,
       'east',
@@ -336,6 +496,15 @@ void main() {
       final target = find.byKey(const Key('business-header-mark'));
       expect(target, findsOneWidget);
       await tester.pump(const Duration(milliseconds: 360));
+      final drain =
+          tester
+                  .widget<CustomPaint>(find.byKey(const Key('welcome-drain')))
+                  .painter!
+              as BusinessWater;
+      final seam = tester.getTopLeft(
+        find.byKey(const Key('storefront-sheet-water')),
+      );
+      expect(drain.level * 844, closeTo(seam.dy, 2));
       final landed = tester.getRect(flight);
       expect((landed.center - tester.getCenter(target)).distance, lessThan(8));
       await tester.pump(const Duration(milliseconds: 80));
@@ -352,7 +521,6 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final (reason, published, paused, preview) in [
-    ('without a published welcome', false, false, false),
     ('while paused by the owner', true, true, false),
     ('in the editor preview', true, false, true),
   ]) {

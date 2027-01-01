@@ -19,6 +19,7 @@ import 'package:azaman/models/hotel_models.dart';
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart'
     show StoreWaterline;
+import 'package:azaman/storefront/models/store_presentation.dart';
 import 'package:azaman/storefront/providers/storefront_provider.dart'
     show storefrontExperienceProvider;
 
@@ -113,6 +114,7 @@ void main() {
     GlobalKey? landingKey,
     ValueNotifier<bool>? hideMark,
     Widget? beforeRooms,
+    StorePresentation? design,
     VoidCallback? onFollow,
     VoidCallback? onBook,
     void Function(HotelRoomTypeSummary)? onType,
@@ -141,6 +143,7 @@ void main() {
           ),
           home: StayHotelPage(
             business: _business(),
+            publishedDesign: design,
             logoLeft: logoLeft,
             landingKey: landingKey,
             hideMark: hideMark,
@@ -191,6 +194,12 @@ void main() {
       expect(tester.widget<Opacity>(opacity).opacity, 0);
       final seam = find.byKey(const Key('stay-waterline'));
       expect(tester.widget<CustomPaint>(seam).painter, isA<StoreWaterline>());
+      final facts = find.byKey(const Key('stay-facts-sheet'));
+      expect(tester.getBottomLeft(seam), tester.getTopLeft(facts));
+      expect(
+        (tester.widget<CustomPaint>(seam).painter! as StoreWaterline).front,
+        tester.widget<Container>(facts).color,
+      );
       expect(initial.bottom, lessThan(tester.getTopLeft(seam).dy));
       hidden.value = false;
       await tester.pump();
@@ -219,6 +228,32 @@ void main() {
       expect(tester.getRect(face), initial);
     },
   );
+
+  testWidgets('a designed Stay joins the full room sheet even without photos', (
+    tester,
+  ) async {
+    final design = StorePresentation.fromExperience({
+      'presentation': {
+        'version': 1,
+        'template': 'tower',
+        'palette': 'brand',
+        'heading': 'Choose a room',
+        'selection': [],
+        'media': 'square',
+        'density': 'compact',
+        'showDescription': true,
+      },
+    }, 'HOSPITALITY')!;
+    await pump(tester, rooms: [], design: design, reduceMotion: true);
+    final seam = find.byKey(const Key('stay-waterline'));
+    final rooms = find.byKey(const Key('stay-designed-sheet'));
+    final wave = tester.widget<CustomPaint>(seam).painter! as StoreWaterline;
+    expect(tester.getSize(seam), const Size(390, 14));
+    expect(tester.getBottomLeft(seam), tester.getTopLeft(rooms));
+    expect(wave.front, tester.widget<ColoredBox>(rooms).color);
+    expect(wave.swell, 0);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'left placement keeps events usable and reduced motion skips travel',

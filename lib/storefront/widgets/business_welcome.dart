@@ -1,3 +1,4 @@
+import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:azaman/storefront/widgets/business_tide.dart';
@@ -39,6 +40,7 @@ class BusinessWelcome extends StatelessWidget {
     required this.motion,
     required this.question,
     required this.choices,
+    this.preparing = false,
     required this.browseLabel,
     required this.onBrowse,
     required this.onBack,
@@ -53,6 +55,7 @@ class BusinessWelcome extends StatelessWidget {
   final String motion;
   final String question;
   final List<WelcomeChoice> choices;
+  final bool preparing;
   final String browseLabel;
   final VoidCallback onBrowse;
   final VoidCallback onBack;
@@ -60,6 +63,7 @@ class BusinessWelcome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = _Colors(brand);
+    final entering = StoreEntrySurface.of(context);
     final title = name.trim().isEmpty ? '—' : name.trim();
     final place = location?.trim() ?? '';
     final safe = MediaQuery.paddingOf(context);
@@ -113,7 +117,13 @@ class BusinessWelcome extends StatelessWidget {
                             begin: tier == AzTier.still ? 1.0 : 0.0,
                             end: 1.0,
                           ),
-                          child: _body(palette, safe, inset),
+                          child: preparing
+                              ? Semantics(
+                                  liveRegion: true,
+                                  label: 'Checking available services',
+                                  child: const SizedBox.shrink(),
+                                )
+                              : _body(palette, safe, inset),
                           builder: (context, t, child) {
                             final shown = full
                                 ? const Interval(
@@ -136,7 +146,7 @@ class BusinessWelcome extends StatelessWidget {
                     ),
                   ),
                   builder: (context, t, content) {
-                    final rise = full
+                    final rise = full && !entering
                         ? const Interval(
                             0,
                             .73,
@@ -469,6 +479,45 @@ class _ChoiceRow extends StatelessWidget {
               ],
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A quiet continuation of the rising sheet while the business resolves.
+/// Fast reads never flash a spinner or expose a second loading layout.
+class OpeningStore extends StatelessWidget {
+  const OpeningStore({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final palette = _Colors(const Color(0xff193b36));
+    return Material(
+      color: palette.paper,
+      child: SafeArea(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.topStart,
+              child: BackButton(color: palette.ink),
+            ),
+            Center(
+              child: TweenAnimationBuilder<double>(
+                duration: const Duration(milliseconds: 920),
+                tween: Tween(begin: 0, end: 1),
+                builder: (context, t, _) => t < .78
+                    ? const SizedBox.shrink()
+                    : Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          'Opening store…',
+                          style: TextStyle(color: palette.ink),
+                        ),
+                      ),
+              ),
+            ),
+          ],
         ),
       ),
     );
