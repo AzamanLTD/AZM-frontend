@@ -8,6 +8,7 @@ import 'package:azaman/widgets/amount_keypad.dart';
 import 'package:azaman/external_payments/external_payments_api.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/providers/transaction_history_provider.dart';
+import 'package:azaman/providers/saved_momo_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/phone_lock.dart';
 import 'package:flutter/material.dart';
@@ -75,10 +76,37 @@ PaymentJson ledger(
   'createdAt': at,
 };
 
+class _SavedNumbers extends SavedMomoNotifier {
+  int reads = 0;
+
+  @override
+  Future<List<SavedMomoAccount>> build() async {
+    reads++;
+    return [
+      for (final number in [
+        '+233 24 123 4567',
+        '0241234567',
+        '0240000002/0240000003',
+      ])
+        SavedMomoAccount(
+          id: number,
+          nickname: 'Old nickname',
+          provider: 'VODAFONE',
+          phoneNumber: number,
+          accountName: 'Old name',
+          isPrimary: false,
+          isVerified: true,
+          createdAt: DateTime.utc(2026),
+        ),
+    ];
+  }
+}
+
 Future<void> open(
   WidgetTester tester,
   Future<http.Response> Function(http.Request request) answer, {
   String? kind,
+  SavedMomoNotifier? saved,
   bool fromChat = false,
 }) async {
   tester.view.devicePixelRatio = 1;
@@ -88,6 +116,7 @@ Future<void> open(
     ProviderScope(
       overrides: [
         unlockedMoneyAccess(),
+        if (saved != null) savedMomoProvider.overrideWith(() => saved),
         phoneLockProvider.overrideWithValue(FakePhone(answer: true)),
       ],
       child: MaterialApp(
@@ -114,6 +143,59 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'});
     SharedPreferences.setMockInitialValues({});
   });
+
+  testWidgets(
+    'a receiving reminder can reuse a saved number only after a fresh name check',
+    (tester) async {
+      final saved = _SavedNumbers();
+      final calls = <String>[];
+      final lookup = Completer<http.Response>();
+      await open(
+        tester,
+        (request) async {
+          calls.add('${request.method} ${request.url.path}');
+          if (request.url.path.endsWith('/method')) {
+            return response({'success': true, 'method': null});
+          }
+          expect(jsonDecode(request.body), {
+            'phoneNumber': '0241234567',
+            'provider': 'TELECEL',
+          });
+          return lookup.future;
+        },
+        kind: 'RECEIVING',
+        saved: saved,
+      );
+      expect(saved.reads, 0);
+      await tap(tester, 'Use a saved MoMo number');
+      expect(saved.reads, 1);
+      expect(find.text('TELECEL · 0241234567'), findsOneWidget);
+      expect(find.textContaining('0240000002'), findsNothing);
+      expect(find.textContaining('Old name'), findsNothing);
+      await tap(tester, 'TELECEL · 0241234567');
+      expect(find.text('0241234567'), findsOneWidget);
+      expect(find.textContaining('Old name'), findsNothing);
+      expect(find.textContaining('Checking registered name'), findsOneWidget);
+      lookup.complete(
+        response({
+          'success': true,
+          'name': 'Fresh Name',
+          'msisdn': '0241234567',
+          'provider': 'TELECEL',
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('MoMo account · Fresh Name'), findsOneWidget);
+      expect(find.text('Save receiving details'), findsOneWidget);
+      await tester.enterText(find.byType(EditableText).first, '0241234568');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Fresh Name'), findsNothing);
+      expect(calls, [
+        'GET /api/external-payments/method',
+        'POST /api/saved-momo/lookup',
+      ]);
+    },
+  );
 
   testWidgets(
     'the receiving reminder opens saved details without creating a record',

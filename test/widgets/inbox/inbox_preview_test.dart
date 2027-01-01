@@ -1,3 +1,4 @@
+import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/inbox/inbox_preview.dart';
 import 'package:azaman/widgets/inbox/inbox_row.dart';
@@ -6,6 +7,36 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('group previews put the sender before a single media label', () {
+    InboxEntry from(Map<String, dynamic> message) => InboxEntry.fromGroup(
+      GroupSummary.fromJson({
+        'id': 'one',
+        'latestMessage': {'senderUsername': 'Adwoa', ...message},
+      }),
+    );
+    for (final message in [
+      {'content': '[Sticker]'},
+      {'content': 'id/458.tgs', 'type': 'sticker'},
+      {'content': 'id/458.tgs', 'kind': 'STICKER'},
+    ]) {
+      final entry = from(message);
+      expect(entry.previewKind, InboxPreview.sticker);
+      expect(entry.preview, 'Adwoa: Sticker');
+    }
+    expect(from({'content': '[Photo]'}).preview, 'Adwoa: Photo');
+    final literal = from({'messageType': 'TEXT', 'content': '[Sticker]'});
+    expect(literal.preview, 'Adwoa: [Sticker]');
+    expect(literal.previewKind, isNull);
+    expect(from({'content': '[Transfer]'}).previewKind, isNull);
+    final timed = from({
+      'type': 'STICKER',
+      'content': 'id/458.tgs',
+      'disappearAfterSeconds': 60,
+    });
+    expect(timed.previewKind, isNull);
+    expect(timed.preview, 'Adwoa: Disappearing message');
+  });
+
   test(
     'legacy previews keep prose but turn media placeholders into labels',
     () {

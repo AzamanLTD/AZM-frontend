@@ -93,14 +93,27 @@ class GroupLatest {
     if (raw is! Map) return null;
     final sender = raw['senderId']?.toString();
     final disappearing = InboxPreview.isDisappearing(raw);
+    final content = raw['content']?.toString() ?? '';
+    // Older live events have type or kind instead of messageType. Preserve
+    // literal text from modern clients even when it looks like a placeholder.
+    final suppliedType = (raw['messageType'] ?? raw['type'] ?? raw['kind'])
+        ?.toString()
+        .trim()
+        .toUpperCase();
+    final type = suppliedType == null || suppliedType.isEmpty
+        ? switch (InboxPreview.of(null, content)) {
+            InboxPreview.sticker => 'STICKER',
+            InboxPreview.photo => 'IMAGE',
+            InboxPreview.video => 'VIDEO',
+            InboxPreview.voice => 'AUDIO',
+            InboxPreview.file => 'DOCUMENT',
+            _ => 'TEXT',
+          }
+        : suppliedType;
     return GroupLatest(
       id: raw['id']?.toString() ?? '',
-      type: disappearing
-          ? InboxPreview.disappearingType
-          : raw['messageType']?.toString().toUpperCase() ?? 'TEXT',
-      content: disappearing
-          ? InboxPreview.disappearingLabel
-          : raw['content']?.toString() ?? '',
+      type: disappearing ? InboxPreview.disappearingType : type,
+      content: disappearing ? InboxPreview.disappearingLabel : content,
       createdAt: DateTime.tryParse(raw['createdAt']?.toString() ?? ''),
       senderUsername: PersonName.of({
         'displayName': raw['senderDisplayName'],
