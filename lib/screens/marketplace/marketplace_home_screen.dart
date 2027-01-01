@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/portholes/entrance_fold.dart';
 import 'ride_search_screen.dart';
 // lib/screens/marketplace/marketplace_home_screen.dart
 // =============================================================================
@@ -1534,7 +1535,19 @@ class _MarketplaceHomeScreenState extends ConsumerState<MarketplaceHomeScreen>
     return Material(
       key: const ValueKey('marketplace-water-sheet'),
       type: MaterialType.transparency,
-      child: PrintField(child: RepaintBoundary(child: surface)),
+      child: EntranceFold(
+        controller: _scrollCtrl,
+        tier: waterTier,
+        extent:
+            _showEntranceHero() &&
+                !_keyboardOpen &&
+                !_mixActive &&
+                !_tripsOpen &&
+                MediaQuery.viewInsetsOf(context).bottom == 0
+            ? _heroHeight
+            : 0,
+        child: PrintField(child: RepaintBoundary(child: surface)),
+      ),
     );
   }
 

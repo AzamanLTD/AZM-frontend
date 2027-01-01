@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/portholes/entrance_fold.dart';
 import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/theme/print_field.dart';
 import 'package:azaman/router/top_route_observer.dart';
@@ -118,138 +119,144 @@ class _FuelEntranceScreenState extends State<FuelEntranceScreen> {
           surface: surface,
           child: SafeArea(
             top: false,
-            child: CustomScrollView(
+            child: EntranceFold(
               controller: scroll,
-              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-              slivers: [
-                SliverPersistentHeader(
-                  pinned: true,
-                  delegate: _FuelHeader(
-                    topInset: MediaQuery.paddingOf(context).top,
-                    pillHeight: math.max(
-                      52.0,
-                      MediaQuery.textScalerOf(context).scale(15) * 1.3 + 24,
+              extent: foldExtent,
+              tier: tier,
+              child: CustomScrollView(
+                controller: scroll,
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                slivers: [
+                  SliverPersistentHeader(
+                    pinned: true,
+                    delegate: _FuelHeader(
+                      topInset: MediaQuery.paddingOf(context).top,
+                      pillHeight: math.max(
+                        52.0,
+                        MediaQuery.textScalerOf(context).scale(15) * 1.3 + 24,
+                      ),
+                      fold: foldExtent,
+                      surface: surface,
+                      tier: tier,
+                      selection: active ? (nearby ? 1 : 0) : null,
+                      onChoose: choose,
                     ),
-                    fold: foldExtent,
-                    surface: surface,
-                    tier: tier,
-                    selection: active ? (nearby ? 1 : 0) : null,
-                    onChoose: choose,
                   ),
-                ),
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    4,
-                    16,
-                    32 + navBandClearance(context),
-                  ),
-                  sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Material(
-                          color: panel,
-                          elevation: 3,
-                          shadowColor: Colors.black26,
-                          borderRadius: BorderRadius.circular(22),
-                          child: TextField(
-                            controller: search,
-                            focusNode: focus,
-                            style: TextStyle(color: ink),
-                            textInputAction: TextInputAction.search,
-                            onTap: () {
-                              if (!active || nearby) start(false);
-                            },
-                            onChanged: (_) => setState(() {
-                              active = true;
-                              nearby = false;
-                            }),
-                            onSubmitted: (_) => start(false),
-                            decoration: InputDecoration(
-                              hintText: 'Find a station',
-                              hintStyle: TextStyle(
-                                color: ink.withValues(alpha: .75),
-                              ),
-                              prefixIcon: Icon(
-                                HugeIconsStroke.search01,
-                                color: ink,
-                              ),
-                              suffixIcon: search.text.isEmpty
-                                  ? null
-                                  : IconButton(
-                                      tooltip: 'Clear search',
-                                      onPressed: () {
-                                        search.clear();
-                                        start(false);
-                                      },
-                                      icon: Icon(
-                                        HugeIconsStroke.cancel01,
-                                        color: ink,
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      16,
+                      4,
+                      16,
+                      32 + navBandClearance(context),
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Material(
+                            color: panel,
+                            elevation: 3,
+                            shadowColor: Colors.black26,
+                            borderRadius: BorderRadius.circular(22),
+                            child: TextField(
+                              controller: search,
+                              focusNode: focus,
+                              style: TextStyle(color: ink),
+                              textInputAction: TextInputAction.search,
+                              onTap: () {
+                                if (!active || nearby) start(false);
+                              },
+                              onChanged: (_) => setState(() {
+                                active = true;
+                                nearby = false;
+                              }),
+                              onSubmitted: (_) => start(false),
+                              decoration: InputDecoration(
+                                hintText: 'Find a station',
+                                hintStyle: TextStyle(
+                                  color: ink.withValues(alpha: .75),
+                                ),
+                                prefixIcon: Icon(
+                                  HugeIconsStroke.search01,
+                                  color: ink,
+                                ),
+                                suffixIcon: search.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: 'Clear search',
+                                        onPressed: () {
+                                          search.clear();
+                                          start(false);
+                                        },
+                                        icon: Icon(
+                                          HugeIconsStroke.cancel01,
+                                          color: ink,
+                                        ),
                                       ),
-                                    ),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              filled: false,
-                              contentPadding: const EdgeInsets.symmetric(
-                                vertical: 18,
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                filled: false,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 18,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 22),
-                        if (active)
-                          _Directory(
-                            resolver: widget.resolver,
-                            nearby: nearby,
-                            term: search.text.trim(),
-                            revision: revision,
-                            ink: ink,
-                            panel: panel,
-                            onClear: () {
-                              search.clear();
-                              start(false);
-                            },
-                          )
-                        else ...[
-                          Text(
-                            'At the pump?',
-                            style: TextStyle(
-                              color: ink,
-                              fontSize: 23,
-                              fontWeight: FontWeight.w800,
+                          const SizedBox(height: 22),
+                          if (active)
+                            _Directory(
+                              resolver: widget.resolver,
+                              nearby: nearby,
+                              term: search.text.trim(),
+                              revision: revision,
+                              ink: ink,
+                              panel: panel,
+                              onClear: () {
+                                search.clear();
+                                start(false);
+                              },
+                            )
+                          else ...[
+                            Text(
+                              'At the pump?',
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: 23,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
-                          ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Choose your station and fuel, then enter an amount in cedis for the attendant. Near me uses your location once.',
+                              style: TextStyle(
+                                color: ink.withValues(alpha: .81),
+                                height: 1.5,
+                                fontSize: 15,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 22),
+                          Divider(color: ink.withValues(alpha: .14)),
                           const SizedBox(height: 8),
                           Text(
-                            'Choose your station and fuel, then enter an amount in cedis for the attendant. Near me uses your location once.',
+                            'Each station says its own prices.',
                             style: TextStyle(
-                              color: ink.withValues(alpha: .81),
-                              height: 1.5,
-                              fontSize: 15,
+                              color: ink,
+                              fontWeight: FontWeight.w600,
                             ),
                           ),
-                        ],
-                        const SizedBox(height: 22),
-                        Divider(color: ink.withValues(alpha: .14)),
-                        const SizedBox(height: 8),
-                        Text(
-                          'Each station says its own prices.',
-                          style: TextStyle(
-                            color: ink,
-                            fontWeight: FontWeight.w600,
+                          Text(
+                            'In-app fuel payments are not open yet.',
+                            style: TextStyle(color: ink.withValues(alpha: .76)),
                           ),
-                        ),
-                        Text(
-                          'In-app fuel payments are not open yet.',
-                          style: TextStyle(color: ink.withValues(alpha: .76)),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
