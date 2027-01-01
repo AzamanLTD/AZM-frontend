@@ -1,5 +1,6 @@
 // The contacts screen: nothing is checked until the user asks, and what a
 // match offers follows the friendship.
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -35,6 +36,7 @@ class _FakeService implements ContactService {
   final FriendActionResult? action;
   bool? ownVerified;
   final List<RecentContact> recent;
+  Completer<ContactDiscoveryResult>? pending;
   int picks = 0;
   int requests = 0;
   final List<String> typed = [];
@@ -59,6 +61,7 @@ class _FakeService implements ContactService {
     String defaultDialCode = kDefaultDialCode,
   }) async {
     typed.add(raw);
+    if (pending != null) return pending!.future;
     return result;
   }
 
@@ -207,6 +210,33 @@ void main() {
     expect(find.text('Request sent'), findsNothing);
     expect(find.text('Add friend'), findsOneWidget);
     expect(find.text('Unable to send.'), findsOneWidget);
+  });
+
+  testWidgets('editing a number hides its match and rejects a late result', (
+    t,
+  ) async {
+    final service = _FakeService(_found(_friend));
+    await pump(t, service);
+    await t.tap(find.byKey(const Key('contacts-type')));
+    await settle(t);
+    final phone = find.byKey(const Key('contacts-number'));
+    final check = find.byKey(const Key('contacts-check'));
+    await t.enterText(phone, '0244123456');
+    await t.tap(check);
+    await settle(t);
+    expect(find.text('Ama Boateng'), findsOneWidget);
+    await t.enterText(phone, '0244123457');
+    await t.pump();
+    expect(find.text('Ama Boateng'), findsNothing);
+    service.pending = Completer<ContactDiscoveryResult>();
+    await t.tap(check);
+    await t.pump();
+    await t.enterText(phone, '0244123458');
+    service.pending!.complete(_found(_friend));
+    await settle(t);
+    expect(find.text('Ama Boateng'), findsNothing);
+    expect(service.typed, ['0244123456', '0244123457']);
+    expect(opened, isEmpty);
   });
 
   testWidgets('a typed number is checked on its own', (tester) async {

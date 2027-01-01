@@ -130,12 +130,15 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
       _result = null;
       _matched = [];
     });
+    final submitted = _number.text;
     final result = typed
-        ? await _service.discoverTypedNumber(_number.text)
+        ? await _service.discoverTypedNumber(submitted)
         : await _service.discoverExistingMembers();
     if (!mounted) return;
     setState(() {
       _checking = false;
+      // An earlier lookup must never offer a chat for the number now visible.
+      if (typed && submitted != _number.text) return;
       _lastWasTyped = typed;
       _result = result.cancelled ? null : result;
       _matched = result.matches;
@@ -187,7 +190,15 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
       _say('Could not get your invite link. Try again.');
       return;
     }
-    await Share.share('Join me on Azaman: $link');
+    final box = context.findRenderObject();
+    await SharePlus.instance.share(
+      ShareParams(
+        text: 'Join me on Azaman: $link',
+        sharePositionOrigin: box is RenderBox && box.hasSize
+            ? box.localToGlobal(Offset.zero) & box.size
+            : null,
+      ),
+    );
   }
 
   @override
@@ -575,9 +586,22 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                     autofocus: true,
                     keyboardType: TextInputType.phone,
                     textInputAction: TextInputAction.search,
+                    onChanged: (_) {
+                      if (_result == null) return;
+                      setState(() {
+                        _result = null;
+                        _matched = [];
+                      });
+                    },
                     onSubmitted: (_) => _check(typed: true),
                     style: TextStyle(color: colors.textPrimary),
                     decoration: InputDecoration(
+                      filled: true,
+                      fillColor: colors.card,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(18),
+                        borderSide: BorderSide.none,
+                      ),
                       labelText: 'Phone number',
                       hintText: '024 412 3456',
                       labelStyle: TextStyle(color: colors.textSecondary),
