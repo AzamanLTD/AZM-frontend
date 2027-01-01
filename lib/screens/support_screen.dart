@@ -295,10 +295,7 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                   look: look,
                   icon: SettingsDestination.reportProblem.icon,
                   title: SettingsDestination.reportProblem.title,
-                  subtitle:
-                      !kIsWeb && defaultTargetPlatform == TargetPlatform.android
-                      ? 'Review your app version and recent exit reason if available before sending'
-                      : SettingsDestination.reportProblem.subtitle,
+                  subtitle: SettingsDestination.reportProblem.subtitle,
                   onTap: () async {
                     final body = await problemReportBody(
                       version: version,
