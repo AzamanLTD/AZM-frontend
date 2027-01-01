@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/experiences/restaurant/eat_visit_art.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_visit_progress.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -68,6 +69,22 @@ void main() {
     expect(find.byIcon(HugeIconsStroke.restaurantTable), findsNothing);
     expect(find.byIcon(HugeIconsStroke.invoice01), findsNothing);
     expect(find.bySemanticsLabel('Mains, step 3 of 5'), findsOneWidget);
+    final art = tester.widgetList<EatVisitArt>(find.byType(EatVisitArt));
+    expect(art.singleWhere((w) => w.active).label, 'Mains');
+    expect(art.singleWhere((w) => !w.active).label, 'Drinks');
+    expect(tester.widget<Text>(find.text('Mains')).style!.color, Colors.white);
+    expect(
+      tester.widget<Icon>(find.byIcon(HugeIconsStroke.tick02)).color,
+      const Color(0xffffcf70),
+    );
+    expect(tester.getSize(find.byType(LinearProgressIndicator)).width, 60);
+    expect(
+      find.ancestor(
+        of: find.byType(LinearProgressIndicator),
+        matching: find.byType(ClipPath),
+      ),
+      findsWidgets,
+    );
     final previous = find.byTooltip('Back to Guests');
     final next = find.byTooltip('Next: Drinks');
     for (final button in [previous, next]) {

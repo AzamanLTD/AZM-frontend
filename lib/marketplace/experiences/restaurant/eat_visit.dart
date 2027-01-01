@@ -1,3 +1,5 @@
+import 'eat_visit_frame.dart';
+import 'eat_guest_table.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -17,7 +19,7 @@ import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
-import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/az_category_pill.dart';
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'eat_dish_photo.dart';
@@ -231,33 +233,170 @@ class _VisitState extends ConsumerState<EatVisit> {
         ),
       );
 
+  Widget browse(AzamanColors colors) {
+    final section = courses.firstOrNull;
+    final dish = section?.items
+        .where((i) => section.unavailableReason(i) == null)
+        .firstOrNull;
+    return Material(
+      color: const Color(0xfff2ecdf),
+      borderRadius: BorderRadius.circular(22),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: busy ? null : toggleMenu,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              if (dish != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: SizedBox(
+                    width: 68,
+                    height: 64,
+                    child: EatDishPicture(
+                      product: dish.product,
+                      icon: section!.icon,
+                      colors: colors,
+                      height: 64,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (dish != null) ...[
+                      const Text(
+                        'From the kitchen',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      Text(
+                        dish.product.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: 'DMSerifDisplay',
+                          fontSize: 19,
+                          color: lowerInk,
+                        ),
+                      ),
+                    ],
+                    const Text(
+                      'Browse the menu',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget seatAction(
+    String label,
+    String hint,
+    IconData icon,
+    VoidCallback action,
+  ) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Material(
+      color: const Color(0xfff2ecdf),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: busy ? null : action,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        title: Text(
+          label,
+          style: TextStyle(color: lowerInk, fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(hint, style: const TextStyle(fontSize: 13)),
+        trailing: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: eatIvory,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, color: lowerInk),
+        ),
+      ),
+    ),
+  );
+  Widget visitAction(String label, IconData icon, VoidCallback? onTap) =>
+      Center(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+          child: Opacity(
+            opacity: onTap == null ? 0.58 : 1,
+            child: AzCategoryPill(
+              action: true,
+              label: label,
+              semantics: label,
+              icon: icon,
+              discColor: eatGold,
+              discInk: lowerInk,
+              selected: true,
+              paper: eatIvory,
+              ink: lowerInk,
+              solid: lowerInk,
+              onSolid: eatIvory,
+              onTap: onTap,
+            ),
+          ),
+        ),
+      );
   Widget seat() {
     if (!verified) {
-      return EatPresenceGate(
-        businessId: widget.page.business.id,
-        locationId: widget.locationId,
-        onVerified: (s) {
-          if (!current ||
-              !eatPresenceMatches(
-                s,
-                widget.page.business.id,
-                widget.locationId,
-              )) {
-            return;
-          }
-          setState(() => presence = s);
-          reward('Azaman Presence detected');
-        },
+      return Column(
+        children: [
+          heading("Welcome to the table"),
+          EatPresenceGate(
+            ink: lowerInk,
+            businessId: widget.page.business.id,
+            locationId: widget.locationId,
+            onVerified: (s) {
+              if (!current ||
+                  !eatPresenceMatches(
+                    s,
+                    widget.page.business.id,
+                    widget.locationId,
+                  )) {
+                return;
+              }
+              setState(() => presence = s);
+              AzamanHaptics.confirm();
+            },
+          ),
+        ],
       );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(HugeIconsStroke.checkmarkCircle02),
-          title: const Text('Azaman Presence detected'),
-          subtitle: Text(presence!.branchName ?? presence!.businessName),
+        Material(
+          color: Colors.transparent,
+          child: ListTile(
+            tileColor: const Color(0xffe1efdf),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+            ),
+            leading: const CircleAvatar(
+              backgroundColor: Color(0xff1d654a),
+              child: Icon(HugeIconsStroke.tick02, color: Colors.white),
+            ),
+            title: Semantics(
+              liveRegion: true,
+              child: const Text('Azaman Presence detected'),
+            ),
+            subtitle: Text(presence!.branchName ?? presence!.businessName),
+          ),
         ),
         if (ready)
           ListTile(
@@ -270,13 +409,17 @@ class _VisitState extends ConsumerState<EatVisit> {
           )
         else ...[
           heading('Where are you sitting?'),
-          AzamanButton(
-            label: 'Scan table QR',
-            onPressed: busy ? null : () => join(scan: true),
+          seatAction(
+            'Scan table QR',
+            'Use the code on your table',
+            Icons.qr_code_scanner_rounded,
+            () => join(scan: true),
           ),
-          TextButton(
-            onPressed: busy ? null : () => setState(() => manual = !manual),
-            child: Text(manual ? 'Hide table number' : 'Enter table number'),
+          seatAction(
+            manual ? 'Hide table number' : 'Enter table number',
+            'Use a table opened by your waiter',
+            HugeIconsStroke.restaurantTable,
+            () => setState(() => manual = !manual),
           ),
           if (manual) ...[
             const Text('Ask your waiter to open a bill for you first.'),
@@ -305,9 +448,10 @@ class _VisitState extends ConsumerState<EatVisit> {
             const SizedBox(height: 12),
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: number,
-              builder: (_, value, _) => AzamanButton(
-                label: 'Confirm my table',
-                onPressed: busy || value.text.trim().isEmpty
+              builder: (_, value, _) => visitAction(
+                'Confirm my table',
+                HugeIconsStroke.restaurantTable,
+                busy || value.text.trim().isEmpty
                     ? null
                     : () => join(scan: false),
               ),
@@ -318,13 +462,17 @@ class _VisitState extends ConsumerState<EatVisit> {
     );
   }
 
-  Color get lowerInk => AzTwoTone.of(ref.read(themeProvider)).lower.textPrimary;
+  Color get lowerInk => eatInk(widget.page.business);
   Widget heading(String text) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 12),
     child: Text(
       text,
-      style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-        fontWeight: FontWeight.w800,
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontFamily: 'DMSerifDisplay',
+        fontSize: 31,
+        letterSpacing: -.8,
+        height: 1.12,
         color: lowerInk,
       ),
     ),
@@ -336,41 +484,16 @@ class _VisitState extends ConsumerState<EatVisit> {
         'Include yourself. You can divide each dish into portions.',
         textAlign: TextAlign.center,
       ),
-      const SizedBox(height: 24),
-      Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          IconButton(
-            tooltip: 'One fewer guest',
-            onPressed: guests > 1 && lines.isEmpty
-                ? () => setState(() => guests--)
-                : null,
-            icon: const Icon(Icons.remove),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: AnimatedSwitcher(
-              duration: AzMotion.duration(
-                context,
-                AzControlMotion.of(context, ref).selection,
-              ),
-              child: Text(
-                '$guests',
-                key: ValueKey(guests),
-                style: Theme.of(
-                  context,
-                ).textTheme.displayMedium?.copyWith(color: lowerInk),
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'One more guest',
-            onPressed: guests < 8 && lines.isEmpty
-                ? () => setState(() => guests++)
-                : null,
-            icon: const Icon(Icons.add),
-          ),
-        ],
+      EatGuestTable(
+        guests: guests,
+        ink: lowerInk,
+        gold: eatGold,
+        onLess: guests > 1 && lines.isEmpty
+            ? () => setState(() => guests--)
+            : null,
+        onMore: guests < 8 && lines.isEmpty
+            ? () => setState(() => guests++)
+            : null,
       ),
       if (lines.isNotEmpty)
         const Text(
@@ -553,8 +676,8 @@ class _VisitState extends ConsumerState<EatVisit> {
               Text(
                 p.name,
                 style: TextStyle(
-                  fontWeight: FontWeight.w800,
-                  fontSize: 16,
+                  fontFamily: 'DMSerifDisplay',
+                  fontSize: 20,
                   color: c.textPrimary,
                 ),
               ),
@@ -582,7 +705,8 @@ class _VisitState extends ConsumerState<EatVisit> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (menu) heading(section.title),
+        if (menu) heading(section.title) else heading('What would you like?'),
+        const SizedBox(height: 8),
         if (section.description?.isNotEmpty == true)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -696,7 +820,14 @@ class _VisitState extends ConsumerState<EatVisit> {
         ),
       );
     }
-    final c = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final c = AzTwoTone.of(ref.watch(themeProvider)).lower.copyWith(
+      isDark: false,
+      textPrimary: lowerInk,
+      textSecondary: const Color(0xff655d58),
+      surface: eatIvory,
+      background: eatIvory,
+      accent: lowerInk,
+    );
     final cart = ref.watch(cartProvider);
     final basket = cart.businessProfileId == widget.page.business.id
         ? cart.items
@@ -750,30 +881,32 @@ class _VisitState extends ConsumerState<EatVisit> {
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) previous();
       },
-      child: AzTwoTonePage(
-        title: widget.page.business.businessName,
-        showBack: true,
+      child: EatVisitFrame(
+        business: widget.page.business,
+        step: index,
+        duration: duration,
+        subtitle: [
+          if (tab?.tableLabel != null)
+            'Table ${tab!.tableLabel!}'
+          else
+            widget.mode.label,
+          if (index >= first || guests > 1)
+            guests == 1 ? '1 guest' : '$guests guests',
+        ].join(' · '),
         onBack: previous,
-        actions: [
-          if (!busy && !uncertain)
-            AzFrameIconButton(
-              icon: menu ? Icons.close : HugeIconsStroke.menuRestaurant,
-              label: menu ? 'Return to visit' : 'Full menu',
-              onTap: toggleMenu,
-            ),
-        ],
+        menu: menu,
+        toggle: busy || uncertain ? null : toggleMenu,
+        progress: IgnorePointer(
+          ignoring: busy || uncertain,
+          child: EatVisitProgress(
+            labels: labels,
+            current: index,
+            furthest: furthest,
+            onStep: go,
+          ),
+        ),
         body: Column(
           children: [
-            if (!menu)
-              IgnorePointer(
-                ignoring: busy || uncertain,
-                child: EatVisitProgress(
-                  labels: labels,
-                  current: index,
-                  furthest: furthest,
-                  onStep: go,
-                ),
-              ),
             Expanded(
               child: ListView(
                 controller: scroll,
@@ -799,13 +932,14 @@ class _VisitState extends ConsumerState<EatVisit> {
                               ],
                             )
                           : atSeat
-                          ? Padding(
-                              padding: EdgeInsets.only(
-                                top:
-                                    MediaQuery.sizeOf(context).height *
-                                    (verified ? 0.01 : 0.1),
-                              ),
-                              child: seat(),
+                          ? Column(
+                              children: [
+                                seat(),
+                                if (!ready && !manual) ...[
+                                  const SizedBox(height: 25),
+                                  browse(c),
+                                ],
+                              ],
                             )
                           : index == first - 1
                           ? party()
@@ -852,17 +986,16 @@ class _VisitState extends ConsumerState<EatVisit> {
                               : 'Review tray',
                         ),
                       ),
-                    if (atSeat && !ready && !menu)
-                      TextButton(
-                        onPressed: busy ? null : toggleMenu,
-                        child: const Text("Browse the menu"),
-                      ),
+
                     if (!atSeat || ready || menu)
-                      AzamanButton(
-                        label: action,
-                        isLoading: busy,
-                        onPressed: busy ? null : next,
-                        fullWidth: true,
+                      visitAction(
+                        busy ? 'Checking…' : action,
+                        menu
+                            ? HugeIconsStroke.arrowLeft01
+                            : index == review && hasItems
+                            ? HugeIconsStroke.servingFood
+                            : HugeIconsStroke.arrowRight01,
+                        busy ? null : next,
                       ),
                   ],
                 ),

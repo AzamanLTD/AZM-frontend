@@ -3,7 +3,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
 import 'package:azaman/services/presence/presence_gateway.dart';
 import 'package:azaman/services/presence/presence_scanner.dart';
-import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/az_category_pill.dart';
 import '../../../support/chat_server_fake.dart' show SignedInMember;
 import 'package:azaman/marketplace/experiences/restaurant/eat_visit.dart';
 import 'package:flutter/material.dart';
@@ -408,6 +408,12 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('One more guest'));
         await tester.pump();
+        final forward = find.widgetWithText(
+          AzCategoryPill,
+          'Continue to Lunch',
+        );
+        expect(tester.widget<AzCategoryPill>(forward).action, isTrue);
+        expect(tester.getSize(forward).width, lessThan(284));
         await tester.tap(find.text('Continue to Lunch'));
         await tester.pumpAndSettle();
         expect(find.text('Dish 2'), findsOneWidget);
@@ -441,14 +447,14 @@ void main() {
         expect(find.text('Scan table QR'), findsOneWidget);
         await t.tap(find.text('Enter table number'));
         await t.pumpAndSettle();
-        AzamanButton confirm() => t.widget<AzamanButton>(
-          find.widgetWithText(AzamanButton, 'Confirm my table'),
+        AzCategoryPill confirm() => t.widget<AzCategoryPill>(
+          find.widgetWithText(AzCategoryPill, 'Confirm my table'),
         );
-        expect(confirm().onPressed, isNull);
+        expect(confirm().onTap, isNull);
         await t.enterText(find.byType(TextField), '4');
         await t.pump();
         await t.pump(const Duration(milliseconds: 400));
-        expect(confirm().onPressed, isNotNull);
+        expect(confirm().onTap, isNotNull);
         expect(find.text('How many at the table?'), findsNothing);
         expect(find.text('Continue'), findsNothing);
       },
@@ -458,7 +464,15 @@ void main() {
     ) async {
       await pump(tester, guided: RestaurantOrderMode.dineIn);
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Browse the menu'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Browse the menu'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Confirm your table before adding dishes.'),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(find.text('Dish 2'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Dish 2'));
       await tester.pumpAndSettle();

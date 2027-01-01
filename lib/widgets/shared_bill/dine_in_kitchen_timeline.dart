@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:azaman/models/marketplace_extensions_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/widgets/shared_bill/dine_in_kitchen_art.dart';
 import 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart';
 
 /// The solo tab only has the time a line was added. That can precede a
@@ -41,6 +42,7 @@ class DineInKitchenTimeline extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!states.any((state) => state != null)) return const SizedBox.shrink();
     final counts = kitchenStageCounts(states);
+    final scene = kitchenSceneFor(states);
     // SENT also belongs to this stage. It does not confirm preparation.
     String label(KitchenStage step) =>
         step == KitchenStage.cooking ? 'In kitchen' : kitchenStageLabel(step);
@@ -62,6 +64,7 @@ class DineInKitchenTimeline extends StatelessWidget {
         ),
         child: Column(
           children: [
+            if (scene != null) KitchenArt(scene: scene),
             if (_steps.any(counts.containsKey)) ...[
               Row(
                 children: [

@@ -1,12 +1,11 @@
-import 'package:azaman/marketplace/experiences/restaurant/eat_section_icons.dart';
-import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/theme/az_text.dart';
-import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+
+import 'eat_visit_art.dart';
 
 /// The diner can revisit a course without losing progress or unlocking
 /// the next course. The parent owns validation and the furthest open step.
@@ -17,6 +16,7 @@ class EatVisitProgress extends ConsumerWidget {
     required this.current,
     required this.furthest,
     required this.onStep,
+    this.gold = const Color(0xffffcf70),
   });
 
   final List<String> labels;
@@ -24,22 +24,13 @@ class EatVisitProgress extends ConsumerWidget {
   final int furthest;
   final ValueChanged<int> onStep;
 
-  static IconData _icon(String label) => switch (label.trim().toLowerCase()) {
-    'table' || 'your table' || 'seating' => HugeIconsStroke.restaurantTable,
-    'guests' || 'party' || 'your party' => HugeIconsStroke.userGroup,
-    'starters' || 'starter' => HugeIconsStroke.servingFood,
-    'review' || 'your order' || 'order' => HugeIconsStroke.invoice01,
-    'delivery' || 'address' => HugeIconsStroke.location01,
-    _ => eatSectionIcon(label),
-  };
+  final Color gold;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (labels.isEmpty) return const SizedBox.shrink();
     assert(current >= 0 && current <= furthest && furthest < labels.length);
-    final theme = ref.watch(themeProvider);
-    final ink = homeLowerColors(theme).textPrimary;
-    final fill = homeLowerFill(theme.colors.isDark, theme.cardVariant);
+    const ink = Colors.white;
     final motion = AzControlMotion.of(context, ref);
     final duration = AzMotion.duration(context, motion.selection);
     final title = labels[current];
@@ -59,109 +50,130 @@ class EatVisitProgress extends ConsumerWidget {
           foregroundColor: ink,
           disabledForegroundColor: ink.withValues(alpha: .48),
         ),
-        icon: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(_icon(labels[index]), size: 22),
-            if (prior)
-              PositionedDirectional(
-                top: -6,
-                end: -8,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween(
-                    begin: duration == Duration.zero ? 1 : 0,
-                    end: 1,
-                  ),
-                  duration: duration,
-                  curve: motion.full ? motion.tokens.overshoot : motion.curve,
-                  builder: (_, scale, child) =>
-                      Transform.scale(scale: scale, child: child),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: ink,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        HugeIconsStroke.tick02,
-                        size: 12,
-                        color: fill,
-                      ),
-                    ),
-                  ),
+        icon: prior
+            ? TweenAnimationBuilder<double>(
+                tween: Tween(begin: duration == Duration.zero ? 1 : 0, end: 1),
+                duration: duration,
+                curve: motion.full ? motion.tokens.overshoot : motion.curve,
+                builder: (_, scale, child) =>
+                    Transform.scale(scale: scale, child: child),
+                child: Icon(HugeIconsStroke.tick02, size: 29, color: gold),
+              )
+            : Opacity(
+                opacity: unlocked ? 1 : .68,
+                child: EatVisitArt(
+                  label: labels[index],
+                  active: false,
+                  gold: gold,
                 ),
               ),
-          ],
-        ),
       );
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
+    return Center(
+      widthFactor: 1,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 234),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            neighbour(current - 1),
-            Expanded(
-              child: Semantics(
-                selected: true,
-                liveRegion: true,
-                excludeSemantics: true,
-                label: '$title, step ${current + 1} of ${labels.length}',
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      AnimatedSwitcher(
-                        duration: duration,
-                        transitionBuilder: (child, a) => ScaleTransition(
-                          scale: Tween<double>(begin: .85, end: 1).animate(a),
-                          child: FadeTransition(opacity: a, child: child),
-                        ),
-                        child: DecoratedBox(
-                          key: ValueKey((title, current)),
-                          decoration: BoxDecoration(
-                            color: ink.withValues(alpha: .09),
-                            shape: BoxShape.circle,
+            Row(
+              children: [
+                neighbour(current - 1),
+                Expanded(
+                  child: Semantics(
+                    selected: true,
+                    liveRegion: true,
+                    excludeSemantics: true,
+                    label: '$title, step ${current + 1} of ${labels.length}',
+                    child: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AnimatedSwitcher(
+                            duration: duration,
+                            transitionBuilder: (child, a) => ScaleTransition(
+                              scale: Tween<double>(
+                                begin: .85,
+                                end: 1,
+                              ).animate(a),
+                              child: FadeTransition(opacity: a, child: child),
+                            ),
+                            child: EatVisitArt(
+                              key: ValueKey((title, current)),
+                              label: title,
+                              active: true,
+                              gold: gold,
+                            ),
                           ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(9),
-                            child: Icon(_icon(title), size: 32, color: ink),
+                          Text(
+                            title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AzText.title.copyWith(
+                              color: ink,
+                              fontSize: 13,
+                            ),
                           ),
-                        ),
+                        ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AzText.title.copyWith(color: ink),
-                      ),
-                    ],
+                    ),
+                  ),
+                ),
+                neighbour(current + 1),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ExcludeSemantics(
+              child: TweenAnimationBuilder<double>(
+                duration: duration,
+                curve: motion.curve,
+                tween: Tween(end: (current + 1) / labels.length),
+                builder: (_, fraction, _) => SizedBox(
+                  width: labels.length * 12.0,
+                  child: ClipPath(
+                    clipper: _CourseDots(labels.length),
+                    child: LinearProgressIndicator(
+                      value: fraction,
+                      color: gold,
+                      backgroundColor: ink.withValues(alpha: .32),
+                      minHeight: 5,
+                    ),
                   ),
                 ),
               ),
             ),
-            neighbour(current + 1),
           ],
         ),
-        const SizedBox(height: 8),
-        ExcludeSemantics(
-          child: TweenAnimationBuilder<double>(
-            duration: duration,
-            curve: motion.curve,
-            tween: Tween(end: (current + 1) / labels.length),
-            builder: (_, fraction, _) => LinearProgressIndicator(
-              value: fraction,
-              color: ink,
-              backgroundColor: ink.withValues(alpha: .12),
-              borderRadius: BorderRadius.circular(4),
-              minHeight: 4,
-            ),
-          ),
-        ),
-      ],
+      ),
     );
   }
+}
+
+/// The underlying progress value still covers the full range from zero to one.
+/// Each course contributes one evenly spaced cutout to the progress track.
+class _CourseDots extends CustomClipper<Path> {
+  const _CourseDots(this.count);
+
+  final int count;
+
+  @override
+  Path getClip(Size size) {
+    final path = Path();
+    final pitch = size.width / count;
+    final radius = (pitch * .36).clamp(0.0, size.height / 2).toDouble();
+    for (var i = 0; i < count; i++) {
+      path.addOval(
+        Rect.fromCircle(
+          center: Offset((i + .5) * pitch, size.height / 2),
+          radius: radius,
+        ),
+      );
+    }
+    return path;
+  }
+
+  @override
+  bool shouldReclip(_CourseDots oldClipper) => oldClipper.count != count;
 }
