@@ -5,6 +5,8 @@
 /// where it is with the reason in plain words.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:azaman/providers/auth_provider.dart';
@@ -50,7 +52,7 @@ final ticketAnswerProvider = Provider<TicketAnswer>((ref) {
     final operations = ref.read(_declineOperationsProvider);
     final operation = operations.putIfAbsent(id, FinancialOperationRef.new);
     try {
-      await ref
+      final response = await ref
           .read(apiClientProvider)
           .postFinancial(
             '/payment-requests/$id/decline',
@@ -58,6 +60,18 @@ final ticketAnswerProvider = Provider<TicketAnswer>((ref) {
             operationType: 'payment.request.decline',
             ref: operation,
           );
+      final root = jsonDecode(response.body);
+      final data = root is Map ? root['data'] ?? root : null;
+      final request = data is Map ? data['request'] : null;
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          root is! Map ||
+          root['success'] == false ||
+          request is! Map ||
+          request['id'] != id ||
+          request['status'] != 'DECLINED') {
+        throw const FormatException('Unconfirmed decline');
+      }
     } on ApiException catch (e) {
       final unknown =
           e.statusCode == 0 ||

@@ -198,7 +198,9 @@ class MoneyAsk {
 
   static MoneyAsk? fromPaymentRequest(Map<String, dynamic> r) {
     final id = _text(r['id']);
-    if (id == null || _text(r['status'])?.toUpperCase() != 'PENDING') {
+    if (id == null ||
+        _text(r['status'])?.toUpperCase() != 'PENDING' ||
+        (_text(r['currency']) ?? 'GHS').toUpperCase() != 'GHS') {
       return null;
     }
     final who = r['requester'] is Map ? r['requester'] as Map : const {};
@@ -208,8 +210,8 @@ class MoneyAsk {
           _text(r['requesterDisplayName']) ??
           _text(who['displayName']) ??
           _text(who['username']),
-      amount: _text(r['amount']),
-      currency: _text(r['currency'])?.toUpperCase() ?? 'GHS',
+      amount: _text(r['currency']) == null ? null : _text(r['amount']),
+      currency: 'GHS',
       transfer: false,
       note: _text(r['note']),
       photoUrl: _text(who['profilePictureUrl']),
@@ -218,13 +220,19 @@ class MoneyAsk {
 
   static MoneyAsk? fromTransfer(Map<String, dynamic> r) {
     final id = _text(r['id']);
-    if (id == null) return null;
+    // Legacy transfers used a wallet currency. Never assume an omitted
+    // currency means cedis, or show a terminal row as a new request.
+    if (id == null ||
+        _text(r['currency'])?.toUpperCase() != 'GHS' ||
+        _text(r['status'])?.toUpperCase() != 'PENDING') {
+      return null;
+    }
     final who = r['receiver'] is Map ? r['receiver'] as Map : const {};
     return MoneyAsk(
       id: id,
       name: _text(who['displayName']) ?? _text(who['username']),
       amount: _text(r['amount']),
-      currency: _text(r['currency'])?.toUpperCase() ?? 'USDC',
+      currency: 'GHS',
       transfer: true,
       note: _text(r['reference']),
       photoUrl: _text(who['profilePictureUrl']),
@@ -239,14 +247,14 @@ List<NeedsYouItem> moneyAskTickets(List<MoneyAsk> asks) => [
       id: a.id,
       title: '${a.name ?? 'Someone'} asked for ${a.label ?? 'money'}',
       detail: a.note == null
-          ? 'Nothing is paid until you confirm it'
+          ? 'Review this request before paying outside Azaman'
           : '\u201C${a.note}\u201D',
       icon: HugeIconsStroke.moneyReceive01,
       color: 0xFFB45309,
       photoUrl: a.photoUrl,
       name: a.name,
       primary: NeedsYouButton(
-        a.label == null ? 'Pay' : 'Pay ${a.label}',
+        'Review request',
         NeedsYouVerb.open,
         route: a.transfer ? AzRoutes.friends : AzRoutes.paymentRequests,
       ),
@@ -271,7 +279,7 @@ List<NeedsYouItem> bookingTickets(
       switch (t.kind) {
         HubTaskKind.checkIn => 'Show the QR',
         HubTaskKind.confirmOrder => 'Check and confirm',
-        HubTaskKind.payOrder => 'Pay',
+        HubTaskKind.payOrder => 'View order',
         _ => 'See the bill',
       },
       NeedsYouVerb.open,

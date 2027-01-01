@@ -307,7 +307,27 @@ void main() {
       })!;
       final t = moneyAskTickets([ask]).single;
       expect(t.title, 'Kofi asked for money');
-      expect(t.primary.label, 'Pay');
+      expect(t.primary.label, 'Review request');
+      expect(t.primary.verb, NeedsYouVerb.open);
+    });
+
+    test('only pending cedi transfers can prompt a review', () {
+      const pending = {'id': 'x', 'status': 'PENDING'};
+      const cedi = {...pending, 'currency': 'GHS'};
+      const legacy = {...pending, 'currency': 'USDC'};
+      expect(MoneyAsk.fromTransfer(pending), isNull);
+      expect(
+        MoneyAsk.fromPaymentRequest({...pending, 'amount': '10.00'})!.label,
+        isNull,
+      );
+      expect(MoneyAsk.fromTransfer(legacy), isNull);
+      expect(MoneyAsk.fromPaymentRequest(legacy), isNull);
+      expect(MoneyAsk.fromTransfer({...cedi, 'status': 'DECLINED'}), isNull);
+      final ask = MoneyAsk.fromTransfer({...cedi, 'amount': '23.50'})!;
+      final ticket = moneyAskTickets([ask]).single;
+      expect(ticket.title, contains('23.50'));
+      expect(ticket.primary.label, 'Review request');
+      expect(ticket.primary.verb, NeedsYouVerb.open);
     });
 
     test('a settled request is not a ticket', () {

@@ -24,7 +24,7 @@ AppNotification _n(
 void main() {
   const planner = NotificationSwipePlanner.planFor;
 
-  test('a payment request pays on the right and can be dismissed', () {
+  test('a payment request opens for review and can be dismissed', () {
     final plan = planner(
       _n(
         NotificationCategory.money,
@@ -36,6 +36,7 @@ void main() {
       ),
     );
     expect(plan.start, NotificationSwipeAction.pay);
+    expect(plan.start!.label, 'Review');
     expect(plan.end, [NotificationSwipeAction.dismiss]);
   });
 
@@ -64,6 +65,23 @@ void main() {
     expect(without.end, [NotificationSwipeAction.dismiss]);
   });
 
+  test('unrelated, malformed and settled transfers cannot be declined', () {
+    for (final payload in [
+      {'action': 'OPEN_PAYMENT_REQUESTS', 'transferId': 'x'},
+      {'action': 'OPEN_FRIEND_TRANSFER_REQUEST', 'transferId': ' '},
+      {'action': 'OPEN_FRIEND_TRANSFER_REQUEST', 'transferId': 'a/b'},
+      {
+        'action': 'OPEN_FRIEND_TRANSFER_REQUEST',
+        'transferId': 'x',
+        'status': 'DECLINED',
+      },
+    ]) {
+      final n = _n(NotificationCategory.money, payload: payload);
+      expect(NotificationSwipePlanner.transferId(n), isNull);
+      expect(planner(n).end, [NotificationSwipeAction.dismiss]);
+    }
+  });
+
   test('the long swipe on the left is never Decline', () {
     final plan = planner(
       _n(
@@ -85,6 +103,7 @@ void main() {
       NotificationKind.bill,
     );
     expect(plan.start, NotificationSwipeAction.payBill);
+    expect(plan.start!.label, 'View bill');
   });
 
   test('an order tracks only when it names an order', () {
