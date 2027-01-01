@@ -13,6 +13,8 @@
 //     after a lost answer sends the same localId, so it is one message.
 // =============================================================================
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:azaman/screens/friends/friend_chat_gate.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -36,23 +38,41 @@ import 'package:azaman/utils/idempotency_key.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/az_message.dart';
 
-/// The words somebody has written under one story, and the last send that was
-/// not confirmed.
+/// Keep one draft and a retry ID for each unconfirmed quick reaction.
+/// A typed emoji and a tap on the same emoji are different messages.
 class StoryDraft {
   String text = '';
-  ({String content, String localId})? _unconfirmed;
+  ({String content, String localId})? _reply;
+  final _reactions = <String, String>{};
 
-  /// The same words keep their id until the server has them; other words are
-  /// another message.
-  String localIdFor(String content) {
-    final last = _unconfirmed;
-    if (last != null && last.content == content) return last.localId;
+  String? pendingId(String content, {required bool reaction}) {
+    if (reaction) return _reactions[content];
+    final last = _reply;
+    return last != null && last.content == content ? last.localId : null;
+  }
+
+  String localIdFor(String content, {required bool reaction}) {
+    final pending = pendingId(content, reaction: reaction);
+    if (pending != null) return pending;
     final localId = IdempotencyKey.generate();
-    _unconfirmed = (content: content, localId: localId);
+    if (reaction) {
+      _reactions[content] = localId;
+    } else {
+      _reply = (content: content, localId: localId);
+    }
     return localId;
   }
 
-  void sent() => _unconfirmed = null;
+  void sent(String localId) {
+    if (_reply?.localId == localId) _reply = null;
+    _reactions.removeWhere((_, id) => id == localId);
+  }
+
+  void clear() {
+    text = '';
+    _reply = null;
+    _reactions.clear();
+  }
 }
 
 /// Drafts belong to one viewer session. A replacement member starts empty.
@@ -99,6 +119,8 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
 
   /// Why the last send did not happen. Beside the field, because the keyboard
   /// covers the place where short messages appear.
+  Timer? _clearNotice;
+  String? _confirmed;
   String? _problem;
   String? _privateChat;
 
@@ -125,7 +147,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
     _focus.addListener(_onFocus);
     ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
       if (!mounted) return;
-      _draft.sent();
+      _draft.clear();
       _words.clear();
       _focus.unfocus();
       setState(() => _retired = true);
@@ -140,6 +162,7 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _clearNotice?.cancel();
     _focus.dispose();
     _words.dispose();
     super.dispose();
@@ -189,23 +212,18 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       return openChat?.call() ?? true;
     }
 
-    final messenger = ScaffoldMessenger.maybeOf(context);
     final actions = ref.read(storyActionsProvider);
     final draft = _draft;
-    void say(String text) {
-      if (messenger == null || !messenger.mounted) return;
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(azMessage(text));
-    }
-
+    _clearNotice?.cancel();
+    _confirmed = null;
     setState(() {
       _sending = true;
       _problem = null;
       _privateChat = null;
     });
     AzamanHaptics.selection();
-    final retry = draft._unconfirmed?.content == content;
+    final retry = draft.pendingId(content, reaction: reaction) != null;
+    late String localId;
     final window = cueWindow;
     final attempt = beginSendCue(reaction: reaction);
     String? confirmedId;
@@ -215,7 +233,8 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
         story,
         content,
         reaction: reaction,
-        localIdForReply: () => draft.localIdFor(content),
+        localIdForReply: () =>
+            localId = draft.localIdFor(content, reaction: reaction),
         authorId: author,
         senderId: sender,
         allowed: allowed,
@@ -230,13 +249,17 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
       } else {
         quiet = true;
       }
-      draft.sent();
+      draft.sent(localId);
       // Anything typed since stays.
       final clear = !reaction && draft.text.trim() == content;
       if (clear) draft.text = '';
       if (mounted && allowed(null)) {
         AzamanHaptics.confirm();
-        say(reaction ? 'Reaction sent' : 'Reply sent');
+        // A floating snackbar covers the reply field and the next send.
+        _confirmed = reaction ? 'Reaction sent' : 'Reply sent';
+        _clearNotice = Timer(kAzMessageStay, () {
+          if (mounted) setState(() => _confirmed = null);
+        });
         if (clear) _words.clear();
         _focus.unfocus();
       }
@@ -292,14 +315,18 @@ class _StoryInteractionBarState extends ConsumerState<StoryInteractionBar>
                 ),
               ),
             )
-          else if (_problem != null)
+          else if (_problem != null || _confirmed != null)
             Padding(
               padding: const EdgeInsets.only(bottom: AzSpace.sm),
               child: Semantics(
                 liveRegion: true,
                 child: Text(
-                  _problem!,
-                  key: const ValueKey('story-reply-problem'),
+                  _problem ?? _confirmed!,
+                  key: ValueKey(
+                    _problem == null
+                        ? 'story-reply-confirmed'
+                        : 'story-reply-problem',
+                  ),
                   style: AzText.body.copyWith(
                     color: Colors.white,
                     shadows: const [Shadow(blurRadius: 8, color: Colors.black)],
