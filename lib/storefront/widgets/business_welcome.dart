@@ -117,13 +117,27 @@ class BusinessWelcome extends StatelessWidget {
                             begin: tier == AzTier.still ? 1.0 : 0.0,
                             end: 1.0,
                           ),
-                          child: preparing
-                              ? Semantics(
-                                  liveRegion: true,
-                                  label: 'Checking available services',
-                                  child: const SizedBox.shrink(),
-                                )
-                              : _body(palette, safe, inset),
+                          // When outlet data arrives after the entrance, ease
+                          // just the choices into place. Keep the logo still
+                          // and remove stale actions immediately on refresh.
+                          child: AnimatedOpacity(
+                            key: const ValueKey('welcome-services'),
+                            opacity: preparing ? 0 : 1,
+                            alwaysIncludeSemantics: true,
+                            duration: switch (tier) {
+                              AzTier.full => AzMotion.tokens(context).base,
+                              AzTier.lite => AzMotion.tokens(context).fast,
+                              AzTier.still => Duration.zero,
+                            },
+                            curve: AzMotion.tokens(context).decelerate,
+                            child: preparing
+                                ? Semantics(
+                                    liveRegion: true,
+                                    label: 'Checking available services',
+                                    child: const SizedBox.shrink(),
+                                  )
+                                : _body(palette, safe, inset),
+                          ),
                           builder: (context, t, child) {
                             final shown = full
                                 ? const Interval(
