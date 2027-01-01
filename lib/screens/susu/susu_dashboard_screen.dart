@@ -140,6 +140,7 @@ class SusuDashboardScreen extends ConsumerWidget {
                 ),
               const SizedBox(height: 16),
               _UpcomingCycleCard(
+                nowFn: nowFn,
                 susu: susu,
                 cycles: cycles.valueOrNull ?? const [],
                 members: _bestMembers(susu, members.valueOrNull),
@@ -382,7 +383,9 @@ class _UpcomingCycleCard extends ConsumerWidget {
   final dynamic meId;
   final double meAvailableBalance;
   final AzamanColors colors;
+  final DateTime Function()? nowFn;
   const _UpcomingCycleCard({
+    required this.nowFn,
     required this.susu,
     required this.cycles,
     required this.members,
@@ -571,7 +574,7 @@ class _UpcomingCycleCard extends ConsumerWidget {
     );
   }
 
-  String _fmtDate(DateTime d) => friendlyDateTime(d);
+  String _fmtDate(DateTime d) => friendlyDateTime(d, now: nowFn?.call());
 }
 
 class _BalanceLine extends StatelessWidget {
