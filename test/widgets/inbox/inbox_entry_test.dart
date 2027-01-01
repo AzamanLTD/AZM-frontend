@@ -31,6 +31,25 @@ GroupSummary _group({String? susuStatus, String? description}) => GroupSummary(
 
 void main() {
   group('fromFriend', () {
+    test('private fallbacks cannot leak through legacy rows or search', () {
+      final row = {
+        'friend': {
+          'displayName': 'private@example.org',
+          'username': 'member_3f9a01b2c4d5',
+        },
+        'username': 'member_3f9a01b2c4d5',
+        'friendUsername': 'private@example.org',
+      };
+      final hidden = InboxEntry.fromFriend(row);
+      expect(hidden.title, 'Unknown');
+      expect(hidden.otherNames, isEmpty);
+      expect(
+        InboxEntry.fromFriend({...row, 'friendUsername': 'ama_27'}).title,
+        'ama_27',
+      );
+      expect(InboxEntry.fromFriend({...row, 'nickname': 'Mum'}).title, 'Mum');
+    });
+
     test('reads the live /friends keys', () {
       final e = InboxEntry.fromFriend({
         'friendshipId': 'f-9',

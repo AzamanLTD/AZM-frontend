@@ -245,6 +245,81 @@ class ChatDocumentDownloads {
     }
   }
 
+  /// Capture only copies that were complete before the confirmation opened.
+  /// A later retry, replacement or new session cannot inherit that consent.
+  Future<int> Function() prepareRemoval(String owner, Set<String> keys) {
+    final targets = <ChatDocumentTransfer, ChatDownloadState>{};
+    if (active && owner == _userId) {
+      for (final entry in _items.entries) {
+        final id = entry.key.$1;
+        final transfer = entry.value;
+        if (id == null ||
+            id.isEmpty ||
+            transfer._task != null ||
+            transfer.value.phase != ChatDownloadPhase.ready) {
+          continue;
+        }
+        if (keys.contains(
+          ChatPictureIndex.documentKey(owner, id, entry.key.$2),
+        )) {
+          targets[transfer] = transfer.value;
+        }
+      }
+    }
+    return () async {
+      if (!active || targets.isEmpty) return 0;
+      final root = await _folder;
+      if (root == null || !active) return 0;
+      var removed = 0;
+      for (final entry in targets.entries) {
+        final transfer = entry.key;
+        final ready = entry.value;
+        final path = ready.path;
+        if (path == null || !active) continue;
+        final file = File(path);
+        const clearing = ChatDownloadState(ChatDownloadPhase.idle);
+        final preview = transfer._publishedPdf;
+        try {
+          if (file.parent.parent.path != root.path ||
+              await FileSystemEntity.type(root.path, followLinks: false) !=
+                  FileSystemEntityType.directory ||
+              await FileSystemEntity.type(
+                    file.parent.path,
+                    followLinks: false,
+                  ) !=
+                  FileSystemEntityType.directory ||
+              !await usableChatDocument(
+                path,
+                expectedBytes: ready.received,
+                maxBytes: maxBytes,
+              ) ||
+              !active ||
+              transfer._task != null ||
+              !identical(transfer.value, ready)) {
+            continue;
+          }
+          transfer._publishedPdf = null;
+          transfer.value = clearing;
+          await file.delete();
+          removed += ready.received;
+        } on FileSystemException {
+          if (await usableChatDocument(
+                path,
+                expectedBytes: ready.received,
+                maxBytes: maxBytes,
+              ) &&
+              active &&
+              transfer._task == null &&
+              identical(transfer.value, clearing)) {
+            transfer._publishedPdf = preview;
+            transfer.value = ready;
+          }
+        }
+      }
+      return removed;
+    };
+  }
+
   Future<void>? _closing;
   Future<void> close() => _closing ??= _close();
 
@@ -350,7 +425,7 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
     Completer<void> stop, {
     String? tag,
     int? offset,
-  }) {
+  }) async {
     final request = http.AbortableRequest('GET', uri, abortTrigger: stop.future)
       ..followRedirects = false
       ..headers['Accept-Encoding'] = 'identity';
@@ -359,10 +434,22 @@ class ChatDocumentTransfer extends ValueNotifier<ChatDownloadState> {
       request.headers['If-Range'] = tag;
       request.headers['If-Match'] = tag;
     }
-    return Future.any<http.StreamedResponse>([
+    final response = await Future.any<http.StreamedResponse>([
       client.send(request),
       stop.future.then<http.StreamedResponse>((_) => throw const _Cancelled()),
     ]).timeout(_timeout);
+    // Some hosts serve an error page with a successful status. Reject it
+    // before copying either a full document or a resumed range. Raw storage
+    // may omit the type or use a generic binary type for a valid document.
+    final type = response.headers['content-type']
+        ?.split(';')
+        .first
+        .trim()
+        .toLowerCase();
+    if (type == 'text/html' || type == 'application/xhtml+xml') {
+      throw const _Problem('Download failed. Try again.');
+    }
+    return response;
   }
 
   Future<String?> _attempt(

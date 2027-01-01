@@ -330,6 +330,7 @@ void main() {
       String contentRange = range,
       int length = 2,
       String encoding = 'identity',
+      String? contentType,
       List<int> data = const [8, 9],
     }) => http.StreamedResponse(
       Stream.value(data),
@@ -339,6 +340,7 @@ void main() {
         'etag': validator,
         'content-range': contentRange,
         'content-encoding': encoding,
+        if (contentType != null) 'content-type': contentType,
       },
     );
 
@@ -394,6 +396,8 @@ void main() {
           tail(contentRange: 'bytes $prefix-${total - 1}/*'),
           tail(length: 3),
           tail(encoding: 'gzip'),
+          tail(contentType: 'text/html; charset=utf-8'),
+          tail(contentType: 'application/xhtml+xml'),
           tail(data: [8]),
           tail(data: [8, 9, 10]),
         ]) {
@@ -534,6 +538,50 @@ void main() {
   );
 
   test(
+    'HTML error pages never publish a document and a binary retry works',
+    () async {
+      final item = downloads.forDocument(
+        url: url,
+        filename: 'report.pdf',
+        messageId: 'm1',
+        expectedBytes: 3,
+      );
+      final published = <String>[];
+      item.addListener(() {
+        final path = item.value.path;
+        if (path != null) published.add(path);
+      });
+      for (final length in <int?>[3, null]) {
+        for (final type in [
+          'Text/HTML ; charset=UTF-8',
+          'Application/XHTML+XML',
+        ]) {
+          final before = requests;
+          respond = () async => http.StreamedResponse(
+            Stream.value('<p>'.codeUnits),
+            200,
+            contentLength: length,
+            headers: {'content-type': type},
+          );
+          expect(await item.download(), isNull);
+          expect(requests, before + 1);
+          expect(item.value.phase, ChatDownloadPhase.failed);
+          expect(published, isEmpty);
+          expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+        }
+      }
+      respond = () async => http.StreamedResponse(
+        Stream.value([1, 2, 3]),
+        200,
+        headers: {'content-type': 'application/octet-stream'},
+      );
+      final path = await item.download();
+      expect(path, isNotNull);
+      expect(published, [path]);
+    },
+  );
+
+  test(
     'size limits, short streams and transport errors never publish a file',
     () async {
       final item = document();
@@ -658,6 +706,52 @@ void main() {
       expect(requests, 1);
       await downloads.close();
       expect(await downloads.measuredBytes('7'), isEmpty);
+    },
+  );
+
+  test(
+    'local removal is account scoped and never removes a replacement',
+    () async {
+      final a = document();
+      final b = downloads.forDocument(
+        url: url,
+        filename: 'second.pdf',
+        messageId: 'm2',
+      );
+      final first = File((await a.download())!);
+      final second = File((await b.download())!);
+      final keys = {ChatPictureIndex.documentKey('7', 'm1', url)};
+      expect(await downloads.prepareRemoval('8', keys)(), 0);
+      expect(await first.exists(), isTrue);
+      final remove = downloads.prepareRemoval('7', keys);
+      expect(await remove(), 3);
+      expect(a.value.phase, ChatDownloadPhase.idle);
+      expect(await first.exists(), isFalse);
+      expect(await second.exists(), isTrue);
+      expect(b.value.phase, ChatDownloadPhase.ready);
+      expect(requests, 2);
+      final replacement = File((await a.download())!);
+      expect(await remove(), 0);
+      expect(await replacement.exists(), isTrue);
+      final oldSession = downloads.prepareRemoval('7', keys);
+      await downloads.close();
+      expect(await oldSession(), 0);
+    },
+  );
+
+  test(
+    'a download still in progress is outside the confirmed selection',
+    () async {
+      final gate = Completer<http.StreamedResponse>();
+      respond = () => gate.future;
+      final task = document().download();
+      final remove = downloads.prepareRemoval('7', {
+        ChatPictureIndex.documentKey('7', 'm1', url),
+      });
+      gate.complete(await small());
+      final file = File((await task)!);
+      expect(await remove(), 0);
+      expect(await file.exists(), isTrue);
     },
   );
 }

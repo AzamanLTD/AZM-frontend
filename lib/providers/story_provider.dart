@@ -114,6 +114,10 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
 
   int _loads = 0;
 
+  // Only reconcile acknowledgements that raced the current request. A
+  // subsequent feed remains authoritative for visibility and membership.
+  Set<String>? _viewsDuringLoad;
+
   /// Deleted while this feed was open. A feed asked for just before the
   /// deletion may still carry one, and must not bring it back.
   final Set<String> _gone = {};
@@ -123,6 +127,7 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
   Future<void> load() async {
     if (!_current || !_enabled) return;
     final turn = ++_loads;
+    final views = _viewsDuringLoad = <String>{};
     bool current() => _current && turn == _loads;
     state = const AsyncLoading<List<StoryGroup>>().copyWithPrevious(state);
     try {
@@ -132,7 +137,20 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
       final groups = (body['groups'] as List? ?? [])
           .map((g) => StoryGroup.fromJson(g as Map<String, dynamic>))
           .toList();
-      if (current()) state = AsyncValue.data(_visible(groups));
+      if (current()) {
+        state = AsyncValue.data(
+          _visible([
+            for (final group in groups)
+              if (group.stories.any((s) => views.contains(s.id)))
+                _regrouped(group, [
+                  for (final s in group.stories)
+                    views.contains(s.id) ? s.asSeen() : s,
+                ])
+              else
+                group,
+          ]),
+        );
+      }
     } catch (e, st) {
       if (!current()) return;
       final failure = AsyncError<List<StoryGroup>>(e, st);
@@ -142,6 +160,8 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
           const {401, 403, 404, 410}.contains(e.statusCode);
       if (refused) _expiry?.cancel();
       state = refused ? failure : failure.copyWithPrevious(state);
+    } finally {
+      if (turn == _loads) _viewsDuringLoad = null;
     }
   }
 
@@ -214,6 +234,7 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
       // Keep the ring unseen when the view was not acknowledged.
       return;
     }
+    _viewsDuringLoad?.add(storyId);
     state.whenData((groups) {
       state = AsyncValue.data(
         groups

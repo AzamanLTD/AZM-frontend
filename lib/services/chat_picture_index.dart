@@ -323,11 +323,22 @@ abstract final class ChatPictureIndex {
     final sizes = <String, Map<String, int>>{};
     final previews = <String, String>{};
     final frames = <String>{};
-    final files = <String>{};
+    // An interrupted cache replacement can leave multiple URLs pointing
+    // at a single file. Never guess which conversation owns its pixels.
+    final copies = <String, ({String url, String? key})?>{};
     for (final item in saved) {
-      final picture = pictureKey(owner, item.url);
+      final key = pictureKey(owner, item.url);
+      if (!copies.containsKey(item.file)) {
+        copies[item.file] = (url: item.url, key: key);
+      } else if (copies[item.file]?.key != key) {
+        copies[item.file] = null;
+      }
+    }
+    for (final copy in copies.entries) {
+      final picture = copy.value?.key;
       final chat = byPicture[picture];
-      if (picture == null || chat == null || !files.add(item.file)) continue;
+      if (picture == null || chat == null) continue;
+      final item = (url: copy.value!.url, file: copy.key);
       final bytes = sizeOf(item.file);
       if (bytes <= 0) continue;
       if (_videoPreview.hasMatch(item.url)) frames.add(picture);

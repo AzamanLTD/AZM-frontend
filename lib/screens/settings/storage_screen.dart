@@ -20,6 +20,8 @@ import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/services/chat_picture_index.dart';
+import 'package:azaman/services/chat_document_download.dart';
+import 'package:azaman/widgets/azaman_confirm_sheet.dart';
 import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
@@ -391,6 +393,44 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
   String? expanded;
   bool showAll = false;
 
+  bool _removing = false;
+
+  Future<void> _removeDocuments(String owner, ChatPictureUsage usage) async {
+    if (_removing || ref.read(phoneStorageOwnerProvider) != owner) return;
+    final session = ref.read(chatDocumentDownloadsProvider);
+    final remove = session.prepareRemoval(owner, usage.documents);
+    setState(() => _removing = true);
+    bool current() =>
+        mounted &&
+        ref.read(phoneStorageOwnerProvider) == owner &&
+        identical(ref.read(chatDocumentDownloadsProvider), session);
+    try {
+      final ok = await AzamanConfirmSheet.show(
+        context,
+        title: 'Remove downloaded documents?',
+        message:
+            'Only copies from this chat on this phone will be removed. Messages and transaction records stay. If a file expires or is deleted, you may not be able to download it again.',
+        confirmLabel: 'Remove copies',
+        destructive: true,
+      );
+      if (ok != true || !current()) return;
+      final bytes = await remove();
+      if (!mounted || !current()) return;
+      ref.invalidate(phoneStorageProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        azMessage(
+          bytes == 0
+              ? 'No copies were removed.'
+              : bytes < usage.documentBytes
+              ? 'Freed ${sizeWords(bytes)}. Some copies remain.'
+              : clearedWords(bytes),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _removing = false);
+    }
+  }
+
   void _open(String owner, InboxEntry chat, String messageId) {
     if (ref.read(phoneStorageOwnerProvider) != owner) return;
     pushWithVerticalTransition(
@@ -459,8 +499,19 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
                   () => expanded = expanded == usage.chat ? null : usage.chat,
                 ),
               ),
-              if (expanded == usage.chat)
+              if (expanded == usage.chat) ...[
                 ..._preview(owner, usage, names[usage.chat]!),
+                if (usage.documentBytes > 0)
+                  SettingsRow(
+                    look: widget.look,
+                    icon: HugeIconsStroke.file01,
+                    title: 'Remove downloaded documents',
+                    value: sizeWords(usage.documentBytes),
+                    onTap: _removing
+                        ? null
+                        : () => _removeDocuments(owner, usage),
+                  ),
+              ],
             ],
             if (current.length > 5)
               SettingsRow(

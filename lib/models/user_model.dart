@@ -87,7 +87,7 @@ class User {
 
   /// What to call them. A handle nobody chose is not a name.
   String get profileName {
-    final chosen = displayName?.trim() ?? '';
+    final chosen = PersonName.publicLabel(displayName) ?? '';
     if (chosen.isNotEmpty) return chosen;
     return PersonName.handle(username).isEmpty ? '' : username;
   }

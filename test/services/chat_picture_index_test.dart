@@ -57,6 +57,31 @@ void main() {
       );
 
   test(
+    'conflicting files cannot preview another chat in either order',
+    () async {
+      await ChatPictureIndex.record(owner, 'friend', chat, [
+        photo('id-111', image),
+      ]);
+      await ChatPictureIndex.record(owner, 'group', chat, [
+        photo('id-222', other),
+      ]);
+      for (final url in [other, 'https://example.org/untracked']) {
+        final entries = [
+          (url: image, file: 'shared.jpg'),
+          (url: url, file: 'shared.jpg'),
+          (url: image, file: 'shared.jpg'),
+          (url: image, file: 'safe.jpg'),
+        ];
+        for (final rows in [entries, entries.reversed, entries.skip(1)]) {
+          final usage = await ChatPictureIndex.rank(owner, rows, (_) => 12);
+          expect(usage.single.bytes, 12);
+          expect(usage.single.previewFiles.values.single, 'safe.jpg');
+        }
+      }
+    },
+  );
+
+  test(
     'rank real copies once, aggregate sizes and isolate account and group keys',
     () async {
       await Future.wait([

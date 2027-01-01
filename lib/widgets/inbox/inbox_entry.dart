@@ -99,8 +99,9 @@ class InboxEntry {
 
     final title =
         PersonName.of(f, nickname: friend['nickname']) ??
-        (friend['username'] ?? friend['friendUsername'] ?? 'Unknown')
-            .toString();
+        PersonName.publicLabel(friend['username']) ??
+        PersonName.publicLabel(friend['friendUsername']) ??
+        'Unknown';
     final rawPreview = blocked
         ? 'Blocked'
         : (latest?['content'] ?? friend['lastMessage'] ?? '').toString();
@@ -161,7 +162,7 @@ class InboxEntry {
       isVerifiedVendor: f['isVerifiedVendor'] == true,
       badge: TeamBadge.parse(f['teamBadge']),
       otherNames: [
-        ?f['displayName'],
+        ?PersonName.publicLabel(f['displayName']),
         PersonName.handle(f['username']?.toString()),
       ].join(' ').trim(),
     );

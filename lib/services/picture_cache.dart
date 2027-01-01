@@ -24,7 +24,7 @@ Future<int> clearSavedPictures() async {
 Future<int> folderBytes(Directory folder) async {
   if (!await folder.exists()) return 0;
   var total = 0;
-  await for (final entry in folder.list(recursive: true)) {
+  await for (final entry in folder.list(recursive: true, followLinks: false)) {
     if (entry is File) {
       try {
         total += await entry.length();

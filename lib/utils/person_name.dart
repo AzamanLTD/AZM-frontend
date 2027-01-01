@@ -6,7 +6,11 @@
 abstract final class PersonName {
   const PersonName._();
 
-  static final _automatic = RegExp(r'^@?member_[0-9a-f]{12}$');
+  static final _automatic = RegExp(
+    r'^@?member_[0-9a-f]{12}$',
+    caseSensitive: false,
+  );
+  static final _email = RegExp(r'^[^@\s]+@[^@\s]+$');
 
   static String? _text(Object? value) {
     final text = value?.toString().trim() ?? '';
@@ -17,12 +21,24 @@ abstract final class PersonName {
   /// handle. Null when the server said none of the three.
   static String? of(Object? person, {Object? nickname}) {
     final p = person is Map ? person : const {};
-    return _text(nickname) ?? _text(p['displayName']) ?? _text(p['username']);
+    return _text(nickname) ??
+        publicLabel(p['displayName']) ??
+        publicLabel(p['username']);
+  }
+
+  /// Older records can carry an email or a generated handle as their name.
+  /// Do not expose either as a label. A private nickname is the reader's choice.
+  static String? publicLabel(Object? value) {
+    final text = _text(value);
+    if (text == null || _automatic.hasMatch(text) || _email.hasMatch(text)) {
+      return null;
+    }
+    return text;
   }
 
   /// '@ama', or '' for no handle and for one nobody chose.
   static String handle(String? username) {
     final raw = (username ?? '').trim().replaceFirst(RegExp(r'^@+'), '');
-    return raw.isEmpty || _automatic.hasMatch(raw) ? '' : '@$raw';
+    return publicLabel(raw) == null ? '' : '@$raw';
   }
 }
