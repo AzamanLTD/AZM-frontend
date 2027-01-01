@@ -313,6 +313,33 @@ void main() {
       expect(find.byType(GroupChatScreen), findsOneWidget);
     });
 
+    create(
+      'keeps picks visible while searching and preserves them on refusal',
+      (tester) async {
+        _answers['POST /group-chats'] = (
+          403,
+          {
+            'code': 'CANNOT_CONTACT',
+            'message': 'You cannot send this to them.',
+          },
+        );
+        await tester.enterText(find.byType(TextField).first, 'Hikers');
+        await tap(tester, key('group-create-people'));
+        await tap(tester, key('group-person-8'));
+        await tester.enterText(key('group-people-search'), 'esi');
+        await tester.pumpAndSettle();
+        expect(key('group-person-8'), findsNothing);
+        await tap(tester, key('group-unpick-8'));
+        await tap(tester, key('group-person-9'));
+        await tap(tester, key('group-people-done'));
+        await tap(tester, find.text('Create Group'));
+        expect((_changes.first.$2 as Map)['initialMemberIds'], [9]);
+        expect(find.text('Hikers'), findsOneWidget);
+        expect(find.text('esi'), findsOneWidget);
+        expect(find.byType(GroupCreateScreen), findsOneWidget);
+      },
+    );
+
     create('refused: the page stays, with the reason and what was typed', (
       tester,
     ) async {
