@@ -57,8 +57,8 @@ enum NotificationSwipeAction {
 
 extension NotificationSwipeActionLook on NotificationSwipeAction {
   String get label => switch (this) {
-    NotificationSwipeAction.pay => 'Pay',
-    NotificationSwipeAction.payBill => 'Pay now',
+    NotificationSwipeAction.pay => 'Review',
+    NotificationSwipeAction.payBill => 'View bill',
     NotificationSwipeAction.decline => 'Decline',
     NotificationSwipeAction.track => 'Track',
     NotificationSwipeAction.reply => 'Reply',
@@ -211,8 +211,12 @@ abstract final class NotificationSwipePlanner {
 
   /// The transfer id a Decline would apply to, or null.
   static String? transferId(AppNotification n) {
-    final s = n.actionPayload?['transferId']?.toString();
-    return (s == null || s.isEmpty) ? null : s;
+    final payload = n.actionPayload;
+    if (payload?['action'] != 'OPEN_FRIEND_TRANSFER_REQUEST') return null;
+    final id = payload?['transferId'];
+    final status = payload?['status'];
+    if (status != null && status != 'PENDING') return null;
+    return id is String && RegExp(r'^[a-zA-Z0-9_-]+$').hasMatch(id) ? id : null;
   }
 
   /// The plan for [n]. [canMuteChat] says whether the chat named in the

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/screens/notifications/notification_feed.dart';
+import 'package:azaman/screens/notifications/notification_ticket_actions.dart';
 import 'package:azaman/screens/payment_request_landing_screen.dart';
 import 'package:azaman/screens/payment_requests_screen.dart';
 import 'package:azaman/services/api_client.dart';
@@ -50,6 +53,9 @@ class _RequestsApiClient extends ApiClient {
 
   final List<Map<String, dynamic>>? listItems;
   final int resolveStatus;
+  Completer<http.Response>? firstPage;
+  Map<String, dynamic>? overrideResult;
+  String? lastGet;
   int getCount = 0;
   int postCount = 0;
   String? lastEndpoint;
@@ -63,7 +69,9 @@ class _RequestsApiClient extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    lastGet = endpoint;
     getCount++;
+    if (getCount == 1 && firstPage != null) return firstPage!.future;
     return _json(200, {
       'data': {'requests': listItems ?? [], 'hasMore': false},
     });
@@ -84,6 +92,7 @@ class _RequestsApiClient extends ApiClient {
     lastOperationType = operationType;
     lastBody = Map<String, dynamic>.from(requestBody);
     postRefs.add(ref);
+    if (overrideResult != null) return _json(200, overrideResult!);
     if (resolveStatus == 200) {
       final id = path.split('/')[2];
       final action = path.endsWith('/cancel') ? 'cancel' : 'decline';
@@ -155,6 +164,112 @@ void main() {
   });
 
   testWidgets(
+    'a repeated page keeps the visible requests and retries without double counting',
+    (tester) async {
+      final rows = [_listItem(requesterUsername: 'kwame')];
+      final api = _RequestsApiClient(listItems: rows)
+        ..firstPage = (Completer<http.Response>()
+          ..complete(
+            _json(200, {
+              'data': {'requests': rows, 'nextCursor': 'older'},
+            }),
+          ));
+      await tester.pumpWidget(
+        _testApp(api: api, home: const PaymentRequestsScreen()),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Load older requests'));
+      await tester.pumpAndSettle();
+      expect(find.text('kwame'), findsOneWidget);
+      expect(find.text('GH₵ 50.00'), findsNothing);
+      rows[0] = _listItem(
+        id: 'other',
+        amount: '0.01',
+        requesterUsername: 'ama',
+      );
+      await tester.tap(find.text('Retry older requests'));
+      await tester.pumpAndSettle();
+      expect(find.text('GH₵ 25.01'), findsOneWidget);
+      expect(find.text('kwame'), findsOneWidget);
+    },
+  );
+
+  testWidgets('only the final page can prove the pending total', (
+    tester,
+  ) async {
+    final api =
+        _RequestsApiClient(
+            listItems: [
+              _listItem(id: 'older', amount: '1.25', requesterUsername: 'ama'),
+            ],
+          )
+          ..firstPage = (Completer<http.Response>()
+            ..complete(
+              _json(200, {
+                'data': {
+                  'requests': [_listItem(requesterUsername: 'kwame')],
+                  'nextCursor': 'a/b+c',
+                },
+              }),
+            ));
+    await tester.pumpWidget(
+      _testApp(api: api, home: const PaymentRequestsScreen()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('GH₵ 25.00'), findsOneWidget);
+    expect(find.text('Load older requests for the full total'), findsOneWidget);
+    await tester.tap(find.text('Load older requests'));
+    await tester.pumpAndSettle();
+    expect(api.lastGet, endsWith('&cursor=a%2Fb%2Bc'));
+    expect(find.text('GH₵ 26.25'), findsOneWidget);
+    expect(find.text('kwame'), findsOneWidget);
+    expect(find.text('ama'), findsOneWidget);
+    expect(find.text('Load older requests'), findsNothing);
+  });
+
+  testWidgets('the pending total adds exact pesewas and groups thousands', (
+    tester,
+  ) async {
+    final api = _RequestsApiClient(
+      listItems: [
+        _listItem(amount: '999.99', requesterUsername: 'kwame'),
+        _listItem(amount: '0.02', id: 'second', requesterUsername: 'ama'),
+      ],
+    );
+    await tester.pumpWidget(
+      _testApp(api: api, home: const PaymentRequestsScreen()),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('GH₵ 1,000.01'), findsOneWidget);
+  });
+
+  for (final bad in [
+    {'currency': 'USD'},
+    {'currency': null},
+    {'amount': 'NaN'},
+    {'amount': '2.005'},
+  ]) {
+    testWidgets(
+      'list, total and details reject an unknown request amount $bad',
+      (tester) async {
+        final api = _RequestsApiClient(
+          listItems: [
+            {..._listItem(requesterUsername: 'kwame'), ...bad},
+          ],
+        );
+        await tester.pumpWidget(
+          _testApp(api: api, home: const PaymentRequestsScreen()),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('—'), findsAtLeastNWidgets(2));
+        await _openDetail(tester, 'kwame');
+        expect(find.text('—'), findsAtLeastNWidgets(3));
+        expect(find.textContaining('GH₵'), findsNothing);
+      },
+    );
+  }
+
+  testWidgets(
     'incoming list renders the real list DTO — person, exact GHS amount, '
     'status — and carries no token material',
     (tester) async {
@@ -185,6 +300,113 @@ void main() {
       }
     },
   );
+
+  testWidgets('a late incoming page cannot replace the Sent list', (
+    tester,
+  ) async {
+    final first = Completer<http.Response>();
+    final api = _RequestsApiClient(
+      listItems: [_listItem(id: 'sent', recipientUsername: 'ama')],
+    )..firstPage = first;
+    await tester.pumpWidget(
+      _testApp(api: api, home: const PaymentRequestsScreen()),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Sent'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('ama'), findsOneWidget);
+    first.complete(
+      _json(200, {
+        'requests': [_listItem(recipientUsername: 'wrong')],
+      }),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('ama'), findsOneWidget);
+    expect(find.text('wrong'), findsNothing);
+  });
+
+  testWidgets('a missing list cannot imply a zero balance', (tester) async {
+    final api = _LandingApiClient(200, {'success': false});
+    await tester.pumpWidget(
+      _testApp(api: api, home: const PaymentRequestsScreen()),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Pending total unavailable'), findsOneWidget);
+    expect(find.text('Nothing is waiting'), findsNothing);
+    expect(find.text('GH₵ 0.00'), findsNothing);
+  });
+
+  testWidgets(
+    'a mismatched success cannot close a decline or consume its retry',
+    (tester) async {
+      final api = _RequestsApiClient(
+        listItems: [_listItem(requesterUsername: 'kwame')],
+      );
+      await tester.pumpWidget(
+        _testApp(api: api, home: const PaymentRequestsScreen()),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await _openDetail(tester, 'kwame');
+      for (final row in [
+        _listItem(id: 'other', status: 'DECLINED'),
+        _listItem(status: 'CANCELLED'),
+        _listItem(),
+      ]) {
+        api.overrideResult = {
+          'data': {'request': row},
+        };
+        await tester.tap(find.byKey(const ValueKey('payment-request-decline')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.textContaining('We could not confirm'), findsOneWidget);
+        expect(api.postRefs.last, same(api.postRefs.first));
+      }
+      api.overrideResult = null;
+      await tester.tap(find.byKey(const ValueKey('payment-request-decline')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(api.postCount, 4);
+      expect(api.postRefs.last, same(api.postRefs.first));
+      expect(find.text('DECLINED'), findsOneWidget);
+      expect(find.text('Request declined'), findsOneWidget);
+    },
+  );
+
+  test('notification decline needs the matching server result', () async {
+    final api = _RequestsApiClient();
+    final container = ProviderContainer(
+      overrides: [apiClientProvider.overrideWithValue(api)],
+    );
+    addTearDown(container.dispose);
+    final ticket = moneyAskTickets([
+      MoneyAsk.fromPaymentRequest(_listItem())!,
+    ]).single;
+    final answer = container.read(ticketAnswerProvider);
+    for (final wrong in [
+      _listItem(id: 'other', status: 'DECLINED'),
+      _listItem(status: 'CANCELLED'),
+      _listItem(),
+    ]) {
+      api.overrideResult = {
+        'data': {'request': wrong},
+      };
+      await expectLater(
+        answer(ticket, NeedsYouVerb.declineRequest),
+        throwsA(isA<TicketRefusal>()),
+      );
+    }
+    api.overrideResult = null;
+    expect(
+      await answer(ticket, NeedsYouVerb.declineRequest),
+      'Request declined',
+    );
+    expect(api.postRefs, hasLength(4));
+    expect(api.postRefs, everyElement(same(api.postRefs.first)));
+  });
 
   testWidgets('tapping a row opens a detail sheet built from the list DTO — '
       'no token hunt, no navigation, decline for incoming DIRECT PENDING', (

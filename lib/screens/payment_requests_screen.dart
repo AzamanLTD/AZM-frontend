@@ -21,6 +21,28 @@ import 'package:azaman/router/route_registry.dart';
 import 'package:go_router/go_router.dart' show GoRouterHelper;
 import 'package:azaman/widgets/az_message.dart';
 
+import 'package:azaman/utils/az_money.dart';
+
+// Only a positively identified cedi amount can be shown or added. Keep the
+// exact digits from the request through the list, total and detail sheet.
+BigInt? _pesewas(Map<String, dynamic> request) {
+  if (request['currency']?.toString().toUpperCase() != 'GHS') return null;
+  final raw = request['amount']?.toString().trim() ?? '';
+  if (!RegExp(r'^\d{1,30}(?:\.\d{1,2})?$').hasMatch(raw)) return null;
+  final parts = raw.split('.');
+  final fraction = parts.length == 1 ? '00' : parts.last.padRight(2, '0');
+  final value = BigInt.parse(parts.first + fraction);
+  return value > BigInt.zero ? value : null;
+}
+
+String _cedis(BigInt? value) {
+  if (value == null) return '—';
+  final digits = value.toString().padLeft(3, '0');
+  final split = digits.length - 2;
+  final decimal = '${digits.substring(0, split)}.${digits.substring(split)}';
+  return AzMoney.ghsExact(decimal)!.replaceFirst(AzMoney.nbsp, ' ');
+}
+
 enum _RequestDirection { incoming, outgoing }
 
 /// First-class requests inbox/outbox. It is independent of chat and uses only
@@ -72,9 +94,25 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
     });
   }
 
-  Future<void> _load() async {
+  int _loadVersion = 0;
+
+  String? _nextCursor;
+  bool _loadingMore = false;
+  bool _pageFailed = false;
+  final Set<String> _seenCursors = {};
+
+  Future<void> _load({bool older = false}) async {
+    final cursor = older ? _nextCursor : null;
+    if (older && (cursor == null || _loadingMore || _loading)) return;
+    final version = ++_loadVersion;
     setState(() {
-      _loading = true;
+      _loading = !older;
+      _loadingMore = older;
+      _pageFailed = false;
+      if (!older) {
+        _seenCursors.clear();
+        _nextCursor = null;
+      }
       _error = null;
     });
     try {
@@ -83,7 +121,12 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
           : 'OUTGOING';
       final response = await ref
           .read(apiClientProvider)
-          .get('/payment-requests?direction=$direction');
+          .get(
+            '/payment-requests?direction=$direction'
+            '${cursor == null ? '' : '&cursor=${Uri.encodeQueryComponent(cursor)}'}',
+          );
+      // A late incoming page must never acquire the outgoing Cancel action.
+      if (!mounted || version != _loadVersion) return;
       final decoded = jsonDecode(response.body);
       final root = decoded is Map<String, dynamic>
           ? decoded
@@ -100,20 +143,42 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
           ? root['data'] as Map<String, dynamic>
           : root;
       final raw = data['requests'];
-      final requests = raw is List
-          ? raw
-                .whereType<Map>()
-                .map((item) => Map<String, dynamic>.from(item))
-                .toList()
-          : <Map<String, dynamic>>[];
-      if (!mounted) return;
+      if (root['success'] == false || raw is! List) {
+        throw const FormatException('Missing payment requests');
+      }
+      final requests = List<Map<String, dynamic>>.from(raw);
+      final next = data['nextCursor'];
+      if ((next != null &&
+              (next is! String ||
+                  next.trim().isEmpty ||
+                  requests.isEmpty ||
+                  _seenCursors.contains(next))) ||
+          (data['hasMore'] == true && next == null)) {
+        throw const FormatException('Invalid request cursor');
+      }
+      final combined = [if (older) ..._requests, ...requests];
+      final ids = <String>{};
+      for (final row in combined) {
+        final id = row['id']?.toString().trim();
+        if (id == null || id.isEmpty || !ids.add(id)) {
+          throw const FormatException('Unidentified or repeated request');
+        }
+      }
       setState(() {
-        _requests = requests;
+        if (next is String) _seenCursors.add(next);
+        _nextCursor = next as String?;
+        _loadingMore = false;
+        _requests = combined;
         _loading = false;
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || version != _loadVersion) return;
       setState(() {
+        if (older) {
+          _loadingMore = false;
+          _pageFailed = true;
+          return;
+        }
         _error = error is ApiException
             ? error.message
             : 'Payment requests are unavailable. Please try again.';
@@ -154,18 +219,6 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
         : _direction == _RequestDirection.incoming
         ? 'Azaman contact'
         : 'Anyone with the link';
-  }
-
-  String _amount(Map<String, dynamic> request) {
-    final amount = request['amount']?.toString();
-    final currency = request['currency']?.toString().toUpperCase() ?? 'GHS';
-    if (amount == null || amount.isEmpty) return 'Amount unavailable';
-    final prefix = currency == 'GHS'
-        ? 'GH₵ '
-        : currency == 'USDC'
-        ? ''
-        : '$currency ';
-    return prefix + amount + (currency == 'USDC' ? ' USDC' : '');
   }
 
   bool get _viewerIsRequester => _direction == _RequestDirection.outgoing;
@@ -224,16 +277,28 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
     final candidate = data['request'] is Map<String, dynamic>
         ? Map<String, dynamic>.from(data['request'] as Map)
         : null;
+    final expected = action == 'cancel' ? 'CANCELLED' : 'DECLINED';
+    if (root['success'] == false ||
+        candidate == null ||
+        candidate['id']?.toString() != requestId ||
+        candidate['status'] != expected) {
+      onMessage(
+        'We could not confirm whether the request was updated. '
+        'Retrying the same action is safe.',
+      );
+      await _load();
+      return null;
+    }
     _operations.remove('$action:$requestId');
     setState(() {
       final index = _requests.indexWhere(
         (row) => row['id']?.toString() == requestId,
       );
-      if (index >= 0 && candidate != null) {
+      if (index >= 0) {
         _requests[index] = candidate;
       }
     });
-    return message;
+    return action == 'cancel' ? 'Request cancelled' : 'Request declined';
   }
 
   Future<Map<String, dynamic>?> _resolveRequest({
@@ -290,16 +355,15 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
 
   /// What the pending requests add up to, in cedis, or null when any of them
   /// is not a plain cedi amount (an unknown stays unknown).
-  ({int count, double? total}) _pending() {
+  ({int count, BigInt? total}) _pending() {
     var count = 0;
-    var total = 0.0;
+    var total = BigInt.zero;
     var known = true;
     for (final r in _requests) {
       if ((r['status']?.toString() ?? '').toUpperCase() != 'PENDING') continue;
       count++;
-      final currency = r['currency']?.toString().toUpperCase() ?? 'GHS';
-      final v = double.tryParse(r['amount']?.toString() ?? '');
-      if (currency != 'GHS' || v == null) {
+      final v = _pesewas(r);
+      if (v == null) {
         known = false;
       } else {
         total += v;
@@ -341,7 +405,7 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  incoming ? 'Waiting for you to pay' : 'Waiting to be paid',
+                  incoming ? 'Incoming requests' : 'Sent requests',
                   style: TextStyle(
                     color: tone.upper.textSecondary,
                     fontSize: 14,
@@ -353,13 +417,9 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
                   fit: BoxFit.scaleDown,
                   alignment: Alignment.centerLeft,
                   child: Text(
-                    _loading
+                    _loading || _error != null || _nextCursor != null
                         ? '\u{2014}'
-                        : pending.count == 0
-                        ? 'GH\u{20B5} 0.00'
-                        : (pending.total == null
-                              ? '\u{2014}'
-                              : 'GH\u{20B5} ${pending.total!.toStringAsFixed(2)}'),
+                        : _cedis(pending.total),
                     style: AzText.money(
                       tone.upper.textPrimary,
                       size: 40,
@@ -373,6 +433,10 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
                 Text(
                   _loading
                       ? 'Checking your requests'
+                      : _error != null
+                      ? 'Pending total unavailable'
+                      : _nextCursor != null
+                      ? 'Load older requests for the full total'
                       : pending.count == 0
                       ? 'Nothing is waiting'
                       : '${pending.count} ${pending.count == 1 ? 'request' : 'requests'} pending',
@@ -450,11 +514,22 @@ class _PaymentRequestsScreenState extends ConsumerState<PaymentRequestsScreen> {
                     terminal: _terminalStatuses.contains(
                       (_requests[i]['status']?.toString() ?? '').toUpperCase(),
                     ),
-                    amount: _amount(_requests[i]),
+                    amount: _cedis(_pesewas(_requests[i])),
                     tone: tone,
                     onTap: () => _openDetail(_requests[i]),
                   ),
                 ],
+                if (_nextCursor != null)
+                  TextButton(
+                    onPressed: _loadingMore ? null : () => _load(older: true),
+                    child: Text(
+                      _loadingMore
+                          ? 'Loading older requests…'
+                          : _pageFailed
+                          ? 'Retry older requests'
+                          : 'Load older requests',
+                    ),
+                  ),
               ],
             ),
           ),
@@ -604,8 +679,9 @@ class _RequestDetailSheetState extends State<_RequestDetailSheet> {
     final fallback = widget.viewerIsRequester
         ? widget.request['recipientDisplayName']
         : widget.request['requesterDisplayName'];
-    if (fallback?.toString().trim().isNotEmpty == true)
+    if (fallback?.toString().trim().isNotEmpty == true) {
       return fallback.toString();
+    }
     return widget.viewerIsRequester && !_isDirect
         ? 'Anyone with the link'
         : 'Azaman contact';
@@ -647,7 +723,7 @@ class _RequestDetailSheetState extends State<_RequestDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = widget.colors;
-    final amount = widget.request['amount']?.toString();
+    final amount = _cedis(_pesewas(widget.request));
     final status = (widget.request['status']?.toString() ?? 'UNKNOWN')
         .replaceAll('_', ' ');
     final canCancel = widget.viewerIsRequester && _pending;
@@ -684,7 +760,7 @@ class _RequestDetailSheetState extends State<_RequestDetailSheet> {
                   ),
                   const SizedBox(width: AzSpace.sm),
                   Text(
-                    amount == null ? '' : 'GH₵ $amount',
+                    amount,
                     style: AzText.title.copyWith(
                       color: colors.textPrimary,
                       fontWeight: FontWeight.w800,

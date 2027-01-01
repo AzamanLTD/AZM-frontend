@@ -58,7 +58,7 @@ class ShopReceiptButton extends StatelessWidget {
   );
 }
 
-class ExternalPaymentsScreen extends StatefulWidget {
+class ExternalPaymentsScreen extends StatelessWidget {
   const ExternalPaymentsScreen({
     super.key,
     this.friendshipId,
@@ -75,11 +75,24 @@ class ExternalPaymentsScreen extends StatefulWidget {
   final ExternalPaymentsApi? api;
 
   @override
-  State<ExternalPaymentsScreen> createState() => _ExternalPaymentsScreenState();
+  Widget build(BuildContext context) => _PaymentTimeline(
+    key: ValueKey((friendshipId, api, initialKind)),
+    screen: this,
+  );
 }
 
-class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
-  late final _api = widget.api ?? ExternalPaymentsApi();
+// A reused route must not keep a different friend's rows, paging cursors,
+// pending composer return or a request started with an earlier client.
+class _PaymentTimeline extends StatefulWidget {
+  const _PaymentTimeline({required super.key, required this.screen});
+  final ExternalPaymentsScreen screen;
+
+  @override
+  State<_PaymentTimeline> createState() => _ExternalPaymentsScreenState();
+}
+
+class _ExternalPaymentsScreenState extends State<_PaymentTimeline> {
+  late final _api = widget.screen.api ?? ExternalPaymentsApi();
   final _shopRecords = <ExternalPayment>[];
   String? _shopCursor;
   final _records = <ExternalPayment>[];
@@ -93,14 +106,14 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
 
   /// Azaman's own ledger is not split by friend, so a friend's page shows only
   /// the records shared with that friend.
-  bool get _showsTransactions => widget.friendshipId == null;
+  bool get _showsTransactions => widget.screen.friendshipId == null;
   bool get _hasMore =>
       _shopCursor != null || _cursor != null || _transactionsCursor != null;
 
   @override
   void initState() {
     super.initState();
-    final kind = widget.initialKind;
+    final kind = widget.screen.initialKind;
     if (kind == 'RECEIVING') {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         if (!mounted) return;
@@ -153,10 +166,18 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
       if (loadsRecords)
         run('load payment records', () async {
           final page = await _api.list(
-            friendshipId: widget.friendshipId,
+            friendshipId: widget.screen.friendshipId,
             cursor: more ? _cursor : null,
           );
           if (!mounted || generation != _generation) return;
+          final friend = widget.screen.friendshipId;
+          if (friend != null &&
+              (friend.trim().isEmpty ||
+                  page.records.any(
+                    (record) => record.friendshipId != friend,
+                  ))) {
+            throw const FormatException('Unexpected payment conversation');
+          }
           setState(() {
             if (!more) _records.clear();
             final existingIds = _records.map((record) => record.id).toSet();
@@ -254,9 +275,9 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
       _PaymentComposer(
         api: _api,
         kind: kind,
-        friendshipId: widget.friendshipId,
-        friendName: widget.friendName,
-        avatarUrl: widget.avatarUrl,
+        friendshipId: widget.screen.friendshipId,
+        friendName: widget.screen.friendName,
+        avatarUrl: widget.screen.avatarUrl,
       ),
     );
     if (!mounted) return;
@@ -284,9 +305,9 @@ class _ExternalPaymentsScreenState extends State<ExternalPaymentsScreen> {
     onRefresh: _load,
     upper: (context, tone) => _paymentContent([
       Text(
-        widget.friendName == null
+        widget.screen.friendName == null
             ? 'Record payments made through MoMo or a bank.'
-            : 'Payments with ${widget.friendName}',
+            : 'Payments with ${widget.screen.friendName}',
         style: Theme.of(
           context,
         ).textTheme.titleMedium?.copyWith(color: tone.upper.textPrimary),

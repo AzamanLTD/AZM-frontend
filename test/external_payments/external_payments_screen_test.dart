@@ -67,6 +67,71 @@ void main() {
         FlutterSecureStorage.setMockInitialValues({'auth_token': 'test-token'}),
   );
 
+  testWidgets('a late payment history cannot follow a different friend', (
+    tester,
+  ) async {
+    final pending = Completer<http.Response>();
+    final seen = <String?>[];
+    final client = MockClient((request) async {
+      final friend = request.url.queryParameters['friendshipId'];
+      seen.add(friend);
+      if (friend == 'friend-1') return pending.future;
+      return response({'success': true, 'records': []});
+    });
+    final api = ExternalPaymentsApi(client: ApiClient(client: client));
+    final selected = ValueNotifier('friend-1');
+    addTearDown(selected.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [unlockedMoneyAccess()],
+        child: MaterialApp(
+          home: ValueListenableBuilder<String>(
+            valueListenable: selected,
+            builder: (_, id, _) => ExternalPaymentsScreen(
+              friendshipId: id,
+              friendName: id,
+              api: api,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(seen, ['friend-1']);
+    selected.value = 'friend-2';
+    await tester.pumpAndSettle();
+    expect(seen, ['friend-1', 'friend-2']);
+    pending.complete(
+      response({
+        'success': true,
+        'records': [paymentRecord()],
+      }),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('No payment records yet.'), findsOneWidget);
+    expect(find.text('Waiting for receipt'), findsNothing);
+  });
+
+  testWidgets(
+    'a response for another conversation cannot populate a payment list',
+    (tester) async {
+      await launch(
+        tester,
+        MockClient(
+          (_) async => response({
+            'success': true,
+            'records': [
+              {...paymentRecord(), 'friendshipId': 'other'},
+            ],
+          }),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Waiting for receipt'), findsNothing);
+    },
+  );
+
   testWidgets(
     'archived payment shows its outcome without opening private details',
     (tester) async {
