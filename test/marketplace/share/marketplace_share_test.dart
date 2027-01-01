@@ -7,9 +7,12 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
+import 'package:azaman/widgets/chat_product_preview.dart';
 import 'package:azaman/marketplace/share/marketplace_share.dart';
 import 'package:azaman/marketplace/share/marketplace_share_sheet.dart';
 import 'package:azaman/marketplace/shop/shop_product_page.dart';
@@ -87,6 +90,8 @@ http.Response _receipt(
 
 /// Friends arrive in the server's nested shape, over two pages.
 class _SharedStore extends BusinessService {
+  @override
+  Future<BusinessProduct?> getProductById(String id) async => _product();
   @override
   Future<BusinessProfile?> getBusinessByBizId(String bizId) async => _store();
 }
@@ -222,15 +227,11 @@ void main() {
     (t) async {
       final client = _Client();
       final member = _Member()..signIn('42');
-      await t.pumpWidget(
-        ProviderScope(
-          overrides: [
-            authProvider.overrideWith((ref) => member),
-            businessServiceProvider.overrideWithValue(_SharedStore()),
-            apiClientProvider.overrideWithValue(client),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const Scaffold(
               body: Center(
                 child: ChatMediaBubble(
                   isMe: false,
@@ -243,6 +244,22 @@ void main() {
               ),
             ),
           ),
+          GoRoute(
+            path: '/business/:code',
+            builder: (_, state) =>
+                Scaffold(body: Text('Viewing ${state.pathParameters['code']}')),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((ref) => member),
+            businessServiceProvider.overrideWithValue(_SharedStore()),
+            apiClientProvider.overrideWithValue(client),
+          ],
+          child: MaterialApp.router(routerConfig: router),
         ),
       );
       expect(client.gets, isEmpty);
@@ -251,6 +268,62 @@ void main() {
       expect(client.gets, ['/direct-messages/my-thread?businessId=biz-1']);
       expect(client.posts, isEmpty);
       expect(find.textContaining('ask about an item'), findsOneWidget);
+      await t.tap(find.text('Browse'));
+      await t.pumpAndSettle();
+      expect(find.text('Viewing BIZ-SHOP01'), findsOneWidget);
+      expect(client.posts, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'a verified item opens its exact shop question and returns without sending',
+    (t) async {
+      final client = _Client();
+      final member = _Member()..signIn('42');
+      await t.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authProvider.overrideWith((ref) => member),
+            businessServiceProvider.overrideWithValue(_SharedStore()),
+            apiClientProvider.overrideWithValue(client),
+            shopReplyEventsProvider.overrideWithValue(
+              const Stream<void>.empty(),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showChatProductPreview(
+                    context,
+                    const ChatProductRef(
+                      bizId: 'BIZ-SHOP01',
+                      productId: 'p1',
+                      listing: '/business/BIZ-SHOP01?product=p1',
+                    ),
+                  ),
+                  child: const Text('Preview'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.tap(find.text('Preview'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Ask the shop'));
+      await t.tap(find.text('Ask the shop'));
+      await t.pumpAndSettle();
+      final page = t.widget<ProductQuestionScreen>(
+        find.byType(ProductQuestionScreen),
+      );
+      expect(page.product?.id, 'p1');
+      expect(page.business?.id, 'biz-1');
+      expect(client.posts, isEmpty);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(find.text('Open in store'), findsOneWidget);
+      expect(client.posts, isEmpty);
     },
   );
 

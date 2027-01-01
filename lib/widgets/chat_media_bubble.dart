@@ -2044,7 +2044,23 @@ class _StoreActionsState extends ConsumerState<_StoreActions> {
         throw const FormatException();
       }
       if ((body['messages'] as List).isEmpty) {
-        notice('Open the store and ask about an item to start a chat.');
+        if (!mounted) return;
+        final code = store.bizId;
+        ScaffoldMessenger.of(context).showSnackBar(
+          azMessage(
+            store.category == 'RETAIL'
+                ? 'To start a chat, ask about an item in this store.'
+                : 'No conversation yet. Browse this business to see its options.',
+            action: SnackBarAction(
+              label: 'Browse',
+              onPressed: () {
+                if (current() && widget.store == code) {
+                  context.push('/business/$code');
+                }
+              },
+            ),
+          ),
+        );
         return;
       }
       if (!mounted) return;

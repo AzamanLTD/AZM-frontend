@@ -516,6 +516,40 @@ void main() {
     expect(find.text('Reply sent'), findsOneWidget);
   });
 
+  for (final reactionFirst in [false, true]) {
+    final first = reactionFirst ? 'reaction' : 'text';
+    testWidgets('a lost $first keeps its retry ID across the other send', (
+      tester,
+    ) async {
+      final fire = find.byKey(const ValueKey('story-react-fire'));
+      await open(tester, [_story('1')]);
+      await write(tester, '🔥');
+      api.answer = () => throw TimeoutException('lost');
+      await tester.tap(reactionFirst ? fire : send);
+      await settle(tester);
+      expect(problem, findsOneWidget);
+      final original = api.sent.single.$2;
+      expect(original, containsPair(first, '🔥'));
+
+      api.answer = () => _json(_stored);
+      await tester.tap(reactionFirst ? send : fire);
+      await settle(tester);
+      expect(api.sent[1].$2['localId'], isNot(original['localId']));
+      await tester.tap(field);
+      await settle(tester);
+      await tester.tap(reactionFirst ? fire : send);
+      await settle(tester);
+      expect(api.sent[2].$2, original);
+      expect(problem, findsNothing);
+
+      // A deliberate repeat after confirmation is a new message.
+      await write(tester, '🔥');
+      await tester.tap(reactionFirst ? fire : send);
+      await settle(tester);
+      expect(api.sent[3].$2['localId'], isNot(original['localId']));
+    });
+  }
+
   testWidgets('a refusal is said in the server\'s words and keeps the draft', (
     tester,
   ) async {

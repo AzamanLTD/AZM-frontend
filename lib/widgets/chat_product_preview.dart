@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/shop/product_question_screen.dart';
 import 'package:azaman/theme/merchant_identity.dart';
 import 'package:azaman/marketplace/experiences/transit/ride_models.dart'
     show RideDeparture;
@@ -449,6 +450,24 @@ class _ReadyState extends StatelessWidget {
           onTap: onOpen,
         ),
         const SizedBox(height: 10),
+        if (business.category == 'RETAIL') ...[
+          _SecondaryButton(
+            colors: colors,
+            label: 'Ask the shop',
+            onTap: () {
+              if (ModalRoute.of(context)?.isCurrent != true) return;
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ProductQuestionScreen(
+                    business: business,
+                    product: product,
+                  ),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 10),
+        ],
         _SecondaryButton(colors: colors, label: 'Not now', onTap: onClose),
       ],
     );
