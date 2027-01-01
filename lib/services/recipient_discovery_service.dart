@@ -33,6 +33,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/people_query.dart';
 import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/services/api_client.dart';
 
@@ -354,7 +355,8 @@ class RecipientDiscoveryService {
     List<Map<String, dynamic>> friendRows = const [],
   }) async {
     final q = query.trim();
-    if (q.length < 2) {
+    final path = peopleQuery(q);
+    if (path == null) {
       return const DirectorySearchOutcome([]);
     }
     final friendshipsByUserId = <int, String>{};
@@ -366,9 +368,7 @@ class RecipientDiscoveryService {
     try {
       // Query text is USER INPUT — it is always encoded as a component,
       // never interpolated raw into the path or query.
-      final res = await _api.get(
-        '/friends/search?q=${Uri.encodeQueryComponent(q)}',
-      );
+      final res = await _api.get(path);
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body) as Map<String, dynamic>?;
         final users = (data?['users'] as List?) ?? const [];

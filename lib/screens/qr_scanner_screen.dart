@@ -15,6 +15,7 @@
 //   - Settings drawer QR button (long-press or second tap)
 // =============================================================================
 
+import 'package:azaman/utils/people_query.dart';
 import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/assistant/assistant_routes.dart';
 import 'dart:convert';
@@ -185,7 +186,13 @@ class _QrScannerScreenState extends ConsumerState<QrScannerScreen>
     final colors = ref.read(themeProvider).colors;
 
     try {
-      final response = await apiClient.get('/friends/search?q=$username');
+      final path = peopleQuery(username, handleOnly: true);
+      if (path == null) {
+        _showSnack('Invalid username.');
+        _resetScanner();
+        return;
+      }
+      final response = await apiClient.get(path);
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body);

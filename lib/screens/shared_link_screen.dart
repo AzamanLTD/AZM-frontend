@@ -12,6 +12,7 @@
 
 import 'dart:convert';
 
+import 'package:azaman/utils/people_query.dart';
 import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/azaman_id/azaman_id_config.dart';
 import 'package:azaman/azaman_id/azaman_id_repository.dart';
@@ -117,14 +118,16 @@ class _SharedPersonScreenState extends ConsumerState<SharedPersonScreen> {
   }
 
   Future<_Person> _byUsername(String raw) async {
-    final name = raw.replaceFirst('@', '').trim();
+    final path = peopleQuery(raw, handleOnly: true);
+    if (path == null) {
+      throw const AzamanIdScanError(AzamanIdScanFailure.notFound);
+    }
+    final name = raw.trim().replaceFirst(RegExp(r'^@'), '');
     if (name.toLowerCase() ==
         ref.read(authProvider).user?.username.toLowerCase()) {
       throw const AzamanIdScanError(AzamanIdScanFailure.self);
     }
-    final res = await ref
-        .read(apiClientProvider)
-        .get('/friends/search?q=${Uri.encodeQueryComponent(name)}');
+    final res = await ref.read(apiClientProvider).get(path);
     final users = (jsonDecode(res.body) as Map)['users'] as List? ?? const [];
     for (final u in users.whereType<Map>()) {
       final id = int.tryParse('${u['id']}');
@@ -171,8 +174,9 @@ class _SharedPersonScreenState extends ConsumerState<SharedPersonScreen> {
     final person = _person;
     final id = person?.request['addresseeId'];
     // Their own page knows whether you are friends already.
-    if (id is int)
+    if (id is int) {
       return PersonProfileScreen(userId: id, username: person!.name);
+    }
     return _SharedLinkPage(
       title: 'Add a friend',
       doodles: DoodlePage.chat,

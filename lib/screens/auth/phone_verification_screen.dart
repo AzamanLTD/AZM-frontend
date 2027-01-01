@@ -33,7 +33,8 @@ import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/router/route_registry.dart';
-import 'package:azaman/services/contact_service.dart' show kDefaultDialCode;
+import 'package:azaman/services/contact_service.dart'
+    show kDefaultDialCode, normalizeToE164;
 import 'package:azaman/services/phone_verification_service.dart';
 import 'package:azaman/widgets/az_code_boxes.dart';
 import 'package:azaman/widgets/az_loading.dart';
@@ -378,7 +379,16 @@ class _PhoneVerificationScreenState
   }
 
   Widget _numberField(AzamanColors colors) {
+    final raw = _numberController.text.trim();
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    final explicit =
+        raw.startsWith('+') ||
+        digits.startsWith('00') ||
+        (digits.length > 9 && digits.startsWith('233'));
+    final normalized = normalizeToE164(raw);
     return TextField(
+      onChanged: (_) => setState(() {}),
+      autofillHints: const [AutofillHints.telephoneNumber],
       controller: _numberController,
       keyboardType: TextInputType.phone,
       autofocus: true,
@@ -389,7 +399,11 @@ class _PhoneVerificationScreenState
         LengthLimitingTextInputFormatter(20),
       ],
       decoration: InputDecoration(
-        prefixText: '$kDefaultDialCode ',
+        prefixText: explicit ? null : '$kDefaultDialCode ',
+        helperText: normalized == null
+            ? null
+            : 'Code goes to ${_formatForDisplay(raw)}',
+        helperMaxLines: 2,
         prefixStyle: TextStyle(color: colors.textTertiary, fontSize: 18),
         hintText: '24 412 3456',
         hintStyle: TextStyle(color: colors.textTertiary),
@@ -528,10 +542,10 @@ class _PhoneVerificationScreenState
 
   /// Show the number the way it will be stored, without leaking assumptions.
   String _formatForDisplay(String raw) {
-    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
-    if (digits.isEmpty) return raw;
-    if (raw.trim().startsWith('+')) return raw.trim();
-    final local = digits.startsWith('0') ? digits.substring(1) : digits;
+    final normalized = normalizeToE164(raw);
+    if (normalized == null) return raw.trim();
+    if (!normalized.startsWith(kDefaultDialCode)) return normalized;
+    final local = normalized.substring(kDefaultDialCode.length);
     return '$kDefaultDialCode $local';
   }
 }

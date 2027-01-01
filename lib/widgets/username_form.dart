@@ -2,12 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
-import 'package:azaman/onboarding_conversation/conversation_models.dart'
-    show HandleRules;
+import 'package:azaman/utils/new_handle_rules.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/providers/theme_provider.dart';
@@ -25,7 +23,8 @@ bool mayChooseUsername(String? username) =>
 /// A username to begin with, from the name a person goes by: 'Ama Owusu' is
 /// 'ama_owusu'. Empty when the name gives none.
 String usernameFromName(String? name) {
-  final words = (name ?? '')
+  if (name == null || name.contains('@')) return '';
+  final words = name
       .toLowerCase()
       .replaceAll(RegExp(r'[^a-z0-9 ]'), '')
       .trim()
@@ -33,7 +32,7 @@ String usernameFromName(String? name) {
       .where((w) => w.isNotEmpty)
       .take(2)
       .join('_');
-  return words.length < 3 || words.length > 30 ? '' : words;
+  return NewHandleRules.problem(words) == null ? words : '';
 }
 
 /// The one question a username is: a field, whether what is typed is free
@@ -65,6 +64,7 @@ class UsernameForm extends ConsumerStatefulWidget {
 class _UsernameFormState extends ConsumerState<UsernameForm> {
   late final _typed = TextEditingController(text: widget.start);
   Timer? _pause;
+  int _revision = 0;
   bool _saving = false;
   String? _refusal;
   String? _free;
@@ -84,13 +84,12 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
   }
 
   void _changed() {
-    if (_refusal != null || _free != null || _others.isNotEmpty) {
-      setState(() {
-        _refusal = null;
-        _free = null;
-        _others = const [];
-      });
-    }
+    _revision++;
+    setState(() {
+      _refusal = null;
+      _free = null;
+      _others = const [];
+    });
     _askSoon();
   }
 
@@ -102,25 +101,29 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
   /// Is it free? Only a help while typing: without an answer nothing is said,
   /// and the button decides.
   Future<void> _ask() async {
-    final handle = HandleRules.normalise(_typed.text);
-    if (handle.length < 3 || HandleRules.problemWith(handle) != null) return;
+    final handle = NewHandleRules.normalise(_typed.text);
+    if (NewHandleRules.problem(handle) != null) return;
+    final revision = _revision;
     try {
       final response = await ref
           .read(apiClientProvider)
           .get('/handles/check?handle=${Uri.encodeQueryComponent(handle)}');
       final said = jsonDecode(response.body);
       // An answer for something typed before is no answer.
-      if (!mounted || _saving || HandleRules.normalise(_typed.text) != handle) {
+      if (!mounted || _saving || revision != _revision) {
         return;
       }
-      if (said is! Map) return;
+      if (said is! Map ||
+          (said['handle'] != null && said['handle'] != handle)) {
+        return;
+      }
       setState(() {
         switch (said['status']) {
           case 'AVAILABLE':
             _free = handle;
           case 'TAKEN':
             _refusal = 'Somebody has that username.';
-            _others = _names(said['suggestions']);
+            _others = NewHandleRules.suggestions(said['suggestions']);
           case 'INVALID':
             _refusal = (said['message'] ?? 'That username is not available.')
                 .toString();
@@ -131,15 +134,12 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
     }
   }
 
-  static List<String> _names(Object? given) =>
-      given is List ? [for (final o in given.take(3)) '$o'] : const [];
-
   Future<void> _save() async {
+    if (_saving) return;
     _pause?.cancel();
-    final handle = HandleRules.normalise(_typed.text);
-    final problem = handle.isEmpty
-        ? 'Type a username.'
-        : HandleRules.problemWith(handle)?.message;
+    _revision++;
+    final handle = NewHandleRules.normalise(_typed.text);
+    final problem = NewHandleRules.problem(handle);
     if (problem != null) {
       setState(() => _refusal = problem);
       return;
@@ -150,9 +150,15 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
       _others = const [];
     });
     try {
-      await ref.read(apiClientProvider).put('/users/handle', {
+      final response = await ref.read(apiClientProvider).put('/users/handle', {
         'handle': handle,
       });
+      final said = jsonDecode(response.body);
+      if (said is! Map ||
+          said['success'] != true ||
+          (said['username'] != null && said['username'] != handle)) {
+        throw const FormatException('Unconfirmed username');
+      }
     } catch (e) {
       if (!mounted) return;
       AzamanHaptics.warn();
@@ -161,14 +167,14 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
         _free = null;
         _refusal = plainError(e);
         _others = switch (e) {
-          ApiException(body: {'suggestions': final Object? given}) => _names(
-            given,
-          ),
+          ApiException(body: {'suggestions': final Object? given}) =>
+            NewHandleRules.suggestions(given),
           _ => const [],
         };
       });
       return;
     }
+    if (!mounted) return;
     AzamanHaptics.confirm();
     // It is theirs now; a failed read only leaves the old line until the next.
     await ref.read(authProvider).fetchUserDetails();
@@ -197,14 +203,13 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
             autocorrect: false,
             enableSuggestions: false,
             textInputAction: TextInputAction.done,
-            inputFormatters: [LengthLimitingTextInputFormatter(31)],
             onChanged: (_) => _changed(),
             onSubmitted: (_) => _save(),
             style: AzText.title.copyWith(color: colors.textPrimary),
             decoration: InputDecoration(
-              hintText: 'your.name',
+              hintText: 'your_name',
               hintStyle: AzText.title.copyWith(color: colors.textTertiary),
-              prefixText: '@',
+              prefixText: _typed.text.trimLeft().startsWith('@') ? null : '@',
               prefixStyle: AzText.title.copyWith(color: colors.textSecondary),
               filled: true,
               fillColor: colors.softSurface,
@@ -216,7 +221,7 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
             ),
           ),
         ),
-        // The line keeps its place, so the button does not jump.
+        // Keep the rules visible until the server or form has feedback.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: ConstrainedBox(
@@ -224,7 +229,10 @@ class _UsernameFormState extends ConsumerState<UsernameForm> {
             child: Semantics(
               liveRegion: true,
               child: word == null
-                  ? null
+                  ? Text(
+                      NewHandleRules.help,
+                      style: AzText.bodyS.copyWith(color: colors.textSecondary),
+                    )
                   // In the page's own ink: green and red cannot be read on
                   // every card colour, so the picture says which it is.
                   : Row(
