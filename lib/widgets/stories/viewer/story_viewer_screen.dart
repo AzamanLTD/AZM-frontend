@@ -90,7 +90,7 @@ class StoryViewerScreen extends ConsumerStatefulWidget {
 }
 
 class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late PageController _pages;
   late List<StoryGroup> _groups;
   late final DateTime Function() _now;
@@ -109,15 +109,26 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
     _groups = widget.groups;
     _heroIndex = widget.initialGroupIndex;
     _filterExpired(initial: true);
+    WidgetsBinding.instance.addObserver(this);
     _dismissAnim = AnimationController(
       vsync: this,
       duration: MotionTokens.standard,
     )..addListener(() => _dismiss.value = _dismissAnim.value);
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The OS may suspend timers while a reply is open. Recheck wall time
+    // before another interaction rather than waiting for the old timer.
+    if (state == AppLifecycleState.resumed && _groups.isNotEmpty) {
+      _filterExpired();
+    }
+  }
+
   // A viewer can stay open across a deadline, including while paused on a
   // poster. Keep the active story by identity when an earlier one falls away.
   void _filterExpired({bool initial = false}) {
+    _expiry?.cancel();
     final now = _now();
     final index = initial ? widget.initialGroupIndex : _active.value;
     final current = _pageHandles[index]?.currentStory();
@@ -253,6 +264,7 @@ class _StoryViewerScreenState extends ConsumerState<StoryViewerScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _expiry?.cancel();
     _pages.removeListener(_onPageScroll);
     _pages.dispose();

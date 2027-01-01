@@ -5,6 +5,7 @@ import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/story_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -82,12 +83,14 @@ void main() {
   late _FeedApi api;
   late ProviderContainer container;
   late StreamController<String> deleted;
+  late DateTime wallTime;
 
   StoryFeedNotifier feed() => container.read(storyFeedProvider.notifier);
   String visible() =>
       container.read(storyFeedProvider).requireValue.single.stories.single.id;
 
   setUp(() {
+    wallTime = DateTime.utc(2027, 1, 1);
     account = _Account()..switchTo('1');
     api = _FeedApi();
     deleted = StreamController<String>.broadcast(sync: true);
@@ -96,12 +99,54 @@ void main() {
         authProvider.overrideWith((ref) => account),
         apiClientProvider.overrideWithValue(api),
         storyDeletionsProvider.overrideWithValue(deleted.stream),
+        storyExpiryClockProvider.overrideWithValue(() => wallTime),
       ],
     );
     final held = container.listen(storyFeedProvider, (_, _) {});
     addTearDown(deleted.close);
     addTearDown(container.dispose);
     addTearDown(held.close);
+  });
+
+  test('resume prunes the story rail without fetching again', () async {
+    final binding = TestWidgetsFlutterBinding.ensureInitialized();
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    api.reads.single.complete(
+      http.Response(
+        jsonEncode({
+          'groups': [
+            {
+              'authorId': 34,
+              'stories': [
+                {
+                  'id': 'first',
+                  'expiresAt': wallTime
+                      .add(const Duration(hours: 1))
+                      .toIso8601String(),
+                },
+                {
+                  'id': 'second',
+                  'expiresAt': wallTime
+                      .add(const Duration(hours: 3))
+                      .toIso8601String(),
+                },
+              ],
+            },
+          ],
+        }),
+        200,
+      ),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      container.read(storyFeedProvider).requireValue.single.stories,
+      hasLength(2),
+    );
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    wallTime = wallTime.add(const Duration(hours: 2));
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    expect(visible(), 'second');
+    expect(api.reads, hasLength(1));
   });
 
   testWidgets('deadlines survive slow refreshes and offline failures', (

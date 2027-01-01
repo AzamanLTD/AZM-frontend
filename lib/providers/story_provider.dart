@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config.dart';
 import '../services/api_client.dart';
@@ -78,6 +79,8 @@ final storyFeedProvider =
       )..load();
       final deletions = ref.watch(storyDeletionsProvider).listen(feed.forget);
       ref.onDispose(deletions.cancel);
+      final lifecycle = AppLifecycleListener(onResume: feed._resume);
+      ref.onDispose(lifecycle.dispose);
       feed.addListener((state) {
         final groups = state.valueOrNull;
         if (groups == null) return;
@@ -181,6 +184,11 @@ class StoryFeedNotifier extends StateNotifier<AsyncValue<List<StoryGroup>>> {
     final delay = untilStoryExpiry(remaining, now);
     if (delay != null) _expiry = Timer(delay, _prune);
     return remaining;
+  }
+
+  void _resume() {
+    // Check local deadlines even when the app resumes without a connection.
+    if (_expiry != null) _prune();
   }
 
   void _prune() {
