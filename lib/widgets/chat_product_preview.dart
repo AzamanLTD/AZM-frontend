@@ -37,6 +37,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/business_service.dart';
+import 'package:azaman/services/story_actions.dart' show StoryActions;
 import 'package:azaman/theme/az_radius.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/az_money.dart';
@@ -61,6 +62,51 @@ class ChatProductRef {
   final String bizId;
   final String productId;
   final String listing;
+
+  /// Preview and bookmark actions rely on the same live listing. A caption
+  /// or sender-provided photo never establishes that a shop owns an item.
+  Future<({BusinessProfile business, BusinessProduct product})?> loadVerified(
+    BusinessService service,
+  ) async {
+    final uri = Uri.tryParse('$kAzamanLinkBase$listing');
+    if (uri == null ||
+        listing != '/business/$bizId?product=$productId' ||
+        marketplaceLocation(uri) != listing) {
+      return null;
+    }
+    final rows = await Future.wait<Object?>([
+      service.getBusinessByBizId(bizId),
+      service.getProductById(productId),
+    ]);
+    final business = rows[0] as BusinessProfile?;
+    final product = rows[1] as BusinessProduct?;
+    if (business == null ||
+        business.isSuspended ||
+        business.bizId != bizId ||
+        product == null ||
+        product.id != productId ||
+        !product.isActive ||
+        product.businessProfileId.trim().isEmpty ||
+        product.businessProfileId != business.id) {
+      return null;
+    }
+    return (business: business, product: product);
+  }
+
+  /// Only acknowledge a change for the same member and conversation that
+  /// requested it. Leave unconfirmed mutations to the caller's error path.
+  Future<bool> setSaved({
+    required BusinessService business,
+    required StoryActions actions,
+    required bool save,
+    required bool Function() current,
+  }) async {
+    if (!current()) return false;
+    final verified = await loadVerified(business);
+    if (verified == null || !current()) return false;
+    await actions.saveProduct(verified.product.id, save: save);
+    return current();
+  }
 }
 
 /// Reads a reconstructed marketplace [listing] (the string
@@ -132,30 +178,12 @@ class _ChatProductPreviewState extends ConsumerState<_ChatProductPreview> {
     final service = ref.read(businessServiceProvider);
     final ref0 = widget.reference;
     try {
-      final results = await Future.wait([
-        service.getBusinessByBizId(ref0.bizId),
-        service.getProductById(ref0.productId),
-      ]);
+      final verified = await ref0.loadVerified(service);
       if (!mounted) return;
-      final business = results[0] as BusinessProfile?;
-      final product = results[1] as BusinessProduct?;
-      // The live lookup is the gate: the store must exist and not be
-      // suspended, the item must still be active, and it must really belong to
-      // that store (a crafted link cannot pair an unrelated product with a
-      // name). Mirrors MarketplaceShare.product's own checks.
-      final valid =
-          business != null &&
-          !business.isSuspended &&
-          business.bizId == ref0.bizId &&
-          product != null &&
-          product.id == ref0.productId &&
-          product.isActive &&
-          product.businessProfileId.isNotEmpty &&
-          product.businessProfileId == business.id;
       setState(() {
-        _business = business;
-        _product = product;
-        _phase = valid ? _Phase.ready : _Phase.unavailable;
+        _business = verified?.business;
+        _product = verified?.product;
+        _phase = verified == null ? _Phase.unavailable : _Phase.ready;
       });
     } catch (_) {
       if (!mounted) return;

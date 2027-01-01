@@ -155,6 +155,112 @@ Future<_Stores> _open(
 
 void main() {
   testWidgets(
+    'external metadata cannot replace the domain or add store buttons',
+    (t) async {
+      await t.pumpWidget(
+        const ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: ChatMediaBubble(
+                  isMe: false,
+                  payload: ChatMediaPayload(
+                    type: 'LINK',
+                    url: 'https://example.org/sale',
+                    linkPreview: LinkPreview(
+                      url: 'https://azaman.tech/business/BIZ-WEST',
+                      title: 'Shop address',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat_link_footer')),
+          matching: find.text('example.org'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Chat'), findsNothing);
+      expect(find.text('Open store'), findsNothing);
+    },
+  );
+
+  testWidgets('a sender can omit Chat without hiding the storefront', (
+    t,
+  ) async {
+    await t.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ChatMediaBubble(
+                isMe: false,
+                payload: ChatMediaPayload(
+                  type: 'LINK',
+                  url: 'https://azaman.tech$store?azCard=plain',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+    expect(find.text('Chat'), findsNothing);
+    expect(find.text('Open store'), findsOneWidget);
+  });
+
+  for (final paste in [true, false]) {
+    testWidgets(
+      'optional store button on a product opens only its store, pasted $paste',
+      (t) async {
+        const url = 'https://azaman.tech$store?product=bag&azCard=store';
+        final router = GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => Scaffold(
+                body: Center(
+                  child: paste
+                      ? const InlineLinkPreview(text: url, isMe: false)
+                      : const ChatMediaBubble(
+                          isMe: true,
+                          payload: ChatMediaPayload(
+                            type: 'LINK',
+                            url: url,
+                            caption: url,
+                          ),
+                        ),
+                ),
+              ),
+            ),
+            GoRoute(
+              path: '/business/:biz',
+              builder: (_, state) => Scaffold(body: Text(state.uri.toString())),
+            ),
+          ],
+        );
+        addTearDown(router.dispose);
+        await t.pumpWidget(
+          ProviderScope(child: MaterialApp.router(routerConfig: router)),
+        );
+        await t.pumpAndSettle();
+        expect(find.text('View item'), findsOneWidget);
+        expect(find.text('Chat'), findsNothing);
+        await t.tap(find.text('Open store'));
+        await t.pumpAndSettle();
+        expect(find.text(store), findsOneWidget);
+      },
+    );
+  }
+
+  testWidgets(
     'shared store without preview opens the exact storefront from the card',
     (t) async {
       SharedPreferences.setMockInitialValues({});

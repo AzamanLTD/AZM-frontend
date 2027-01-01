@@ -1,7 +1,7 @@
 // =============================================================================
 // AZAMAN — Inline Link Preview
 //
-// The card under a message that holds a web link: the exact host, the page's
+// The preview joined to a message that holds a web link: the exact host, the page's
 // title, one line about it and its picture (POST /chat/link-preview).
 //
 // The host comes from the address in the message, never from the page or the
@@ -12,8 +12,15 @@
 
 import 'package:flutter/material.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'package:azaman/providers/data_use_provider.dart';
+import 'package:azaman/services/picture_cache.dart';
+import 'package:azaman/widgets/chat/chat_tone.dart';
 
 import 'package:azaman/router/pending_deep_link.dart';
+import 'package:azaman/marketplace/share/marketplace_share.dart';
+import 'package:azaman/widgets/chat/listing_actions.dart';
 import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/services/link_previews.dart';
 import 'package:azaman/utils/chat_links.dart';
@@ -27,12 +34,18 @@ class InlineLinkPreview extends StatefulWidget {
   final String text;
   final bool isMe;
   final bool joined;
+  final ChatTone? tone;
+  final BorderRadius? runRadius;
+  final bool forwarded;
 
   const InlineLinkPreview({
     super.key,
     required this.text,
     required this.isMe,
     this.joined = false,
+    this.tone,
+    this.runRadius,
+    this.forwarded = false,
   });
 
   @override
@@ -101,6 +114,14 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
     final link = _link;
     if (link == null) return const SizedBox.shrink();
     final colors = Theme.of(context).colorScheme;
+    final tone = widget.tone ?? ChatToneScope.maybeOf(context);
+    final fill =
+        (widget.isMe ? tone?.outgoingQuoteFill : tone?.incomingQuoteFill) ??
+        colors.surfaceContainerHighest;
+    final ink =
+        (widget.isMe ? tone?.outgoingInk : tone?.incomingInk) ??
+        colors.onSurface;
+    final muted = ink.withValues(alpha: 0.80);
     final scaler = MediaQuery.textScalerOf(context);
     final preview = _preview;
     final title =
@@ -109,11 +130,7 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
         ? null
         : _words(preview?.description);
     final image = _words(preview?.image);
-    final icon = Icon(
-      HugeIconsStroke.link01,
-      size: 20,
-      color: colors.onSurfaceVariant,
-    );
+    final icon = Icon(HugeIconsStroke.link01, size: 20, color: muted);
 
     // A line keeps its height while it has nothing to say yet.
     Widget line(String text, double size, TextStyle style) => SizedBox(
@@ -126,10 +143,15 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
       ),
     );
 
-    return Semantics(
+    final previewCard = Semantics(
       container: true,
       link: true,
-      label: ['Open ${link.host}', ?title, ?about].join('. '),
+      label: [
+        if (widget.forwarded) 'Forwarded',
+        'Open ${link.host}',
+        ?title,
+        ?about,
+      ].join('. '),
       onTap: () => openChatLink(context, link),
       excludeSemantics: true,
       child: GestureDetector(
@@ -143,28 +165,46 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
               : const EdgeInsets.only(top: 8),
           padding: const EdgeInsets.all(10),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerHighest,
+            color: fill,
             borderRadius: widget.joined
-                ? const BorderRadius.vertical(
-                    top: Radius.circular(18),
-                    bottom: Radius.circular(6),
+                ? BorderRadius.only(
+                    topLeft:
+                        widget.runRadius?.topLeft ?? const Radius.circular(18),
+                    topRight:
+                        widget.runRadius?.topRight ?? const Radius.circular(18),
+                    bottomLeft: const Radius.circular(6),
+                    bottomRight: const Radius.circular(6),
                   )
                 : BorderRadius.circular(12),
           ),
           child: Row(
             children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox.square(
+                  dimension: 52,
+                  child: ColoredBox(
+                    color: ink.withValues(alpha: 0.08),
+                    child: image == null
+                        ? icon
+                        : _PreviewPhoto(url: image, fallback: icon),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
+                    if (widget.forwarded) ForwardedLabel(ink: muted),
                     // Whole, whatever its length: a cut host hides the end,
                     // and the end says whose address it is.
                     Text(
                       link.host,
                       textDirection: TextDirection.ltr,
                       style: TextStyle(
-                        color: colors.onSurfaceVariant,
+                        color: muted,
                         fontSize: 11.5,
                         height: 1.35,
                         fontWeight: FontWeight.w700,
@@ -177,10 +217,7 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
                               ? 'Check this address'
                               : 'Open this link'),
                       13,
-                      TextStyle(
-                        color: colors.onSurface,
-                        fontWeight: FontWeight.w800,
-                      ),
+                      TextStyle(color: ink, fontWeight: FontWeight.w800),
                     ),
                     line(
                       about ??
@@ -188,26 +225,9 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
                               ? 'Opens in your browser'
                               : 'Opens in Azaman'),
                       11,
-                      TextStyle(color: colors.onSurfaceVariant),
+                      TextStyle(color: muted),
                     ),
                   ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox.square(
-                  dimension: 52,
-                  child: ColoredBox(
-                    color: colors.surface,
-                    child: image == null
-                        ? icon
-                        : AzamanNetworkImage(
-                            imageUrl: image,
-                            fit: BoxFit.cover,
-                            errorWidget: (_, _, _) => icon,
-                          ),
-                  ),
                 ),
               ),
             ],
@@ -215,10 +235,73 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
         ),
       ),
     );
+    final listing = ListingCard.parse(content: widget.text);
+    if (listing == null) return previewCard;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [ListingActions(listing, isMe: widget.isMe)],
+    );
   }
 
   static String? _words(String? value) {
     final words = value?.trim() ?? '';
     return words.isEmpty ? null : words;
+  }
+}
+
+/// Forwarded attribution never names the original writer.
+class ForwardedLabel extends StatelessWidget {
+  const ForwardedLabel({super.key, required this.ink});
+
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Icon(HugeIconsStroke.share01, size: 14, color: ink),
+      const SizedBox(width: 5),
+      Flexible(
+        child: Text(
+          'Forwarded',
+          style: TextStyle(
+            color: ink,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+/// Only the thumbnail listens for data-use changes. A blocked download
+/// must not cause the surrounding card to jump or the link to stop working.
+class _PreviewPhoto extends ConsumerWidget {
+  const _PreviewPhoto({required this.url, required this.fallback});
+
+  final String url;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(chatPicturesLoadProvider)) {
+      final saved = ref.watch(cachedChatPictureProvider(url)).asData?.value;
+      if (saved == null) return fallback;
+      return Image(
+        image: ResizeImage.resizeIfNeeded(
+          (52 * MediaQuery.devicePixelRatioOf(context)).round(),
+          null,
+          saved,
+        ),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+    return AzamanNetworkImage(
+      imageUrl: url,
+      fit: BoxFit.cover,
+      errorWidget: (_, _, _) => fallback,
+    );
   }
 }
