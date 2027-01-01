@@ -70,6 +70,8 @@ class PendingDeepLink {
     }
   }
 
+  static bool get hasPendingLocation => _location != null;
+
   /// The held link, once (the shell opens it).
   static String? take() {
     final l = _location;

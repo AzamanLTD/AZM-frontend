@@ -15,6 +15,8 @@
 // colour on the button, a squircle tile, no glow.
 // =============================================================================
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -84,6 +86,12 @@ class _EarlyAccessSheetState extends ConsumerState<EarlyAccessSheet> {
     final phase = ref.watch(earlyAccessSignupProvider).phaseOf(feature);
     final ink = tone.upper.textPrimary;
     final second = tone.upper.textSecondary;
+    // A modal safe area protects the top and sides, but not the bottom.
+    final bottom = math.max(
+      MediaQuery.paddingOf(context).bottom,
+      MediaQuery.viewInsetsOf(context).bottom,
+    );
+    void close() => Navigator.of(context).maybePop();
 
     return Semantics(
       scopesRoute: true,
@@ -91,7 +99,7 @@ class _EarlyAccessSheetState extends ConsumerState<EarlyAccessSheet> {
       label: 'Get early access to ${feature.title}',
       child: Container(
         key: const ValueKey('early-access-sheet'),
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        margin: EdgeInsets.fromLTRB(12, 0, 12, bottom + 12),
         padding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
         decoration: ShapeDecoration(
           color: tone.upperFill,
@@ -106,123 +114,132 @@ class _EarlyAccessSheetState extends ConsumerState<EarlyAccessSheet> {
             ),
           ],
         ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: ink.withValues(alpha: 0.22),
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              ExcludeSemantics(
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  alignment: Alignment.center,
-                  decoration: ShapeDecoration(
-                    color: style.accent,
-                    shape: ContinuousRectangleBorder(
-                      borderRadius: BorderRadius.circular(36),
-                    ),
-                  ),
-                  child: Icon(style.icon, size: 26, color: Colors.white),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                'Get early access',
-                key: const ValueKey('early-access-title'),
-                style: AzText.display.copyWith(color: ink, fontSize: 28),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                style.sheetLine,
-                key: const ValueKey('early-access-line'),
-                style: AzText.body.copyWith(color: second),
-              ),
-              const SizedBox(height: 18),
-              if (phase == SignupPhase.joined)
-                _OnTheList(feature: feature, ink: ink, second: second)
-              else ...[
-                if (!signedIn || phase == SignupPhase.badContact) ...[
-                  _ContactField(
-                    controller: _contact,
-                    ink: ink,
-                    second: second,
-                    enabled: phase != SignupPhase.saving,
-                    onSubmit: _join,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                _NotifyButton(
-                  accent: style.accent,
-                  busy: phase == SignupPhase.saving,
-                  onTap: _join,
-                ),
-                if (phase == SignupPhase.badContact) ...[
-                  const SizedBox(height: 10),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      EarlyAccessCopy.badContact,
-                      key: const ValueKey('early-access-bad-contact'),
-                      textAlign: TextAlign.center,
-                      style: AzText.body.copyWith(color: ink),
-                    ),
-                  ),
-                ],
-                if (phase == SignupPhase.failed) ...[
-                  const SizedBox(height: 10),
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      EarlyAccessCopy.failed,
-                      key: const ValueKey('early-access-failed'),
-                      textAlign: TextAlign.center,
-                      style: AzText.body.copyWith(color: ink),
-                    ),
-                  ),
-                ],
-              ],
-              const SizedBox(height: 4),
-              Align(
-                alignment: Alignment.center,
-                child: Semantics(
-                  button: true,
-                  label: phase == SignupPhase.joined ? 'Done' : 'Not now',
-                  excludeSemantics: true,
-                  child: ScaleTap(
-                    onTap: () => Navigator.of(context).maybePop(),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minHeight: 48,
-                        minWidth: 48,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // Keep the secondary action reachable while the form scrolls.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: ink.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
                       ),
-                      child: Center(
-                        widthFactor: 1,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: Text(
-                            phase == SignupPhase.joined ? 'Done' : 'Not now',
-                            key: const ValueKey('early-access-close'),
-                            style: AzText.button.copyWith(color: second),
+                    ),
+                    const SizedBox(height: 18),
+                    ExcludeSemantics(
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        alignment: Alignment.center,
+                        decoration: ShapeDecoration(
+                          color: style.accent,
+                          shape: ContinuousRectangleBorder(
+                            borderRadius: BorderRadius.circular(36),
                           ),
+                        ),
+                        child: Icon(style.icon, size: 26, color: Colors.white),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Get early access',
+                      key: const ValueKey('early-access-title'),
+                      style: AzText.display.copyWith(color: ink, fontSize: 28),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      style.sheetLine,
+                      key: const ValueKey('early-access-line'),
+                      style: AzText.body.copyWith(color: second),
+                    ),
+                    const SizedBox(height: 18),
+                    if (phase == SignupPhase.joined)
+                      _OnTheList(feature: feature, ink: ink, second: second)
+                    else ...[
+                      if (!signedIn || phase == SignupPhase.badContact) ...[
+                        _ContactField(
+                          controller: _contact,
+                          ink: ink,
+                          second: second,
+                          enabled: phase != SignupPhase.saving,
+                          onSubmit: _join,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
+                      _NotifyButton(
+                        accent: style.accent,
+                        busy: phase == SignupPhase.saving,
+                        onTap: _join,
+                      ),
+                      if (phase == SignupPhase.badContact) ...[
+                        const SizedBox(height: 10),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            EarlyAccessCopy.badContact,
+                            key: const ValueKey('early-access-bad-contact'),
+                            textAlign: TextAlign.center,
+                            style: AzText.body.copyWith(color: ink),
+                          ),
+                        ),
+                      ],
+                      if (phase == SignupPhase.failed) ...[
+                        const SizedBox(height: 10),
+                        Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            EarlyAccessCopy.failed,
+                            key: const ValueKey('early-access-failed'),
+                            textAlign: TextAlign.center,
+                            style: AzText.body.copyWith(color: ink),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Align(
+              alignment: Alignment.center,
+              child: Semantics(
+                button: true,
+                label: phase == SignupPhase.joined ? 'Done' : 'Not now',
+                onTap: close,
+                excludeSemantics: true,
+                child: ScaleTap(
+                  onTap: close,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: 48,
+                      minWidth: 48,
+                    ),
+                    child: Center(
+                      widthFactor: 1,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Text(
+                          phase == SignupPhase.joined ? 'Done' : 'Not now',
+                          key: const ValueKey('early-access-close'),
+                          style: AzText.button.copyWith(color: ink),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -299,6 +316,7 @@ class _NotifyButton extends StatelessWidget {
     return Semantics(
       button: true,
       enabled: !busy,
+      onTap: busy ? null : onTap,
       label: label,
       excludeSemantics: true,
       child: ScaleTap(
@@ -325,7 +343,13 @@ class _NotifyButton extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
               ],
-              Text(label, style: AzText.button.copyWith(color: Colors.white)),
+              Flexible(
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: AzText.button.copyWith(color: Colors.white),
+                ),
+              ),
             ],
           ),
         ),

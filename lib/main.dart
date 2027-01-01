@@ -638,8 +638,44 @@ class MainWrapper extends ConsumerStatefulWidget {
 }
 
 class _MainWrapperState extends ConsumerState<MainWrapper>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, RestorationMixin {
   int _selectedIndex = 0;
+  final _savedTab = RestorableInt(0);
+  String? _restoringUser;
+
+  @override
+  String? get restorationId => 'main-tabs';
+
+  @override
+  void restoreState(RestorationBucket? oldBucket, bool initialRestore) {
+    final auth = ref.read(auth_pkg.authProvider);
+    final user = auth.isAuthenticated ? auth.user?.id : null;
+    _restoringUser = user;
+    registerForRestoration(_savedTab, 'tab-${user ?? "guest"}');
+    final tab = _savedTab.value;
+    // Never restore a transaction or an individual conversation. Explicit
+    // navigation and a change of account both take precedence over this hint.
+    if (user == null ||
+        user.isEmpty ||
+        (tab != 1 && tab != 2) ||
+        PendingDeepLink.hasPendingLocation ||
+        PushTaps.hasPendingTap) {
+      _savedTab.value = 0;
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _selectedIndex != 0 ||
+          _savedTab.value != tab ||
+          _restoringUser != user ||
+          ModalRoute.of(context)?.isCurrent != true)
+        return;
+      final session = ref.read(auth_pkg.authProvider);
+      if (session.isAuthenticated && session.user?.id == user) {
+        _onNavItemSelected(tab);
+      }
+    });
+  }
 
   /// GlobalKeys for the shell pages (see _pageFor). Kept alive for the
   /// State's lifetime so element reparenting preserves page state.
@@ -797,6 +833,10 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   }
 
   void _onNavItemSelected(int i) {
+    if (_restoringUser != null &&
+        ref.read(auth_pkg.authProvider).user?.id == _restoringUser) {
+      _savedTab.value = i;
+    }
     if (i == _selectedIndex) return;
     // NEW-HOME audit §3: switching shell tabs CLOSES the + launcher. The
     // overlay belongs to the tab that opened it — an open launcher over
@@ -940,6 +980,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
     // Deregister the shell's socket callbacks via the cached service — no
     // ref.read here (riverpod asserts once the element is disposed), and no
     // deactivate() deregistration (deactivation can be temporary).
+    _savedTab.dispose();
     _workAccess?.cancel();
     _previews?.cancel();
     ChatPreviews.clear();

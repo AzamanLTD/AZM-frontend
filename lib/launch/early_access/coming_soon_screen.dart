@@ -52,6 +52,11 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
     final phase = ref.watch(earlyAccessSignupProvider).phaseOf(feature);
     final joined = phase == SignupPhase.joined;
 
+    void openSheet() {
+      HapticFeedback.selectionClick();
+      showEarlyAccessSheet(context, feature);
+    }
+
     return AzTwoToneFrame(
       title: feature.title,
       // A deep link has nothing to pop to, so Back always leads somewhere.
@@ -104,11 +109,9 @@ class _ComingSoonScreenState extends ConsumerState<ComingSoonScreen> {
               button: true,
               label: joined ? EarlyAccessCopy.onTheList : 'Notify me',
               excludeSemantics: true,
+              onTap: openSheet,
               child: ScaleTap(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  showEarlyAccessSheet(context, feature);
-                },
+                onTap: openSheet,
                 child: Container(
                   key: const ValueKey('coming-soon-notify'),
                   constraints: const BoxConstraints(minHeight: 52),
