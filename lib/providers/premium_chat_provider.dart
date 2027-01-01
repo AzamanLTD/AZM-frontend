@@ -226,6 +226,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   // A socket snapshot may arrive while a history page is in flight, even
   // before its message first appears. Keep it only until that read finishes.
   final _reactionReads = <Map<String, Map<String, List<int>>>>{};
+  final _contentReads = <Map<String, ChatMessage Function(ChatMessage)>>{};
   int _catchUpTries = 0;
   Timer? _catchUpTimer;
 
@@ -856,6 +857,28 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   int _changes = 0;
   String? _verifiedPeer;
   String? _localBefore;
+
+  // A server snapshot may predate a live delivery or send acknowledgement.
+  // Only carry confirmed rows received during that read into its disk page.
+  final _liveReads = <Set<String>>{};
+
+  void _deliveredDuringRead(String id) {
+    if (!_direct || id.isEmpty) return;
+    for (final ids in _liveReads) {
+      ids.add(id);
+    }
+  }
+
+  List<ChatMessage> _diskPage(List<ChatMessage> rows, Set<String> live) {
+    if (live.isEmpty) return rows.reversed.toList();
+    final fetched = {for (final row in rows) row.id};
+    return [
+      for (final row in state.messages)
+        if (live.contains(row.id) && !fetched.contains(row.id)) row,
+      ...rows.reversed,
+    ]..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
+
   bool _readingLocal = false;
 
   // A cached account id alone is not proof of a current friendship.
@@ -1060,8 +1083,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _historyEpoch == epoch &&
         changes == _changes &&
         _syncedTo == null &&
-        _ref.read(authProvider).user?.id.toString() == _myUserId &&
-        !state.messages.any((m) => m.id.isNotEmpty);
+        _ref.read(authProvider).user?.id.toString() == _myUserId;
     if (!eligible()) return;
     final peer = _displayPeer();
     if (peer == null) return;
@@ -1070,8 +1092,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         .restore(_myUserId, _params.contextId, peer);
     if (rows.isEmpty || !eligible() || _displayPeer() != peer) return;
     _localBefore = rows.length == DirectHistory.pageSize ? rows.last.id : null;
-    _fromLastVisit = {for (final m in rows) m.id};
     final ids = {for (final m in state.messages) m.id};
+    _fromLastVisit = {
+      ..._fromLastVisit,
+      for (final m in rows)
+        if (!ids.contains(m.id)) m.id,
+    };
     state = state.copyWith(
       // The stored page has no remote pagination cursor. Do not show an
       // older-page spinner until the server supplies one.
@@ -1320,7 +1346,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final page = loadMore ? _nextFriendPage : 1;
     if (!loadMore) _gap = false;
     final updates = <String, Map<String, List<int>>>{};
+    final live = <String>{};
+    if (_direct && !loadMore) _liveReads.add(live);
     _reactionReads.add(updates);
+    final content = <String, ChatMessage Function(ChatMessage)>{};
+    _contentReads.add(content);
     try {
       final res = await apiClient.get(_messagesEndpoint(loadMore: loadMore));
       if (!mounted) return;
@@ -1331,7 +1361,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         return;
       }
       _readTimer(body);
-      final loaded = _parseRows(body);
+      final loaded = _parseRows(body, content: content);
       if (!loadMore &&
           modeConnection == _connection &&
           body['success'] != false &&
@@ -1356,7 +1386,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _localBefore = null;
         _syncedThrough(loaded);
       }
-      _rememberDirect(body, loaded.reversed.toList(), changes, older: loadMore);
+      _rememberDirect(body, _diskPage(loaded, live), changes, older: loadMore);
       state = state.copyWith(
         messages: merged,
         hasMore: _params.context == ChatContext.group
@@ -1408,7 +1438,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       );
       if (_refused(e)) unawaited(_checkMembership());
     } finally {
+      _liveReads.remove(live);
       _reactionReads.remove(updates);
+      _contentReads.remove(content);
       if (mounted && _catchUpAgain) unawaited(catchUp());
     }
   }
@@ -1458,7 +1490,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final modeConnection = _connection;
     final changes = _changes;
     final updates = <String, Map<String, List<int>>>{};
+    final live = <String>{};
+    if (_direct) _liveReads.add(live);
     _reactionReads.add(updates);
+    final content = <String, ChatMessage Function(ChatMessage)>{};
+    _contentReads.add(content);
     _gap = false;
     try {
       final rows = <ChatMessage>[];
@@ -1474,7 +1510,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         if (res.statusCode != 200) throw Exception('Load failed');
         final body = jsonDecode(res.body) as Map<String, dynamic>;
         _readTimer(body);
-        final loaded = _parseRows(body);
+        final loaded = _parseRows(body, content: content);
         if (page == 1 &&
             modeConnection == _connection &&
             body['success'] != false &&
@@ -1483,7 +1519,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
         _rememberDirect(
           body,
-          loaded.reversed.toList(),
+          page == 1 ? _diskPage(loaded, live) : loaded.reversed.toList(),
           changes,
           older: page > 1,
         );
@@ -1513,6 +1549,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _groupCursor = cursor;
         _olderUnread = true;
       }
+      // The first page can change while a later page is still in flight.
+      _applyContent(rows, content);
       unawaited(_openPrivateRows(rows, rawRows));
       unawaited(_checkPending());
       _syncedThrough(rows);
@@ -1549,7 +1587,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       }
     } finally {
       _catchingUp = false;
+      _liveReads.remove(live);
       _reactionReads.remove(updates);
+      _contentReads.remove(content);
       if (mounted && _catchUpAgain) unawaited(catchUp());
     }
   }
@@ -1603,7 +1643,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     );
   }
 
-  List<ChatMessage> _parseRows(Map<String, dynamic> body) {
+  void _applyContent(
+    List<ChatMessage> rows,
+    Map<String, ChatMessage Function(ChatMessage)> content,
+  ) {
+    if (content.isEmpty) return;
+    for (var i = 0; i < rows.length; i++) {
+      final change = content[rows[i].id];
+      if (change != null) rows[i] = change(rows[i]);
+    }
+  }
+
+  List<ChatMessage> _parseRows(
+    Map<String, dynamic> body, {
+    Map<String, ChatMessage Function(ChatMessage)> content = const {},
+  }) {
     final messages = [
       for (final row in (body['messages'] ?? body['data'] ?? []) as List)
         // An incomplete history row must never evict a pending outbox item.
@@ -1620,6 +1674,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           body['encryptionPending'] == true ||
           messages.any((m) => m.isEncrypted),
     );
+    _applyContent(messages, content);
     _indexPictures(messages);
     return messages;
   }
@@ -2814,6 +2869,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             message,
       ],
     );
+    _deliveredDuringRead(confirmed.id);
     final peer = _verifiedPeer;
     if (_direct &&
         _sameSession &&
@@ -3049,6 +3105,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           return;
         }
         if (!_gap && _syncedTo != null) _syncedThrough([incoming]);
+        _deliveredDuringRead(incoming.id);
         _indexPictures([incoming]);
         if (incoming.isEncrypted) {
           unawaited(
@@ -3149,49 +3206,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     // message_edited
     _onSocket('message_edited', (data) {
       if (data is! Map || !_params.acceptsTyping(data)) return;
-      if (_direct) {
-        _changes++;
-        unawaited(
-          _ref
-              .read(directHistoryProvider)
-              .forgetMessage(_myUserId, data['messageId']?.toString() ?? ''),
-        );
-      }
       final msgId = data['messageId']?.toString() ?? '';
       final newTxt = data['newContent']?.toString() ?? '';
       final key = ('edit_message', msgId);
       if (_acts[key]?.editText == newTxt) _settleAct(key);
-      _updateMessageById(
-        msgId,
-        (m) => _withBindings(
-          m.copyWith(text: newTxt, isEdited: true),
-          data['metadata'],
-          edited: true,
-        ),
-      );
+      _confirmedContent(msgId, text: newTxt, metadata: data['metadata']);
     });
 
     // message_deleted
     _onSocket('message_deleted', (data) {
       if (data is! Map || !_params.acceptsTyping(data)) return;
-      if (_direct) {
-        _changes++;
-        unawaited(
-          _ref
-              .read(directHistoryProvider)
-              .forgetMessage(_myUserId, data['messageId']?.toString() ?? ''),
-        );
-      }
       final msgId = data['messageId']?.toString() ?? '';
       if (msgId.isNotEmpty && encryptionRequired && canReviewEncryption) {
         unawaited(_erasePrivate({msgId}));
       }
-      _updateMessageById(msgId, (m) {
-        if (m.isTransactionRecord) return m;
-        final deleted = m.copyWith(isDeleted: true);
-        _indexPictures([deleted]);
-        return deleted;
-      });
+      _confirmedContent(msgId);
     });
 
     // chat_timer_changed — somebody in the chat set how long messages stay.
@@ -3554,12 +3583,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         // reaction adds up, so only the event with the full count draws it.
         if (settled && done && addingReaction) _playMyReaction();
         if (settled && done && event != 'react_to_message') {
-          _updateMessageById(
+          _confirmedContent(
             messageId,
-            event == 'edit_message'
-                ? (row) =>
-                      _withBindings(demo(row), reply['metadata'], edited: true)
-                : demo,
+            text: event == 'edit_message'
+                ? extra['newContent'] as String
+                : null,
+            metadata: reply['metadata'],
           );
         }
       },
@@ -3624,6 +3653,42 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final list = List<ChatMessage>.from(state.messages);
     list[idx] = fn(list[idx]);
     state = state.copyWith(messages: list);
+  }
+
+  // An acknowledgement can be the only confirmation if the room disconnects
+  // before its echo. Retire the stale phone copy in either case and overlay
+  // the change on any response requested before the confirmation arrived.
+  void _confirmedContent(String id, {String? text, Object? metadata}) {
+    if (id.isEmpty) return;
+    if (_direct) {
+      _changes++;
+      _recent.forgetMessage(id);
+      unawaited(_ref.read(directHistoryProvider).forgetMessage(_myUserId, id));
+    }
+    ChatMessage apply(ChatMessage row) {
+      if (row.isTransactionRecord || row.isDeleted) return row;
+      if (text == null) return row.copyWith(isDeleted: true);
+      if (row.isEncrypted) return row;
+      return _withBindings(
+        row.copyWith(text: text, isEdited: true),
+        metadata,
+        edited: true,
+      );
+    }
+
+    for (final changes in _contentReads) {
+      if (text == null || !changes.containsKey(id)) {
+        changes[id] = apply;
+      } else {
+        final previous = changes[id]!;
+        changes[id] = (row) => apply(previous(row));
+      }
+    }
+    _updateMessageById(id, (row) {
+      final updated = apply(row);
+      if (updated.isDeleted) _indexPictures([updated]);
+      return updated;
+    });
   }
 
   void _updateMessageById(String id, ChatMessage Function(ChatMessage) fn) {

@@ -235,15 +235,18 @@ class FriendProvider with ChangeNotifier {
       contextId: thread,
     );
     if (_ref.exists(premiumChatProvider(chat))) return;
-    // Decode only the ordinary text fields. Never reinterpret media, a reply,
-    // an encrypted envelope or a payment preview as ordinary history.
-    if (data['replyToId'] != null ||
+    // Preserve a reply reference without copying the original message.
+    // Only plain text can extend the confirmed local history.
+    final reply = data['replyToId'];
+    if ((reply != null && (reply is! String || reply.trim().isEmpty)) ||
+        data['forwardedFromId'] != null ||
         data['mediaUrl'] != null ||
         data['linkPreview'] != null ||
         data['forwardedFromUser'] != null) {
       return;
     }
     final message = ChatMessage.fromJson({
+      if (reply != null) 'replyToId': reply,
       for (final key in ['id', 'content', 'messageType', 'createdAt'])
         key: data[key],
       'senderId': sender,

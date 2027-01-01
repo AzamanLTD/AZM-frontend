@@ -294,7 +294,7 @@ class DirectHistory {
           m.isDeleted ||
           m.expiresAt != null ||
           m.disappearAfterSeconds != null ||
-          m.replyToId != null ||
+          (m.replyToId != null && m.replyToId!.trim().isEmpty) ||
           m.forwardedFromUser != null ||
           m.mediaUrl != null ||
           m.metadata?.isNotEmpty == true ||
@@ -316,8 +316,13 @@ class DirectHistory {
         'createdAt': m.timestamp.toUtc().toIso8601String(),
         'status': m.status.name,
         'edited': m.isEdited,
+        // Never duplicate the original body or display name into a reply.
+        // That message can disappear or be deleted independently.
+        if (m.replyToId != null) 'replyToId': m.replyToId!,
       };
       durable.add(row);
+      // The legacy cache has no reply representation.
+      if (m.replyToId != null) continue;
       if (rows.length >= 20 || m.text.length > 1024) continue;
       budget -= utf8.encode(jsonEncode(row)).length;
       if (budget >= 0) rows.add(row);

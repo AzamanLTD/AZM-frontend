@@ -74,6 +74,43 @@ void main() {
     await directory.delete(recursive: true);
   });
 
+  test('a damaged first page does not strand earlier messages', () async {
+    await history.save(_owner, _thread, _peer, _page(103, 1));
+    await db.execute(
+      'UPDATE texts SET payload = zeroblob(length(payload)) WHERE stamp >= ?',
+      [_message(54).timestamp.microsecondsSinceEpoch],
+    );
+    await restart();
+    final first = await recent();
+    expect(first.map((m) => m.id), _page(53, 4).map((m) => m.id));
+    final last = await history.older(_owner, _thread, _peer, first.last.id);
+    expect(last.map((m) => m.id), ['m3', 'm2', 'm1']);
+  });
+
+  test(
+    'a reply survives deletion of its source without retaining the quote',
+    () async {
+      final stored = <String>[];
+      await history.save(_owner, _thread, _peer, [
+        _message(2).copyWith(
+          replyToId: 'm1',
+          replyToText: 'original private body',
+          replyToSenderName: 'Original author',
+        ),
+        _message(1),
+      ], onStored: stored.addAll);
+      expect(stored, ['m1']);
+      await history.forgetMessage(_owner, 'm1');
+      await restart();
+      final reply = (await recent()).single;
+      expect(reply.id, 'm2');
+      expect(reply.text, _message(2).text);
+      expect(reply.replyToId, 'm1');
+      expect(reply.replyToText, isNull);
+      expect(reply.replyToSenderName, isNull);
+    },
+  );
+
   test('storage receipts respect the twenty-message server limit', () async {
     final batches = <List<String>>[];
     await history.save(

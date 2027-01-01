@@ -317,7 +317,9 @@ class _DeviceTextHistory {
       await batch.commit(noResult: true);
       return [
         for (final row in rows)
-          if (row['senderId'] == peer) row['id'] as String,
+          // The server accepts delivery receipts for plain non-replies only.
+          if (row['senderId'] == peer && row['replyToId'] == null)
+            row['id'] as String,
       ];
     });
   }
@@ -331,68 +333,82 @@ class _DeviceTextHistory {
   ) async {
     final t = _token('thread', thread);
     final p = _token('peer', peer);
-    final args = <Object>[t, p];
-    var where = 'thread=? AND peer=?';
+    const scope = 'thread=? AND peer=?';
+    String? cursorId;
+    int? cursorStamp;
     if (before != null) {
-      final mid = _token('mid', before);
+      cursorId = _token('mid', before);
       final cursor = await db.query(
         'texts',
         columns: ['stamp'],
-        where: '$where AND mid=?',
-        whereArgs: [...args, mid],
+        where: '$scope AND mid=?',
+        whereArgs: [t, p, cursorId],
       );
       if (cursor.isEmpty) return [];
-      final stamp = cursor.single['stamp'] as int;
-      where += ' AND (stamp < ? OR (stamp = ? AND mid < ?))';
-      args.addAll([stamp, stamp, mid]);
+      cursorStamp = cursor.single['stamp'] as int;
     }
-    final found = await db.query(
-      'texts',
-      where: where,
-      whereArgs: args,
-      orderBy: 'stamp DESC, mid DESC',
-      limit: DirectHistory.pageSize,
-    );
     final result = <ChatMessage>[];
-    for (final record in found) {
-      final id = record['mid'] as String;
-      final stamp = record['stamp'] as int;
-      try {
-        final clear = await _cipher.decrypt(
-          SecretBox.fromConcatenation(
-            record['payload'] as Uint8List,
-            nonceLength: _cipher.nonceLength,
-            macLength: _cipher.macAlgorithm.macLength,
-          ),
-          secretKey: _secret,
-          aad: _aad(t, p, id, stamp),
-        );
-        final row = jsonDecode(utf8.decode(clear)) as Map;
-        if (_token('mid', row['id']) != id ||
-            (row['senderId'] != user && row['senderId'] != peer)) {
+    // A short page signals end of history to the caller. Advance past
+    // unreadable records so a single damaged body cannot hide older texts.
+    while (result.length < DirectHistory.pageSize) {
+      final remaining = DirectHistory.pageSize - result.length;
+      final found = await db.query(
+        'texts',
+        where: cursorStamp == null
+            ? scope
+            : '$scope AND (stamp < ? OR (stamp = ? AND mid < ?))',
+        whereArgs: [
+          t,
+          p,
+          if (cursorStamp != null) ...[cursorStamp, cursorStamp, cursorId],
+        ],
+        orderBy: 'stamp DESC, mid DESC',
+        limit: remaining,
+      );
+      for (final record in found) {
+        final id = record['mid'] as String;
+        final stamp = record['stamp'] as int;
+        try {
+          final clear = await _cipher.decrypt(
+            SecretBox.fromConcatenation(
+              record['payload'] as Uint8List,
+              nonceLength: _cipher.nonceLength,
+              macLength: _cipher.macAlgorithm.macLength,
+            ),
+            secretKey: _secret,
+            aad: _aad(t, p, id, stamp),
+          );
+          final row = jsonDecode(utf8.decode(clear)) as Map;
+          if (_token('mid', row['id']) != id ||
+              (row['senderId'] != user && row['senderId'] != peer)) {
+            continue;
+          }
+          result.add(
+            ChatMessage(
+              id: row['id'],
+              localId: row['id'],
+              senderId: row['senderId'],
+              isMe: row['senderId'] == user,
+              text: row['content'],
+              replyToId: row['replyToId'] as String?,
+              kind: MessageKind.text,
+              timestamp: DateTime.fromMicrosecondsSinceEpoch(stamp),
+              isEdited: row['edited'] == true,
+              status: DirectHistory._statuses[row['status']]!,
+            ),
+          );
+        } on SecretBoxAuthenticationError {
+          // Never display a record whose body or routing fields changed.
+          continue;
+        } on FormatException {
+          continue;
+        } on ArgumentError {
           continue;
         }
-        result.add(
-          ChatMessage(
-            id: row['id'],
-            localId: row['id'],
-            senderId: row['senderId'],
-            isMe: row['senderId'] == user,
-            text: row['content'],
-            kind: MessageKind.text,
-            timestamp: DateTime.fromMicrosecondsSinceEpoch(stamp),
-            isEdited: row['edited'] == true,
-            status: DirectHistory._statuses[row['status']]!,
-          ),
-        );
-      } on SecretBoxAuthenticationError {
-        // Never display a record whose body or routing fields changed.
-        continue;
-      } on FormatException {
-        continue;
-      } on ArgumentError {
-        continue;
       }
+      if (found.length < remaining) break;
+      cursorStamp = found.last['stamp'] as int;
+      cursorId = found.last['mid'] as String;
     }
     return result;
   }
