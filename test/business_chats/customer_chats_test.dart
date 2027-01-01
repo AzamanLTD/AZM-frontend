@@ -47,6 +47,8 @@ class _Server extends BusinessServer {
   bool mayOffer = true;
   int? purchases = 4;
   bool wrongReceipt = false;
+  bool wrongSelection = false;
+  bool offline = false;
   Json? cart;
   final chats = <Json>[
     {
@@ -92,6 +94,7 @@ class _Server extends BusinessServer {
     }
     switch (path) {
       case '/direct-messages/cart-questions':
+        if (offline) return (503, {'success': false});
         if (query['businessId'] != 'b1' || query['userId'] != 'c1') {
           return (403, {'success': false});
         }
@@ -135,12 +138,19 @@ class _Server extends BusinessServer {
         'status': 'OFFERED',
         'offeredTotalGhs': body['offeredTotalGhs'],
       };
-      if (!wrongReceipt) cart = saved;
+      if (!wrongReceipt && !wrongSelection) cart = saved;
       return (
         200,
         {
           'success': true,
-          'cart': {...saved, if (wrongReceipt) 'id': 'other'},
+          'cart': {
+            ...saved,
+            if (wrongReceipt) 'id': 'other',
+            if (wrongSelection)
+              'items': [
+                {'name': 'Other'},
+              ],
+          },
         },
       );
     }
@@ -356,6 +366,77 @@ void main() {
     expect(find.textContaining('could not be confirmed'), findsOneWidget);
     expect(find.textContaining('Offer sent'), findsNothing);
   });
+
+  testWidgets(
+    'same cart ID with a different selection never confirms an offer',
+    (tester) async {
+      final server = await openCart(tester);
+      server.wrongSelection = true;
+      await typeIn(tester, 'cart-offer-total', '450');
+      await tapKey(tester, 'send-cart-offer');
+      expect(find.textContaining('could not be confirmed'), findsOneWidget);
+      expect(find.textContaining('Offer sent'), findsNothing);
+      expect(server.said, hasLength(1));
+    },
+  );
+
+  for (final outcome in [
+    'open',
+    'saved',
+    'changed',
+    'revoked',
+    'expired',
+    'offline',
+  ]) {
+    testWidgets('check an uncertain offer without resending it: $outcome', (
+      tester,
+    ) async {
+      final server = await openCart(tester, wrong: true);
+      await typeIn(tester, 'cart-offer-total', '450');
+      await tapKey(tester, 'send-cart-offer');
+      expect(byKey('send-cart-offer'), findsNothing);
+      if (outcome == 'offline') {
+        server.offline = true;
+        await tapKey(tester, 'check-cart-offer');
+        expect(byKey('send-cart-offer'), findsNothing);
+        expect(server.said, hasLength(1));
+        server.offline = false;
+      } else if (outcome == 'expired') {
+        server.cart!['expiresAt'] = _now
+            .subtract(const Duration(seconds: 1))
+            .toIso8601String();
+      } else if (outcome == 'saved') {
+        server.cart!.addAll({'status': 'OFFERED', 'offeredTotalGhs': '450.00'});
+      } else if (outcome == 'changed') {
+        (server.cart!['items'] as List).first['productId'] = 'another';
+      } else if (outcome == 'revoked') {
+        server.mayOffer = false;
+      }
+      await tapKey(tester, 'check-cart-offer');
+      expect(server.said, hasLength(1));
+      if (outcome == 'open' || outcome == 'offline') {
+        expect(byKey('cart-offer-total'), findsOneWidget);
+        await tapKey(tester, 'send-cart-offer');
+        expect(server.said, hasLength(1));
+        server.wrongReceipt = false;
+        await typeIn(tester, 'cart-offer-total', '440');
+        await tapKey(tester, 'send-cart-offer');
+        expect(server.said.last.body['offeredTotalGhs'], '440.00');
+        expect(server.said, hasLength(2));
+      } else {
+        expect(byKey('send-cart-offer'), findsNothing);
+        if (outcome == 'saved') {
+          expect(find.textContaining('Offer sent'), findsOneWidget);
+        }
+        if (outcome == 'changed') {
+          expect(find.textContaining('cart changed'), findsOneWidget);
+        }
+        if (outcome == 'expired') {
+          expect(find.text('Cart expired'), findsOneWidget);
+        }
+      }
+    });
+  }
 
   testWidgets('who waits stands first, and one answer settles it', (
     tester,
