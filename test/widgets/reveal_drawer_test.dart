@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/reduce_effects_provider.dart';
 import 'package:azaman/widgets/settings/az_reveal_drawer.dart';
+import 'package:azaman/widgets/settings/drawer_portrait.dart';
 
 const _size = Size(390, 844);
 
@@ -107,6 +108,71 @@ BorderRadius _pageRadius(WidgetTester tester) =>
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets(
+    'one portrait crosses the shell, lands in Settings and reverses',
+    (tester) async {
+      final controller = AzRevealDrawerController();
+      tester.view.physicalSize = _size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: AzRevealDrawer(
+              controller: controller,
+              transferPortrait: true,
+              drawer: const Padding(
+                padding: EdgeInsets.only(top: 80, left: 18),
+                child: Align(
+                  alignment: Alignment.topLeft,
+                  child: DrawerPortrait(
+                    destination: true,
+                    child: SizedBox.square(dimension: 52),
+                  ),
+                ),
+              ),
+              child: const Align(
+                alignment: Alignment.topRight,
+                child: DrawerPortrait(child: SizedBox.square(dimension: 44)),
+              ),
+            ),
+          ),
+        ),
+      );
+      final flight = find.byKey(const ValueKey('settings-profile-flight'));
+      final scope = tester.widget<DrawerPortraitScope>(
+        find.byType(DrawerPortraitScope),
+      );
+      double opacity(GlobalKey key) => (key.currentWidget as Opacity).opacity;
+      expect(opacity(scope.anchors.home), 1);
+      controller.open();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(flight, findsOneWidget);
+      expect(opacity(scope.anchors.home), 0);
+      expect(opacity(scope.anchors.drawer), 0);
+      final moving = find.descendant(
+        of: flight,
+        matching: find.byType(SizedBox),
+      );
+      final center = tester.getCenter(moving);
+      expect(center.dx, inExclusiveRange(100, 368));
+      expect(center.dy, inExclusiveRange(22, 120));
+      await tester.pumpAndSettle();
+      expect(flight, findsNothing);
+      expect(opacity(scope.anchors.drawer), 1);
+      expect(opacity(scope.anchors.home), 0);
+      controller.close();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(flight, findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(opacity(scope.anchors.home), 1);
+      expect(flight, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('closed: the drawer is not built into the hit/semantics tree', (
     tester,

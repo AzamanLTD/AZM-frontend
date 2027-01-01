@@ -37,6 +37,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/widgets/settings/drawer_portrait.dart';
 import 'package:azaman/providers/theme_provider.dart' show AzamanColors;
 import 'package:azaman/widgets/chat_avatar.dart';
 
@@ -106,10 +107,12 @@ class _HomePersistentHeaderState extends ConsumerState<HomePersistentHeader> {
       },
       child: Hero(
         tag: 'profile-avatar',
-        child: HomeHeaderAvatar(
-          imageUrl: user?.profilePictureUrl,
-          name: username.isEmpty ? initials : username,
-          colors: colors,
+        child: DrawerPortrait(
+          child: HomeHeaderAvatar(
+            imageUrl: user?.profilePictureUrl,
+            name: username.isEmpty ? initials : username,
+            colors: colors,
+          ),
         ),
       ),
     );
