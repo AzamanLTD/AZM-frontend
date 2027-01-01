@@ -1,4 +1,4 @@
-"""Verify the actual Flutter sound clips in an Android delivery archive."""
+"""Verify Android delivery audio and the Apple notification cue in an iOS app."""
 
 from io import BytesIO
 from pathlib import Path
@@ -48,6 +48,16 @@ def native_copy(package: zipfile.ZipFile, prefix: str, expected: bytes) -> None:
         raise ValueError("Missing or stale native Android notification sound")
 
 
+def check_ios(app: Path, root: Path) -> None:
+    """APNs resolves a named sound in the app bundle, outside Flutter assets."""
+    expected = (root / "assets/audio/incoming.wav").read_bytes()
+    validate_clip(expected, "incoming.wav")
+    native = app / "azaman_incoming.wav"
+    if not native.is_file() or native.read_bytes() != expected:
+        raise ValueError("Missing or stale native iOS notification sound")
+    print(f"{app.name} contains the Azaman notification sound.")
+
+
 def check(archive: Path, root: Path) -> None:
     prefix = "base/" if archive.suffix == ".aab" else ""
     with zipfile.ZipFile(archive) as package:
@@ -65,6 +75,8 @@ def check(archive: Path, root: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        sys.exit("Pass at least one APK or Android App Bundle.")
+        sys.exit("Pass at least one APK, Android App Bundle or iOS app.")
     for path in sys.argv[1:]:
-        check(Path(path), Path(__file__).resolve().parents[2])
+        target = Path(path)
+        verify = check_ios if target.suffix == ".app" else check
+        verify(target, Path(__file__).resolve().parents[2])

@@ -23,10 +23,39 @@ import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/direct_history.dart';
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
 
 class FriendProvider with ChangeNotifier {
   final Ref _ref;
-  final FriendService _service = FriendService();
+  final FriendService _service;
+  int _listVersion = 0;
+  List<Map<String, dynamic>> _saved = const [];
+  List<Map<String, dynamic>> get offlineFriends =>
+      _listRead || friends.isNotEmpty ? const [] : _saved;
+
+  void discardOfflineList() {
+    _saved = const [];
+    _offlineVersion++;
+    notifyListeners();
+  }
+
+  int _offlineVersion = 0;
+  Future<void> _readSaved(String owner) async {
+    final version = ++_offlineVersion;
+    final list = await _ref
+        .read(directHistoryProvider)
+        .savedConversations(owner);
+    if (_isDisposed ||
+        _listRead ||
+        version != _offlineVersion ||
+        owner != _userId) {
+      return;
+    }
+    _saved = list;
+    notifyListeners();
+  }
+
   bool _isDisposed = false;
 
   // ── State ─────────────────────────────────────────────────────────────────
@@ -63,7 +92,8 @@ class FriendProvider with ChangeNotifier {
   // this provider is a SHARED listener, it must never deafen the app.
   final List<Function> _socketUnsubscribers = [];
 
-  FriendProvider(this._ref) {
+  FriendProvider(this._ref, {FriendService? service})
+    : _service = service ?? FriendService() {
     SocketService.instance.socketChanges.addListener(_rebindSocket);
     _initSocket();
   }
@@ -172,6 +202,81 @@ class FriendProvider with ChangeNotifier {
     }
   }
 
+  // The inbox also receives socket messages when the thread is not mounted.
+  // Only an existing, verified local page may be extended here. This is
+  // neither a read receipt nor authority to enable sending.
+  void _extendClosedChat(
+    Map<String, dynamic> data,
+    Map<String, dynamic> row,
+    String thread,
+    String sender,
+  ) {
+    if (_isDisposed ||
+        kIsWeb ||
+        row['blockedByMe'] != false ||
+        thread.isEmpty ||
+        sender.isEmpty ||
+        row['friend'] is! Map ||
+        row['friend']['id']?.toString() != sender ||
+        data['metadata'] != null ||
+        data['deletedAt'] != null ||
+        data['isDeleted'] == true ||
+        data['deleted'] == true ||
+        data['id'] is! String ||
+        (data['id'] as String).trim().isEmpty ||
+        data['content'] is! String ||
+        DateTime.tryParse(data['createdAt']?.toString() ?? '') == null) {
+      return;
+    }
+    final user = _userId;
+    if (user == null || data['receiverId']?.toString() != user) return;
+    final chat = ChatContextParams(
+      context: ChatContext.friend,
+      contextId: thread,
+    );
+    if (_ref.exists(premiumChatProvider(chat))) return;
+    // Preserve a reply reference without copying the original message.
+    // Only plain text can extend the confirmed local history.
+    final reply = data['replyToId'];
+    if ((reply != null && (reply is! String || reply.trim().isEmpty)) ||
+        data['forwardedFromId'] != null ||
+        data['mediaUrl'] != null ||
+        data['linkPreview'] != null ||
+        data['forwardedFromUser'] != null) {
+      return;
+    }
+    final message = ChatMessage.fromJson({
+      if (reply != null) 'replyToId': reply,
+      for (final key in ['id', 'content', 'messageType', 'createdAt'])
+        key: data[key],
+      'senderId': sender,
+    }, myUserId: user);
+    final recent = _ref.read(recentChatsProvider);
+    final held = recent.of(chat);
+    if (held != null && !held.messages.any((m) => m.id == message.id)) {
+      final joined = [message, ...held.messages]
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      recent.keep(
+        chat,
+        KeptChat(
+          messages: joined.take(RecentChats.page).toList(),
+          hasMore: held.hasMore || joined.length > RecentChats.page,
+          peer: held.peer,
+        ),
+      );
+    }
+    _ref
+        .read(directHistoryProvider)
+        .save(
+          user,
+          thread,
+          sender,
+          [message],
+          prepend: true,
+          existingOnly: true,
+        );
+  }
+
   void _handleFriendMessage(dynamic data) {
     if (data is Map<String, dynamic>) {
       // The sender is in the chat room too, so their own message arrives
@@ -199,6 +304,12 @@ class FriendProvider with ChangeNotifier {
           (f) => f['friendshipId']?.toString() == friendshipId,
         );
         if (idx != -1) {
+          if (!fromMe &&
+              !disappearing &&
+              messageType == 'TEXT' &&
+              senderId != null) {
+            _extendClosedChat(data, friends[idx], friendshipId, senderId);
+          }
           // Phase UI-7 (2026-05-27): write the new message into the
           // nested `latestMessage` shape that matches the BE response,
           // so `_buildFriendTile` renders the preview consistently
@@ -266,15 +377,59 @@ class FriendProvider with ChangeNotifier {
   // DATA FETCHING
   // ===========================================================================
 
+  void _threadAccess(String id, {required bool revoked}) {
+    if (id.isEmpty) return;
+    final chat = ChatContextParams(context: ChatContext.friend, contextId: id);
+    _ref.read(recentChatsProvider).setRevoked(chat, revoked);
+    if (revoked) _ref.read(chatDraftsProvider).forgetRoom(id, group: false);
+  }
+
+  /// Only an explicit acknowledgement ends the friendship. A chat missing
+  /// from a paginated or failed response says nothing about its membership.
+  Future<bool> removeFriend(String id) async {
+    final token = _token;
+    if (id.isEmpty || token == null) return false;
+    final owner = _userId;
+    if (owner == null) return false;
+    final removed = await _service.removeFriend(id, token);
+    if (!removed || _isDisposed || _userId != owner) return false;
+    _listVersion++;
+    discardOfflineList();
+    friends = [
+      for (final row in friends)
+        if ((row['friendshipId'] ?? row['id'])?.toString() != id) row,
+    ];
+    _threadAccess(id, revoked: true);
+    final cleared = _ref.read(directHistoryProvider).forget(owner, id);
+    notifyListeners();
+    await cleared;
+    return true;
+  }
+
   Future<void> fetchFriends() async {
     final token = _token;
     if (token == null) return;
     _initSocket();
-
+    final version = ++_listVersion;
+    final owner = _userId;
+    if (!_listRead && owner != null && _saved.isEmpty) _readSaved(owner);
     try {
-      friends = (await _service.getFriends(
-        token,
-      )).map(InboxPreview.friendRow).toList();
+      final rows = await _service.getFriends(token);
+      if (_isDisposed || version != _listVersion || _userId != owner) return;
+      friends = rows.map(InboxPreview.friendRow).toList();
+      for (final row in friends) {
+        final id = (row['friendshipId'] ?? row['id'])?.toString();
+        final blocked = row['blockedByMe'];
+        if (id == null || id.isEmpty || blocked is! bool) continue;
+        _threadAccess(id, revoked: blocked);
+        if (blocked && owner != null) {
+          _ref.read(directHistoryProvider).forget(owner, id);
+        }
+      }
+      _saved = const [];
+      if (owner != null && friends.isNotEmpty) {
+        _ref.read(directHistoryProvider).refreshLabels(owner, friends);
+      }
       _listRead = true;
       friendsFailed = false;
       // The BE already returns rows ordered by Friendship.updatedAt DESC
@@ -301,7 +456,7 @@ class FriendProvider with ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('FriendProvider.fetchFriends error: $e');
-      if (!_isDisposed) {
+      if (!_isDisposed && version == _listVersion) {
         friendsFailed = true;
         notifyListeners();
       }
@@ -346,6 +501,20 @@ class FriendProvider with ChangeNotifier {
       if (res.statusCode != 200) {
         throw Exception('Chat preference refused (${res.statusCode})');
       }
+      if (!_isDisposed && _userId != null) {
+        _ref
+            .read(directHistoryProvider)
+            .refreshLabels(
+              _userId!,
+              friends
+                  .where(
+                    (row) =>
+                        (row['friendshipId'] ?? row['id'])?.toString() ==
+                        friendshipId,
+                  )
+                  .toList(),
+            );
+      }
     } catch (e) {
       final j = friends.indexWhere(
         (f) => (f['friendshipId'] ?? f['id'])?.toString() == friendshipId,
@@ -384,7 +553,10 @@ class FriendProvider with ChangeNotifier {
   /// The server confirmed a block or an unblock: the row says so at once, and
   /// the list is read again behind it.
   void markBlocked(int userId, bool blocked) {
-    if (blocked && !_isDisposed) {
+    if (_isDisposed) return;
+    _listVersion++;
+    discardOfflineList();
+    if (blocked) {
       final user = _userId;
       if (user != null) {
         _ref.read(directHistoryProvider).forgetPeer(user, '$userId');
@@ -394,6 +566,8 @@ class FriendProvider with ChangeNotifier {
     }
     final i = friends.indexWhere((row) => _personIdOf(row) == userId);
     if (i < 0) return;
+    final thread = (friends[i]['friendshipId'] ?? friends[i]['id'])?.toString();
+    if (thread != null) _threadAccess(thread, revoked: blocked);
     friends[i] = {...friends[i], 'blockedByMe': blocked};
     notifyListeners();
     fetchFriends();

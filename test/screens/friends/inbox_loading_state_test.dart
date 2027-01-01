@@ -19,6 +19,10 @@ class _LoadingFriends extends FriendProvider {
   }
 
   @override
+  List<Map<String, dynamic>> get offlineFriends => saved;
+  List<Map<String, dynamic>> saved = const [];
+
+  @override
   Future<void> refreshAll() async {}
   @override
   Future<void> fetchFriends() async {}
@@ -40,6 +44,33 @@ class _NeverGroups extends GroupListNotifier {
 }
 
 void main() {
+  testWidgets('stored texts appear before either network list has loaded', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          friendProvider.overrideWith(
+            (ref) => _LoadingFriends(ref)
+              ..saved = [
+                {'friendshipId': 'f1', 'friendId': 2, 'friendUsername': 'Ama'},
+              ],
+          ),
+          storyFeedProvider.overrideWith((ref) => _Feed()),
+          groupListProvider.overrideWith(() => _NeverGroups()),
+        ],
+        child: const MaterialApp(home: FriendsHubScreen()),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      find.byKey(const ValueKey('inbox_offline_friend_f1')),
+      findsOneWidget,
+    );
+    expect(find.byType(AzRiveLoader), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
     'the first load shows the loader and keeps its spinner fallback',
     (tester) async {

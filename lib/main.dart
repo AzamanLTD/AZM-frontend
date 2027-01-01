@@ -1222,6 +1222,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
         controller: _drawer,
         // The + launcher owns the screen while open: no drawer edge-drag.
         enabled: !_plus.isOpen,
+        transferPortrait: _selectedIndex == 0,
         drawer: const SettingsDrawer(),
         child: Scaffold(
           key: _scaffoldKey,

@@ -75,6 +75,7 @@ class GroupLatest {
   final String type; // TEXT | IMAGE | AUDIO | STICKER | SUSU_EVENT | ...
   final String content;
   final DateTime? createdAt;
+  final int? senderId;
   final String? senderUsername;
   final bool fromMe;
   final Set<int>? mentionedIds;
@@ -84,6 +85,7 @@ class GroupLatest {
     required this.type,
     required this.content,
     this.createdAt,
+    this.senderId,
     this.senderUsername,
     this.fromMe = false,
     this.mentionedIds,
@@ -115,6 +117,7 @@ class GroupLatest {
       type: disappearing ? InboxPreview.disappearingType : type,
       content: disappearing ? InboxPreview.disappearingLabel : content,
       createdAt: DateTime.tryParse(raw['createdAt']?.toString() ?? ''),
+      senderId: int.tryParse(sender ?? ''),
       senderUsername: PersonName.of({
         'displayName': raw['senderDisplayName'],
         'username': raw['senderUsername'],
@@ -156,6 +159,37 @@ class GroupSummary {
   /// did not say (an older one).
   final GroupLatest? latest;
 
+  /// Most recent distinct writers, newest first. No message text is retained.
+  final List<int> recentSenderIds;
+
+  static List<int> _senderIds(Object? ids) {
+    if (ids is! List) return const [];
+    return ids
+        .map((value) => int.tryParse(value.toString()))
+        .whereType<int>()
+        .where((id) => id > 0)
+        .toSet()
+        .take(3)
+        .toList(growable: false);
+  }
+
+  List<int> withSender(GroupLatest? message) {
+    final id = message?.senderId;
+    if (id == null ||
+        id <= 0 ||
+        message == null ||
+        const {
+          'SUSU_EVENT',
+          'SYSTEM',
+          'GROUP_EVENT',
+          InboxPreview.disappearingType,
+        }.contains(message.type) ||
+        !members.any((m) => m.userId == id && m.removedAt == null)) {
+      return recentSenderIds;
+    }
+    return <int>{id, ...recentSenderIds}.take(3).toList(growable: false);
+  }
+
   /// Messages this member has not read. Null when the server did not say.
   final int? unread;
 
@@ -175,6 +209,7 @@ class GroupSummary {
     this.muted = false,
     this.archived = false,
     this.latest,
+    this.recentSenderIds = const [],
     this.unread,
   });
 
@@ -199,6 +234,7 @@ class GroupSummary {
     muted: muted ?? this.muted,
     archived: archived ?? this.archived,
     latest: latest ?? this.latest,
+    recentSenderIds: withSender(latest),
     unread: unread ?? this.unread,
   );
 
@@ -220,34 +256,40 @@ class GroupSummary {
       if (m.removedAt == null) m,
   ];
 
-  factory GroupSummary.fromJson(Map<String, dynamic> j) => GroupSummary(
-    id: j['id']?.toString() ?? '',
-    name: j['name']?.toString() ?? 'Group',
-    description: j['description']?.toString(),
-    avatarUrl: j['avatarUrl']?.toString(),
-    createdById: (j['createdById'] as num?)?.toInt(),
-    status: j['status']?.toString() ?? 'ACTIVE',
-    susuGroupId: j['susuGroupId']?.toString(),
-    susuStatus: j['susuGroup']?['status']?.toString(),
-    initiationDeadline: j['susuGroup']?['initiationDeadline'] != null
-        ? DateTime.tryParse(j['susuGroup']['initiationDeadline'].toString())
-        : null,
-    members: (j['members'] as List<dynamic>? ?? const [])
-        .map((m) => GroupMember.fromJson(m))
-        .toList(),
-    formerNames: {
-      for (final m in j['formerMembers'] as List<dynamic>? ?? const [])
-        if (m['userId'] is num && PersonName.of(m['user']) != null)
-          (m['userId'] as num).toInt(): PersonName.of(m['user'])!,
-    },
-    updatedAt: j['updatedAt'] != null
-        ? DateTime.tryParse(j['updatedAt'].toString()) ?? DateTime.now()
-        : DateTime.now(),
-    muted: j['muted'] == true,
-    archived: j['archived'] == true,
-    latest: GroupLatest.parse(j['latestMessage']),
-    unread: (j['unreadCount'] as num?)?.toInt(),
-  );
+  factory GroupSummary.fromJson(Map<String, dynamic> j) {
+    final summary = GroupSummary(
+      id: j['id']?.toString() ?? '',
+      name: j['name']?.toString() ?? 'Group',
+      description: j['description']?.toString(),
+      avatarUrl: j['avatarUrl']?.toString(),
+      createdById: (j['createdById'] as num?)?.toInt(),
+      status: j['status']?.toString() ?? 'ACTIVE',
+      susuGroupId: j['susuGroupId']?.toString(),
+      susuStatus: j['susuGroup']?['status']?.toString(),
+      initiationDeadline: j['susuGroup']?['initiationDeadline'] != null
+          ? DateTime.tryParse(j['susuGroup']['initiationDeadline'].toString())
+          : null,
+      members: (j['members'] as List<dynamic>? ?? const [])
+          .map((m) => GroupMember.fromJson(m))
+          .toList(),
+      formerNames: {
+        for (final m in j['formerMembers'] as List<dynamic>? ?? const [])
+          if (m['userId'] is num && PersonName.of(m['user']) != null)
+            (m['userId'] as num).toInt(): PersonName.of(m['user'])!,
+      },
+      updatedAt: j['updatedAt'] != null
+          ? DateTime.tryParse(j['updatedAt'].toString()) ?? DateTime.now()
+          : DateTime.now(),
+      muted: j['muted'] == true,
+      archived: j['archived'] == true,
+      latest: GroupLatest.parse(j['latestMessage']),
+      recentSenderIds: _senderIds(j['recentSenderIds']),
+      unread: (j['unreadCount'] as num?)?.toInt(),
+    );
+    return j.containsKey('recentSenderIds')
+        ? summary
+        : summary.copyWith(latest: summary.latest);
+  }
 }
 
 // ── Providers ─────────────────────────────────────────────────────────────

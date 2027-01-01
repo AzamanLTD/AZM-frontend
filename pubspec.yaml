@@ -22,6 +22,8 @@ dependencies:
   # API Requests & Success Animations
   http: ^1.6.0
 
+  sqflite: ^2.4.3
+
   # r40 E2EE v2 client protocol (pure Dart: X25519, Ed25519, ChaCha20-Poly1305,
   # BLAKE2b, HKDF) — byte-compatible with backend services/e2eeService.js.
   cryptography: ^2.9.0
@@ -188,6 +190,9 @@ dependencies:
   sign_in_with_apple: ^8.2.0
   sensors_plus: ^7.1.1
 dev_dependencies:
+  # Host tests use the bundled Windows SQLite library without native build hooks.
+  sqflite_common_ffi: 2.3.6
+  sqlite3: ^2.9.4
   flutter_test:
     sdk: flutter
   # The evidence suite builds package:file Files for the cache-manager

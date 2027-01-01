@@ -35,7 +35,7 @@ import 'package:azaman/config.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/send_money_screen.dart';
-import 'package:azaman/services/friend_service.dart';
+import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/services/recipient_discovery_service.dart';
 import 'package:azaman/widgets/home/money_route_guard.dart';
 import 'package:azaman/widgets/money_stage/money_stage.dart'
@@ -467,6 +467,7 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
   /// Removing a friend ends the chat and the money rail between you; it is
   /// confirmed first and never silent.
   Future<void> _confirmRemove(ChatProfileResponse profile) async {
+    final friends = ref.read(friendProvider);
     final name = profile.friend.name.isNotEmpty
         ? profile.friend.name
         : widget.fallbackUsername;
@@ -480,15 +481,14 @@ class _ChatProfileScreenState extends ConsumerState<ChatProfileScreen>
       destructive: true,
     );
     if (ok != true || !mounted) return;
-    final token = ref.read(authProvider).user?.token;
-    if (token == null) return;
+    if (!identical(friends, ref.read(friendProvider))) return;
     bool removed = false;
     try {
-      removed = await FriendService().removeFriend(widget.friendshipId, token);
+      removed = await friends.removeFriend(widget.friendshipId);
     } catch (_) {
       removed = false;
     }
-    if (!mounted) return;
+    if (!mounted || !identical(friends, ref.read(friendProvider))) return;
     if (removed) {
       AzamanHaptics.confirm();
       Navigator.of(context).popUntil((r) => r.isFirst);

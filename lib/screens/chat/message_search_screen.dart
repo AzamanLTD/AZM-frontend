@@ -23,6 +23,7 @@ import 'package:azaman/widgets/doodles/az_doodle_wallpaper.dart';
 import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/az_search_field.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 class MessageSearchScreen extends ConsumerWidget {
@@ -139,44 +140,29 @@ class _SearchState extends ConsumerState<_Search> {
       doodles: DoodlePage.chat,
       upper: Padding(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        child: TextField(
-          controller: _controller,
-          autofocus: true,
-          enableSuggestions: false,
-          autocorrect: false,
-          enableIMEPersonalizedLearning: false,
-          onChanged: (_) => setState(() {}),
-          style: TextStyle(color: tone.upper.textPrimary),
-          decoration: InputDecoration(
-            hintText: 'Words in a message',
-            helperText: widget.loaded == null
-                ? null
-                : 'Only messages loaded on this phone',
-            hintStyle: TextStyle(color: tone.upper.textSecondary),
-            prefixIcon: Icon(
-              HugeIconsStroke.search01,
-              color: tone.upper.textSecondary,
-              size: 20,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AzSearchField(
+              tone: tone,
+              controller: _controller,
+              hint: 'Words in a message',
+              autofocus: true,
+              onChanged: (_) => setState(() {}),
             ),
-            suffixIcon: _controller.text.isEmpty
-                ? null
-                : IconButton(
-                    tooltip: 'Clear search',
-                    icon: Icon(
-                      HugeIconsStroke.cancel01,
-                      color: tone.upper.textPrimary,
-                      size: 20,
-                    ),
-                    onPressed: () => setState(_controller.clear),
+            if (widget.loaded != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Only messages loaded on this phone',
+                  style: TextStyle(
+                    color: tone.upper.textSecondary,
+                    fontSize: 13,
                   ),
-            filled: true,
-            fillColor: tone.chipFill,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-          ),
-          textInputAction: TextInputAction.search,
+                  textAlign: TextAlign.center,
+                ),
+              ),
+          ],
         ),
       ),
       body: _results(tone.lower),

@@ -39,6 +39,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+import 'package:azaman/widgets/settings/drawer_portrait.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/demo/demo_overlay.dart';
 import 'package:azaman/launch/launch_edition.dart';
@@ -304,11 +305,14 @@ class _Header extends StatelessWidget {
               child: GestureDetector(
                 key: const ValueKey('profile_hero_avatar'),
                 onTap: onOpenProfile,
-                child: _Avatar(
-                  colors: colors,
-                  user: user,
-                  username: username,
-                  size: 52,
+                child: DrawerPortrait(
+                  destination: true,
+                  child: _Avatar(
+                    colors: colors,
+                    user: user,
+                    username: username,
+                    size: 52,
+                  ),
                 ),
               ),
             ),

@@ -401,6 +401,11 @@ void main() {
       server.directMode = mode;
       await open(tester, directSearch);
       expect(find.text('Only messages loaded on this phone'), findsOneWidget);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.decoration!.focusedBorder, InputBorder.none);
+      expect(field.enableIMEPersonalizedLearning, isFalse);
+      expect(field.enableSuggestions, isFalse);
+      expect(field.autocorrect, isFalse);
       await tester.enterText(find.byType(TextField), 'message 230');
       await settle(tester);
       expect(find.byKey(const ValueKey('found-m230')), findsOneWidget);
@@ -471,6 +476,11 @@ void main() {
         tester.widget<TextField>(find.byType(TextField)).controller!.text,
         isEmpty,
       );
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.decoration!.focusedBorder, InputBorder.none);
+      expect(field.enableIMEPersonalizedLearning, isFalse);
+      expect(field.enableSuggestions, isFalse);
+      expect(field.autocorrect, isFalse);
       await tester.enterText(find.byType(TextField), 'message 230');
       await settle(tester);
       expect(find.byKey(const ValueKey('found-m230')), findsOneWidget);

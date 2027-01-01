@@ -9,7 +9,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import java.util.TimeZone
+import kotlin.concurrent.thread
 
 // A fragment activity, because the phone's fingerprint sheet opens over no other
 // kind: with a plain FlutterActivity every request for it failed unseen.
@@ -43,6 +45,7 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "previousExitCategory" -> PreviousAppExit.read(applicationContext, result)
                     "chatPdfPreview" -> ChatPdfPreview.draw(applicationContext, call.arguments, result)
+                    "chatHistoryDirectory" -> chatHistoryDirectory(result)
                     "sentSoundHint" -> result.success(incoming.sentSoundHint())
                     "useNewAlertsChannel" -> result.success(incoming.useNewChannel())
                     "clearDeliveredChatAlerts" -> {
@@ -77,6 +80,30 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
         readText = ReadTextChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    // Keep the database and any SQLite journals together on this device.
+    // A missing or redirected folder must never fall back to ordinary storage.
+    private fun chatHistoryDirectory(result: MethodChannel.Result) {
+        val app = applicationContext
+        thread(name = "chat-history-directory", isDaemon = true) {
+            val path = try {
+                val root = app.noBackupFilesDir.canonicalFile
+                val folder = File(root, "chat_history")
+                if ((folder.mkdir() || folder.isDirectory) && folder.canonicalFile == folder) {
+                    folder.absolutePath
+                } else null
+            } catch (_: Exception) {
+                null
+            }
+            runOnUiThread {
+                if (path == null) {
+                    result.error("CHAT_LOCKED", "Chat storage unavailable.", null)
+                } else {
+                    result.success(path)
+                }
+            }
+        }
     }
 
     private fun clearDeliveredChats(arguments: Any?) {

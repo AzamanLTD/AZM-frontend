@@ -492,6 +492,7 @@ Widget _swiping({
   return AzSwipeRow(
     key: ValueKey('notification-swipe-row-$id'),
     rowId: id,
+    claimOnDragStart: true,
     endCommitLimit: quickClear && plan.end.length == 1 ? 112 : null,
     openRow: openRow,
     closeKeyPrefix: 'notification_swipe_close_',

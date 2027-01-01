@@ -1,5 +1,7 @@
 // Opening a chat again. What it showed when it was left is there in the first
 // frame, and the server's answer then takes its place.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:azaman/models/chat_message.dart';
 import 'package:azaman/models/user_model.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/friend_provider.dart';
+import 'package:azaman/services/direct_history.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/services/recent_chats.dart';
@@ -39,9 +43,12 @@ void main() {
 
   late ProviderContainer app;
   final screen = GlobalKey<NavigatorState>();
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {DirectHistory? history}) async {
     app = ProviderContainer(
-      overrides: [authProvider.overrideWith((ref) => SignedInMember())],
+      overrides: [
+        authProvider.overrideWith((ref) => SignedInMember()),
+        if (history != null) directHistoryProvider.overrideWithValue(history),
+      ],
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -81,6 +88,69 @@ void main() {
   int reads() => server.requests
       .where((r) => r.contains('/friends/chat/f1/messages'))
       .length;
+
+  testWidgets(
+    'a slow local read has no spinner until the phone confirms an empty history',
+    (t) async {
+      final local = _HeldHistory();
+      final gate = Completer<void>();
+      server.holdHistoryResponse = gate.future;
+      await start(t, history: local);
+      app.read(friendProvider).friends = [
+        {
+          'friendshipId': 'f1',
+          'friend': {'id': friend},
+          'blockedByMe': false,
+        },
+      ];
+      open();
+      await settle(t);
+      expect(find.byType(AzTurning), findsNothing);
+      local.result.complete([]);
+      await settle(t);
+      expect(find.byType(AzTurning), findsOneWidget);
+      gate.complete();
+      await settle(t);
+      expect(text('Message 40'), findsOneWidget);
+      await end(t);
+    },
+  );
+
+  testWidgets(
+    'a cold opening reads the phone before a delayed server and never waits on a spinner',
+    (tester) async {
+      final kept = <String, String>{};
+      await start(tester);
+      useSecureStorage(kept);
+      app.read(friendProvider).friends = [
+        {
+          'friendshipId': 'f1',
+          'friend': {'id': friend},
+          'blockedByMe': false,
+        },
+      ];
+      await app.read(directHistoryProvider).save('$me', 'f1', '$friend', [
+        ChatMessage.fromJson(row(39), myUserId: '$me'),
+      ]);
+      expect(
+        await app.read(directHistoryProvider).restore('$me', 'f1', '$friend'),
+        hasLength(1),
+      );
+      final gate = Completer<void>();
+      server.holdHistoryResponse = gate.future;
+      open();
+      await settle(tester);
+      expect(reads(), 1);
+      expect(text('Message 39'), findsOneWidget);
+      expect(find.byType(AzTurning), findsNothing);
+      expect(text('Message 40'), findsNothing);
+      gate.complete();
+      await settle(tester);
+      expect(text('Message 40'), findsOneWidget);
+      expect(text('Message 39'), findsOneWidget);
+      await end(tester);
+    },
+  );
 
   testWidgets('one opening reads the chat once', (tester) async {
     await start(tester);
@@ -188,4 +258,11 @@ class _Somebody extends AuthProvider {
     _now = _person(id);
     notifyListeners();
   }
+}
+
+class _HeldHistory extends DirectHistory {
+  final result = Completer<List<ChatMessage>>();
+  @override
+  Future<List<ChatMessage>> restore(String user, String thread, String peer) =>
+      result.future;
 }

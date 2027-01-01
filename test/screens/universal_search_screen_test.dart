@@ -119,7 +119,15 @@ void main() {
     expect(find.text('Nothing found for "zzzz"'), findsOneWidget);
     expect(find.textContaining('Chats, settings, pages'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('search-clear')));
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('search-field')),
+    );
+    expect(field.decoration!.focusedBorder, InputBorder.none);
+    expect(field.decoration!.enabledBorder, InputBorder.none);
+    expect(field.enableIMEPersonalizedLearning, isFalse);
+    final clear = find.byKey(const ValueKey('search-clear'));
+    expect(tester.getSize(clear).shortestSide, greaterThanOrEqualTo(48));
+    await tester.tap(clear);
     await tester.pump();
     expect(find.text('Jump to'), findsOneWidget);
   });

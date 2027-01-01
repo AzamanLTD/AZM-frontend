@@ -6,7 +6,7 @@ import unittest
 import warnings
 import zipfile
 
-from tool.ci.check_chat_sounds import check, validate_clip
+from tool.ci.check_chat_sounds import check, check_ios, validate_clip
 
 ROOT = Path(__file__).resolve().parents[2]
 CUES = {key: (ROOT / f"assets/audio/{key}.wav").read_bytes()
@@ -34,6 +34,21 @@ class DeliveryTest(unittest.TestCase):
             if native:
                 package.writestr(prefix + "res/x.wav", CUES["incoming"])
         return file
+
+    def test_ios_requires_the_received_sound_in_the_bundle_root(self):
+        with TemporaryDirectory() as tmp:
+            app = Path(tmp) / "Runner.app"
+            flutter = app / "Frameworks/App.framework/flutter_assets/assets/audio"
+            flutter.mkdir(parents=True)
+            (flutter / "incoming.wav").write_bytes(CUES["incoming"])
+            native = app / "azaman_incoming.wav"
+            with self.assertRaisesRegex(ValueError, "iOS notification"):
+                check_ios(app, ROOT)
+            native.write_bytes(CUES["sent"])
+            with self.assertRaisesRegex(ValueError, "iOS notification"):
+                check_ios(app, ROOT)
+            native.write_bytes(CUES["incoming"])
+            check_ios(app, ROOT)
 
     def test_both_android_formats_accept_renamed_native_file(self):
         for bundle in (False, True):

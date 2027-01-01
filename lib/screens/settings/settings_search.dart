@@ -7,6 +7,7 @@ import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/az_search_field.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 
 /// Opens the search. Not a text field itself, so the page keeps one scroll.
@@ -90,42 +91,35 @@ class _SearchSheet extends ConsumerStatefulWidget {
 }
 
 class _SearchSheetState extends ConsumerState<_SearchSheet> {
-  String _query = '';
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = widget.tone.upper;
-    final look = SettingsLook.of(widget.tone);
+
     final results = [
       for (final d in SettingsDestination.values)
-        if (d.matches(_query) && ref.watch(settingsOfferedProvider(d))) d,
+        if (d.matches(_controller.text) &&
+            ref.watch(settingsOfferedProvider(d)))
+          d,
     ];
     return ListView(
       controller: widget.controller,
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
       children: [
-        TextField(
-          key: const ValueKey('settings-search-field'),
+        AzSearchField(
+          fieldKey: const ValueKey('settings-search-field'),
           autofocus: true,
-          onChanged: (v) => setState(() => _query = v),
-          style: TextStyle(color: colors.textPrimary, fontSize: 16),
-          cursorColor: colors.textPrimary,
-          decoration: InputDecoration(
-            hintText: 'Search settings',
-            hintStyle: TextStyle(color: look.upperQuietInk),
-            prefixIcon: Icon(
-              HugeIconsStroke.search01,
-              color: look.upperQuietInk,
-              size: 20,
-            ),
-            filled: true,
-            fillColor: widget.tone.chipFill,
-            contentPadding: const EdgeInsets.symmetric(vertical: 14),
-            border: const OutlineInputBorder(
-              borderRadius: BorderRadius.all(Radius.circular(24)),
-              borderSide: BorderSide.none,
-            ),
-          ),
+          tone: widget.tone,
+          controller: _controller,
+          hint: 'Search settings',
+          onChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: 8),
         if (results.isEmpty)

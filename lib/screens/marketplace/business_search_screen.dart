@@ -32,7 +32,9 @@ import 'package:azaman/widgets/business_card.dart';
 import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/widgets/az_loading.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
-import 'package:azaman/widgets/az_icon_tap.dart';
+import 'package:azaman/widgets/az_search_field.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'package:azaman/providers/auth_provider.dart';
 
 enum _Sort { topRated, mostPopular, newest }
 
@@ -73,20 +75,25 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
   List<String> _recentSearches = [];
   bool _hasSearched = false;
 
-  static const _kRecentKey = 'recent_biz_searches';
+  late String _recentKey;
+  int _scope = 0;
+  String _keyFor(String? id) => id == null
+      ? 'recent_biz_searches:v2:guest'
+      : 'recent_biz_searches:v2:member:$id';
   static const _kMaxRecent = 8;
 
   @override
   void initState() {
     super.initState();
     _scrollCtrl.addListener(_onScroll);
+    _recentKey = _keyFor(ref.read(authProvider).user?.id);
     _loadRecents();
     final words = widget.words?.trim() ?? '';
     if (words.isNotEmpty) {
       _searchCtrl.text = words;
       _hasSearched = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _pickRecent(words);
+        if (mounted && _scope == 0) _pickRecent(words);
       });
     }
   }
@@ -101,26 +108,32 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
   }
 
   Future<void> _loadRecents() async {
+    // Never assign unowned legacy history to the next person signing in.
+    final scope = _scope;
     final prefs = await SharedPreferences.getInstance();
-    final list = prefs.getStringList(_kRecentKey) ?? [];
-    if (mounted) setState(() => _recentSearches = list);
+    if (!mounted || scope != _scope) return;
+    final list = prefs.getStringList(_recentKey) ?? [];
+    setState(() => _recentSearches = list);
   }
 
   Future<void> _saveRecent(String query) async {
     if (query.trim().isEmpty) return;
+    final scope = _scope;
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted || scope != _scope) return;
     final list = [
       query,
       ..._recentSearches.where((s) => s != query),
     ].take(_kMaxRecent).toList();
-    await prefs.setStringList(_kRecentKey, list);
-    if (mounted) setState(() => _recentSearches = list);
+    setState(() => _recentSearches = list);
+    await prefs.setStringList(_recentKey, list);
   }
 
   Future<void> _clearRecents() async {
+    final key = _recentKey;
+    setState(() => _recentSearches = []);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kRecentKey);
-    if (mounted) setState(() => _recentSearches = []);
+    await prefs.remove(key);
   }
 
   void _onScroll() {
@@ -140,7 +153,8 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
   }
 
   void _fire({String? override}) {
-    final q = override ?? _searchCtrl.text.trim();
+    _debounce?.cancel();
+    final q = (override ?? _searchCtrl.text).trim();
     if (q.isNotEmpty) _saveRecent(q);
     setState(() => _hasSearched = q.isNotEmpty);
     final cat = _categoryIndex == 0
@@ -200,6 +214,17 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
   @override
   Widget build(BuildContext context) {
     final colors = ref.watch(themeProvider).colors;
+    ref.listen(authProvider.select((a) => a.user?.id), (_, id) {
+      _scope++;
+      _recentKey = _keyFor(id);
+      _debounce?.cancel();
+      _searchCtrl.clear();
+      setState(() {
+        _recentSearches = [];
+        _hasSearched = false;
+      });
+      _loadRecents();
+    });
     final state = ref.watch(businessSearchProvider);
     return Scaffold(
       backgroundColor: colors.background,
@@ -221,6 +246,7 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
   }
 
   Widget _searchBar(AzamanColors colors) {
+    final tone = AzTwoTone.of(ref.watch(themeProvider));
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
       child: Row(
@@ -235,53 +261,16 @@ class _BusinessSearchScreenState extends ConsumerState<BusinessSearchScreen> {
             onPressed: () => Navigator.maybePop(context),
           ),
           Expanded(
-            child: SizedBox(
-              height: math.max(
-                48.0,
-                MediaQuery.textScalerOf(context).scale(15) * 1.5 + 12,
-              ),
-              child: TextField(
+            child: ValueListenableBuilder<TextEditingValue>(
+              valueListenable: _searchCtrl,
+              builder: (_, value, child) => AzSearchField(
+                tone: tone,
                 controller: _searchCtrl,
                 focusNode: _focusNode,
                 autofocus: widget.words == null,
+                hint: 'Search businesses, services, products…',
                 onChanged: _onQueryChanged,
-                onSubmitted: (v) => _fire(override: v),
-                textInputAction: TextInputAction.search,
-                style: TextStyle(color: colors.textPrimary, fontSize: 15),
-                decoration: InputDecoration(
-                  hintText: 'Search businesses, services, products…',
-                  hintStyle: TextStyle(
-                    color: colors.textTertiary,
-                    fontSize: 14,
-                  ),
-                  prefixIcon: Icon(
-                    HugeIconsStroke.search01,
-                    size: 18,
-                    color: colors.textTertiary,
-                  ),
-                  suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? AzIconTap(
-                          label: 'Clear search',
-                          onTap: () {
-                            _searchCtrl.clear();
-                            setState(() => _hasSearched = false);
-                          },
-                          child: Icon(
-                            HugeIconsStroke.cancelCircle,
-                            size: 18,
-                            color: colors.textTertiary,
-                          ),
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: colors.card,
-                  isDense: true,
-                  contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
+                onSubmitted: (value) => _fire(override: value),
               ),
             ),
           ),

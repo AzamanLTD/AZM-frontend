@@ -42,10 +42,12 @@ final class ChatPdfPreviewTests: XCTestCase {
 
 final class ChatStorageTests: XCTestCase {
   func testScope() {
-    for key in ["azm.chat.outbox", "azm.chat.direct.v1", "az.friend.device.1.7", "az.friend.device.1.7.inbox"] {
+    for key in ["azm.chat.outbox", "azm.chat.direct.v1", "azm.chat.history.key.v2",
+                "az.friend.device.1.7", "az.friend.device.1.7.inbox"] {
       XCTAssertTrue(ChatStorage.accepts(key))
     }
-    for key in ["", "azm.chat.direct", "azm.chat.direct.v1.other", "az.friend.device.1.", "az.friend.device.1.07", "az.friend.device.1.-1",
+    for key in ["", "azm.chat.history.key", "azm.chat.history.key.v2.other", "azm.chat.direct",
+                "azm.chat.direct.v1.other", "az.friend.device.1.", "az.friend.device.1.07", "az.friend.device.1.-1",
                 "az.friend.device.1.0", "az.friend.device.1.7.inbox.other", "token", "azm.chat.outbox.1"] {
       XCTAssertFalse(ChatStorage.accepts(key))
     }
@@ -74,8 +76,27 @@ final class ChatStorageTests: XCTestCase {
     checkKeyUpgrade("az.friend.device.1.101")
   }
 
+  func testProtectsHistoryDirectoryAndRefusesRedirects() throws {
+    let files = FileManager.default
+    let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try files.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? files.removeItem(at: root) }
+    let folder = try XCTUnwrap(ChatStorage.historyDirectory(under: root))
+    XCTAssertEqual(folder.lastPathComponent, "chat_history")
+    XCTAssertEqual(try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+    let journal = folder.appendingPathComponent("azaman_history_v2.db-wal")
+    let bytes = Data([1, 2, 3])
+    try bytes.write(to: journal)
+    XCTAssertEqual(ChatStorage.historyDirectory(under: root), folder)
+    XCTAssertEqual(try Data(contentsOf: journal), bytes)
+    try files.removeItem(at: folder)
+    try files.createSymbolicLink(at: folder, withDestinationURL: root)
+    XCTAssertNil(ChatStorage.historyDirectory(under: root))
+  }
+
   func testKeepsExistingDirectHistoryOnThisDevice() {
     checkKeyUpgrade("azm.chat.direct.v1")
+    checkKeyUpgrade("azm.chat.history.key.v2")
   }
 
   private func checkKeyUpgrade(_ key: String) {

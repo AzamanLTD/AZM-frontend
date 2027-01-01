@@ -1,7 +1,9 @@
 package com.azaman.app
 
 import android.app.Activity
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -14,7 +16,12 @@ internal class IncomingAlert(private val activity: Activity) {
     private var player: MediaPlayer? = null
 
     fun useNewChannel(): Boolean = try {
-        chooseChannel()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            false
+        } else {
+            val manager = activity.getSystemService(NotificationManager::class.java)
+            manager != null && (manager.getNotificationChannel(CURRENT) != null || mayCreate(manager))
+        }
     } catch (_: Exception) {
         false
     }
@@ -41,22 +48,6 @@ internal class IncomingAlert(private val activity: Activity) {
         } catch (_: RuntimeException) {
             null
         }
-    }
-
-    private fun chooseChannel(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
-        val manager = activity.getSystemService(NotificationManager::class.java) ?: return false
-        if (manager.getNotificationChannel(CURRENT) != null) return true
-        val old = manager.getNotificationChannel(LEGACY) ?: return true
-        // Earlier Android releases cannot distinguish choosing the default
-        // ringtone from never having customized this channel. Leave it alone.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
-        return manager.areNotificationsEnabled() &&
-            !old.hasUserSetImportance() && !old.hasUserSetSound() &&
-            old.importance == NotificationManager.IMPORTANCE_HIGH &&
-            old.sound == Settings.System.DEFAULT_NOTIFICATION_URI &&
-            old.shouldVibrate() && old.vibrationPattern == null &&
-            !old.shouldShowLights() && old.canShowBadge() && !old.canBypassDnd()
     }
 
     private fun allowedSound(): Uri? {
@@ -117,8 +108,50 @@ internal class IncomingAlert(private val activity: Activity) {
         player = null
     }
 
-    private companion object {
-        const val LEGACY = "azaman_alerts"
-        const val CURRENT = "azaman_alerts_v2"
+    companion object {
+        // FCM can start the process without creating MainActivity. Prepare
+        // the same channel as Flutter before Firebase displays its alert.
+        // Never replace a channel or reset the phone owner's preferences.
+        fun prepareBackgroundChannel(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            try {
+                val manager = context.getSystemService(NotificationManager::class.java) ?: return
+                if (manager.getNotificationChannel(CURRENT) != null) return
+                if (!mayCreate(manager)) return
+                val channel = NotificationChannel(
+                    CURRENT, "Azaman notifications", NotificationManager.IMPORTANCE_HIGH
+                ).apply {
+                    description = "Messages, orders and payments"
+                    enableVibration(true)
+                    setSound(
+                        Uri.parse("android.resource://${context.packageName}/raw/azaman_incoming"),
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
+                }
+                manager.createNotificationChannel(channel)
+            } catch (_: RuntimeException) {
+                // The regular Flutter startup will retry when the app opens.
+            }
+        }
+
+        private fun mayCreate(manager: NotificationManager): Boolean {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+            val old = manager.getNotificationChannel(LEGACY) ?: return true
+            // Earlier Android releases cannot distinguish choosing the default
+            // ringtone from never having customized this channel. Leave it alone.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+            return manager.areNotificationsEnabled() &&
+                !old.hasUserSetImportance() && !old.hasUserSetSound() &&
+                old.importance == NotificationManager.IMPORTANCE_HIGH &&
+                old.sound == Settings.System.DEFAULT_NOTIFICATION_URI &&
+                old.shouldVibrate() && old.vibrationPattern == null &&
+                !old.shouldShowLights() && old.canShowBadge() && !old.canBypassDnd()
+        }
+
+        private const val LEGACY = "azaman_alerts"
+        private const val CURRENT = "azaman_alerts_v2"
     }
 }

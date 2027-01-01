@@ -51,6 +51,21 @@ import UserNotifications
           let ok = ChatStorage.protectFolder(create: true)
           DispatchQueue.main.async { result(ok) }
         }
+      case "chatHistoryDirectory":
+        guard UIApplication.shared.isProtectedDataAvailable else {
+          result(FlutterError(code: "CHAT_LOCKED", message: "Chat storage unavailable.", details: nil))
+          return
+        }
+        ChatStorage.queue.async {
+          let path = ChatStorage.historyDirectory()?.path
+          DispatchQueue.main.async {
+            if let path = path, UIApplication.shared.isProtectedDataAvailable {
+              result(path)
+            } else {
+              result(FlutterError(code: "CHAT_LOCKED", message: "Chat storage unavailable.", details: nil))
+            }
+          }
+        }
       case "saveChatKey":
         guard UIApplication.shared.isProtectedDataAvailable,
               let request = call.arguments as? [String: String], let key = request["key"],
@@ -174,28 +189,41 @@ enum ChatStorage {
   static let queue = DispatchQueue(label: "com.azaman.app.chat-storage", qos: .userInitiated)
 
   static func protectFolder(create: Bool, under root: URL? = nil) -> Bool {
+    return protectedDirectory("chat_outbox", create: create, under: root) != nil
+  }
+
+  // Exclude the directory before SQLite opens it, including any future
+  // rollback journals, shared memory and write-ahead logs.
+  static func historyDirectory(under root: URL? = nil) -> URL? {
+    return protectedDirectory("chat_history", create: true, under: root)
+  }
+
+  private static func protectedDirectory(_ name: String, create: Bool, under root: URL?) -> URL? {
     let files = FileManager.default
     do {
       let base = try root ?? files.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                appropriateFor: nil, create: create)
-      var folder = base.appendingPathComponent("chat_outbox", isDirectory: true)
+      var folder = base.appendingPathComponent(name, isDirectory: true)
       if create && !files.fileExists(atPath: folder.path) {
         try files.createDirectory(at: folder, withIntermediateDirectories: false)
       }
       let type = try folder.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
-      guard type.isDirectory == true, type.isSymbolicLink == false else { return false }
+      guard type.isDirectory == true, type.isSymbolicLink == false else { return nil }
       var flags = URLResourceValues()
       flags.isExcludedFromBackup = true
       try folder.setResourceValues(flags)
       folder.removeAllCachedResourceValues()
-      return try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true
+      guard try folder.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true else {
+        return nil
+      }
+      return folder
     } catch {
-      return false
+      return nil
     }
   }
 
   static func accepts(_ key: String) -> Bool {
-    if key == "azm.chat.outbox" || key == historyKey { return true }
+    if key == "azm.chat.outbox" || key == historyKey || key == "azm.chat.history.key.v2" { return true }
     let prefix = "az.friend.device.1."
     guard key.hasPrefix(prefix) else { return false }
     let suffix = String(key.dropFirst(prefix.count))

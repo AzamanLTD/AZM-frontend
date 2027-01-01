@@ -1138,7 +1138,10 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                   child: Stack(
                     children: [
                       Positioned.fill(
-                        child: chatState.isLoading && chatState.messages.isEmpty
+                        child:
+                            chatState.readingPhone && chatState.messages.isEmpty
+                            ? const SizedBox.expand()
+                            : chatState.isLoading && chatState.messages.isEmpty
                             ? Center(
                                 child: AzTurning(
                                   size: 28,

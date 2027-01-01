@@ -77,6 +77,25 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(seen, [[labs], [router], [audit], ["first", "middle", "last"]])
         self.assertCountEqual(self.output.read_text().splitlines(), files)
 
+    def test_linux_shutdown_suites_run_separately_without_losing_neighbors(self):
+        isolated = [
+            "test/friend_device_test.dart",
+            "test/goldens/chat/ticket_detail_goldens_test.dart",
+            "test/hotel_room_type_quote_test.dart",
+        ]
+        files = ["before", isolated[0], "between", *isolated[1:], "after"]
+        seen = []
+
+        def collect(batch, report):
+            seen.append(batch)
+            report.write_text("\n".join(batch))
+            return "passed"
+
+        with patch.object(runner, "attempt", side_effect=collect):
+            runner.run(files, self.output)
+        self.assertEqual(seen, [[path] for path in isolated] + [["before", "between", "after"]])
+        self.assertCountEqual(self.output.read_text().splitlines(), files)
+
     def test_failure_is_not_retried_and_stale_report_is_removed(self):
         self.output.write_text("old")
         with patch.object(runner, "attempt", return_value="failed") as attempt:
@@ -126,6 +145,42 @@ class CoverageTest(unittest.TestCase):
             runner.run(["a", "b", "c"], self.output)
         self.assertEqual(seen, [["a", "b", "c"], ["c"], ["a", "b"], ["b"], ["a"]])
         self.assertCountEqual(self.output.read_text().splitlines(), ["a", "b", "c"])
+
+    def test_late_native_failure_replays_in_shorter_processes_without_losing_coverage(self):
+        files = [str(i) for i in range(32)]
+        seen = []
+
+        def collect(batch, report):
+            seen.append(batch)
+            self.assertFalse(report.exists())
+            if len(batch) > 20:
+                report.write_text("partial")
+                return ("teardown", batch[19])
+            report.write_text("\n".join(batch))
+            return "passed"
+
+        with patch.object(runner, "attempt", side_effect=collect), patch("builtins.print"):
+            runner.run(files, self.output)
+        self.assertEqual(seen[:2], [files, ["19"]])
+        self.assertEqual([len(group) for group in seen[2:]], [12, 12, 7])
+        self.assertCountEqual(self.output.read_text().splitlines(), files)
+
+    def test_crashes_in_sibling_chunks_share_a_limit_and_discard_all_reports(self):
+        files = [str(i) for i in range(32)]
+        seen = []
+
+        def collect(batch, report):
+            seen.append(batch)
+            report.write_text("\n".join(batch))
+            if len(batch) >= 12:
+                return ("teardown", batch[0])
+            return "passed"
+
+        with patch.object(runner, "attempt", side_effect=collect), patch("builtins.print"):
+            with self.assertRaisesRegex(SystemExit, "Too many native teardown failures"):
+                runner.run(files, self.output)
+        self.assertEqual([len(group) for group in seen], [32, 1, 12, 1, 11, 12])
+        self.assertFalse(self.output.exists())
 
     def test_repeated_crash_third_crash_and_real_failures_stop_collection(self):
         first = ("teardown", "a")
