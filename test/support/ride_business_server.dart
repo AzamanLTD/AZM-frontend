@@ -101,6 +101,7 @@ Json unpaidSeat(
   'id': id,
   'bookingRef': 'RIDE-$id',
   'status': 'PENDING',
+  'payment': 'UNPAID',
   'trip': {
     'id': trip,
     'origin': 'Accra',
@@ -431,6 +432,33 @@ class RideServer extends BusinessServer {
         moved.add(parcel);
       }
       return yes({'trip': trip, 'parcels': moved, 'moved': moved.length});
+    }
+    if (path.startsWith('/transit/reservations/') &&
+        (path.endsWith('/confirm') || path.endsWith('/release'))) {
+      final release = path.endsWith('/release');
+      final paid = body['paid'] == true;
+      final booking = unpaid.singleWhere(
+        (entry) => entry['id'] == path.split('/')[3],
+      );
+      return yes({
+        'booking': {
+          'id': booking['id'],
+          'bookingRef': booking['bookingRef'],
+          'tripId': booking['trip']['id'],
+          'status': release
+              ? 'CANCELLED'
+              : booking['status'] == 'PENDING'
+              ? 'CONFIRMED'
+              : booking['status'],
+        },
+        if (release)
+          'released': true
+        else ...{
+          'confirmed': booking['status'] == 'PENDING',
+          'payment': paid ? 'PAID_DIRECT' : 'UNPAID',
+          'paymentRecorded': paid,
+        },
+      });
     }
     if (path == '/transit/counter/sales') return yes({'ticket': ticket}, 201);
     if (path.endsWith('/ticket/sms')) {

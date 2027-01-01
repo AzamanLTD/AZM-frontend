@@ -169,6 +169,32 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   group('what is shared', () {
+    test(
+      'only a public store code and stable tile id identify a collection',
+      () {
+        MarketplaceShare? make({
+          String bizId = 'BIZ-SHOP01',
+          String id = 'tile_1',
+          String title = 'Back to school',
+        }) => MarketplaceShare.collection(
+          bizId: bizId,
+          businessName: 'Mr. Price',
+          collectionId: id,
+          title: title,
+        );
+        final share = make()!;
+        expect(share.link, '$_link?collection=tile_1&v=1');
+        expect(share.title, 'Back to school');
+        expect(share.isProduct, isFalse);
+        expect(share.canAddToStory, isFalse);
+        expect(share.preview.url, share.link);
+        expect(make(title: 'A new title')!.link, share.link);
+        expect(make(title: '  '), isNull);
+        expect(make(bizId: 'internal'), isNull);
+        expect(make(id: 'tile&product=one'), isNull);
+        expect(make(id: ''), isNull);
+      },
+    );
     test('a product carries its cedi price, store and public link', () {
       final share = MarketplaceShare.product(_store(), _product())!;
       expect(share.title, 'Cotton Crew Tee');
@@ -332,6 +358,40 @@ void main() {
         'media': {'url': _productLink, 'type': 'LINK', 'linkPreview': preview},
       });
     });
+
+    test(
+      'collection links retain their version in direct and group chats',
+      () async {
+        final client = _Client();
+        final service = MarketplaceShareService(client);
+        final card = MarketplaceShare.collection(
+          bizId: 'BIZ-SHOP01',
+          businessName: 'Mr. Price',
+          collectionId: 'tile_7',
+          title: 'Back to school',
+        )!;
+        for (final chat in [_ama, _team]) {
+          expect(await service.send(card, chat), ShareSendResult.sent);
+        }
+        const url = '$_link?collection=tile_7&v=1';
+        expect(client.posts[0].$2, {
+          'messageType': 'LINK',
+          'content': url,
+          'mediaUrl': url,
+          'mediaType': 'LINK',
+          'linkPreview': card.preview.toJson(),
+        });
+        expect(client.posts[1].$2, {
+          'type': 'LINK',
+          'content': url,
+          'media': {
+            'url': url,
+            'type': 'LINK',
+            'linkPreview': card.preview.toJson(),
+          },
+        });
+      },
+    );
 
     test('a refusal, a lost answer and a missing ID are not "sent"', () async {
       Future<ShareSendResult> result(Future<http.Response> Function() answer) =>

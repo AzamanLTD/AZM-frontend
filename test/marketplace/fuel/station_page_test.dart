@@ -7,6 +7,7 @@ import 'package:azaman/models/business_models.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/services/business_service.dart';
 import 'package:azaman/work/fuel/fuel_station_data.dart';
+import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -123,6 +124,29 @@ String _status(WidgetTester tester) =>
     tester.widget<Text>(byKey('station-status')).data!;
 
 void main() {
+  testWidgets('a real station logo keeps one decode width through collapse', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      [_station('a'), _station('b')],
+      business: {'logoUrl': 'art:fuel:1'},
+      size: const Size(390, 690),
+    );
+    final image = find.descendant(
+      of: byKey('business-header-mark'),
+      matching: find.byType(AzamanNetworkImage),
+    );
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    expect(tester.widget<AzamanNetworkImage>(image).width, 78);
+    expect(tester.widget<AzamanNetworkImage>(image).requestWidth, 117);
+    scroll.jumpTo(scroll.position.maxScrollExtent);
+    await settle(tester);
+    expect(tester.widget<AzamanNetworkImage>(image).width, 36);
+    expect(tester.widget<AzamanNetworkImage>(image).requestWidth, 117);
+  });
   testWidgets(
     'the station keeps a single measurable mark as its banner becomes the return pill',
     (tester) async {

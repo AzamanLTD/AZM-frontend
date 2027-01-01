@@ -67,8 +67,16 @@ class _InlineLinkPreviewState extends State<InlineLinkPreview> {
           ? 'room'
           : target.queryParameters.containsKey('product')
           ? 'item'
+          : target.queryParameters.containsKey('collection')
+          ? 'collection'
           : 'store';
       _ownTitle = 'Preview $label';
+      return;
+    }
+    if (ours != null &&
+        ours.path.startsWith('/business/') &&
+        ours.queryParametersAll.containsKey('collection')) {
+      _ownTitle = 'Collection link unavailable';
       return;
     }
     // The card of an address that hides where it leads carries no words of

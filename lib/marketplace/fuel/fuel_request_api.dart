@@ -14,7 +14,12 @@ final fuelRequestApiProvider = Provider<FuelRequestApi>((ref) {
   final api = FuelRequestApi(
     ref.watch(apiClientProvider),
     userId: userId,
-    activeUser: () => ref.read(authProvider).user?.id,
+    // Keep the same attempt key across a transient loss of confirmation.
+    // Replacing the API here could make a retry look like a new request.
+    activeUser: () {
+      final auth = ref.read(authProvider);
+      return auth.sessionUnconfirmed ? null : auth.user?.id;
+    },
   );
   ref.onDispose(api.close);
   return api;
@@ -321,7 +326,13 @@ class FuelRequestApi {
       if (_attempts[order] == key) _attempts.remove(order);
       return answer;
     } on FuelRequestError catch (error) {
-      if (!error.uncertain && _attempts[order] == key) _attempts.remove(order);
+      // A session challenge after dispatch says nothing about whether
+      // the station received the request. Only retire a known refusal.
+      if (!error.uncertain &&
+          error.code != 'SESSION_CHANGED' &&
+          _attempts[order] == key) {
+        _attempts.remove(order);
+      }
       rethrow;
     }
   }

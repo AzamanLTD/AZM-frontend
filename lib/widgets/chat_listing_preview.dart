@@ -11,6 +11,12 @@ Future<bool> openChatListing(BuildContext context, Uri url) async {
   // tapped bubble while its preview is open. The conversation's route, not the
   // bubble, decides whether the store may still open.
   final router = GoRouter.maybeOf(context);
+  if (collectionTarget(url) != null) {
+    // The collection page is the live preview. A store preview would lose
+    // the specific selection and add an unnecessary second step.
+    router?.push(location);
+    return true;
+  }
   final product = chatProductRef(location);
   final open = product != null
       ? await showChatProductPreview(context, product)

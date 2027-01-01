@@ -28,6 +28,7 @@ import 'package:intl/intl.dart';
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_ride/vehicle_data.dart' show Vehicle;
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/providers/auth_provider.dart';
 
 DateTime? readTime(Object? v) => DateTime.tryParse('${v ?? ''}')?.toUtc();
 
@@ -302,12 +303,15 @@ class UnpaidSeats {
     required this.kept,
     required this.overdue,
     required this.proofWaits,
+    required this.status,
+    required this.explicitlyUnpaid,
     required this.mine,
     this.ref,
     this.leaves,
     this.who,
     this.note,
     this.owed,
+    this.fare,
     this.until,
     this.minutesLeft,
   });
@@ -324,6 +328,12 @@ class UnpaidSeats {
   /// What is still to pay, less what was received.
   final String? owed;
 
+  /// The legacy desk action records the whole fare. It cannot confirm a
+  /// remainder or safely release a seat with a payment already recorded.
+  final String? fare;
+  bool get wholeFareOutstanding =>
+      fare != null && owed == fare && (pesewasOf(fare) ?? 0) > 0;
+
   /// When the seats go back on sale. Null for seats kept until they are paid.
   final DateTime? until;
   final int? minutesLeft;
@@ -332,6 +342,7 @@ class UnpaidSeats {
 
   /// The passenger sent a payment to check; it is answered there.
   final bool proofWaits;
+  final String? status;
 
   /// Reserved by the person looking: somebody else has to answer.
   final bool mine;
@@ -350,8 +361,43 @@ class UnpaidSeats {
       : 'Back on sale at ${clock(until)}'
             '${minutesLeft == null ? '' : ', in ${lengthWords(minutesLeft)}'}';
 
+  /// An omitted payment or ownership flag cannot authorize a desk action.
+  final bool explicitlyUnpaid;
+  bool get canReviewPayment =>
+      explicitlyUnpaid &&
+      id.isNotEmpty &&
+      tripId.isNotEmpty &&
+      seats.isNotEmpty &&
+      !mine &&
+      !proofWaits &&
+      !overdue &&
+      wholeFareOutstanding &&
+      const {'PENDING', 'CONFIRMED', 'IN_PROGRESS'}.contains(status);
+
+  bool get canKeep => canReviewPayment && !kept && status == 'PENDING';
+  bool get canRelease => canReviewPayment && status != 'IN_PROGRESS';
+
+  bool samePaymentReview(UnpaidSeats other) =>
+      canReviewPayment &&
+      other.canReviewPayment &&
+      id == other.id &&
+      tripId == other.tripId &&
+      status == other.status &&
+      ref == other.ref &&
+      who == other.who &&
+      route == other.route &&
+      leaves == other.leaves &&
+      until == other.until &&
+      kept == other.kept &&
+      listEquals(seats, other.seats) &&
+      fare == other.fare;
+
   factory UnpaidSeats.fromJson(Json j) {
     final trip = readMap(j['trip']);
+    final fare = readCedis(j['amountGhs']);
+    final balance = readCedis(j['owedGhs']);
+    final total = pesewasOf(fare);
+    final remaining = pesewasOf(balance);
     return UnpaidSeats(
       id: readText(j['id']) ?? '',
       ref: readText(j['bookingRef']),
@@ -365,13 +411,22 @@ class UnpaidSeats {
       ],
       who: readText(readMap(j['passenger'])['name']),
       note: readText(j['customerNote']),
-      owed: readCedis(j['owedGhs'] ?? j['amountGhs']),
+      fare: fare,
+      owed: total != null && remaining != null && remaining <= total
+          ? balance
+          : null,
       until: readTime(j['heldUntil']),
       minutesLeft: readInt(j['minutesLeft']),
       kept: j['state'] == 'KEPT',
       overdue: j['overdue'] == true,
       proofWaits: j['paymentToCheck'] == true,
+      status: readText(j['status']),
       mine: j['yours'] == true,
+      explicitlyUnpaid:
+          j['payment'] == 'UNPAID' &&
+          j['paymentToCheck'] == false &&
+          j['yours'] == false &&
+          j['overdue'] == false,
     );
   }
 }
@@ -790,24 +845,79 @@ class TripApi {
 
   // ── Seats not paid yet ────────────────────────────────────────────────────
 
-  Future<List<UnpaidSeats>> unpaid() async {
-    final body = await _api.read('$_root/reservations?unpaid=true');
-    if (body['reservations'] is! List) {
+  Future<List<UnpaidSeats>> unpaid({String? tripId}) async {
+    if (tripId != null && tripId.trim().isEmpty) {
+      throw const FormatException('Choose a departure first.');
+    }
+    final scope = tripId == null
+        ? ''
+        : '&tripId=${Uri.encodeQueryComponent(tripId)}';
+    final body = await _api.read('$_root/reservations?unpaid=true$scope');
+    final rows = body['reservations'];
+    if (rows is! List ||
+        (body.containsKey('currency') && body['currency'] != 'GHS')) {
       throw const FormatException('The seats did not come.');
     }
-    return readList(body['reservations'], UnpaidSeats.fromJson);
+    final seats = readList(rows, UnpaidSeats.fromJson);
+    if (tripId != null &&
+        (seats.length != rows.length ||
+            seats.any((row) => row.tripId != tripId || row.id.isEmpty))) {
+      throw const FormatException(
+        'Check the departure and refresh the reservations.',
+      );
+    }
+    return seats;
   }
 
-  Future<void> paidHere(String id, String way) => _api.post(
-    '$_root/reservations/${inPath(id)}/confirm',
-    {'paid': true, 'method': way},
-  );
+  bool _matchesSeat(Json result, UnpaidSeats reviewed, String? status) {
+    final booking = readMap(result['booking']);
+    return booking['id'] == reviewed.id &&
+        booking['tripId'] == reviewed.tripId &&
+        readText(booking['bookingRef']) == reviewed.ref &&
+        booking['status'] == status;
+  }
 
-  Future<void> keepSeats(String id) =>
-      _api.post('$_root/reservations/${inPath(id)}/confirm', {'paid': false});
+  Future<void> paidHere(UnpaidSeats reviewed, String way) async {
+    final result = await _api.post(
+      '$_root/reservations/${inPath(reviewed.id)}/confirm',
+      {'paid': true, 'method': way},
+    );
+    final after = reviewed.status == 'PENDING' ? 'CONFIRMED' : reviewed.status;
+    if (!_matchesSeat(result, reviewed, after) ||
+        result['payment'] != 'PAID_DIRECT' ||
+        result['paymentRecorded'] != true) {
+      throw const FormatException(
+        'Check the reservation before recording payment again.',
+      );
+    }
+  }
 
-  Future<void> letGo(String id) =>
-      _api.post('$_root/reservations/${inPath(id)}/release');
+  Future<void> keepSeats(UnpaidSeats reviewed) async {
+    final result = await _api.post(
+      '$_root/reservations/${inPath(reviewed.id)}/confirm',
+      {'paid': false},
+    );
+    if (!_matchesSeat(result, reviewed, 'CONFIRMED') ||
+        result['payment'] != 'UNPAID' ||
+        result['paymentRecorded'] != false ||
+        result['confirmed'] != true) {
+      throw const FormatException(
+        'Check whether the seats were kept before trying again.',
+      );
+    }
+  }
+
+  Future<void> letGo(UnpaidSeats reviewed) async {
+    final result = await _api.post(
+      '$_root/reservations/${inPath(reviewed.id)}/release',
+    );
+    if (!_matchesSeat(result, reviewed, 'CANCELLED') ||
+        result['released'] != true) {
+      throw const FormatException(
+        'Check whether the seats were released before trying again.',
+      );
+    }
+  }
 
   // ── A ticket by SMS ───────────────────────────────────────────────────────
 
@@ -888,6 +998,12 @@ final routesProvider = FutureProvider.autoDispose
       (ref, id) => ref.watch(tripApiProvider(id)).routes(),
     );
 
+final tripUnpaidSeatsProvider = FutureProvider.autoDispose
+    .family<List<UnpaidSeats>, (String, String)>((ref, key) {
+      ref.watch(authProvider.select((session) => session.user?.id));
+      return ref.watch(tripApiProvider(key.$1)).unpaid(tripId: key.$2);
+    });
+
 final unpaidSeatsProvider = FutureProvider.autoDispose
     .family<List<UnpaidSeats>, String>(
       (ref, id) => ref.watch(tripApiProvider(id)).unpaid(),
@@ -901,6 +1017,7 @@ final smsWorksProvider = FutureProvider.autoDispose.family<bool, String>(
 void readTripsAgain(WidgetRef ref) {
   ref.invalidate(dayTripsProvider);
   ref.invalidate(unpaidSeatsProvider);
+  ref.invalidate(tripUnpaidSeatsProvider);
   ref.invalidate(ridersProvider);
   ref.invalidate(tripDepartureProvider);
 }

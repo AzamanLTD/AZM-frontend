@@ -57,7 +57,11 @@ class _Api extends ApiClient {
         'success': true,
         'review': [
           if (unresolved != null)
-            {'tabId': 'theirs', 'waiterUserId': unresolved},
+            {
+              'tabId': 'theirs',
+              'waiterUserId': unresolved,
+              'reason': 'EXPIRED',
+            },
         ],
         'offers': [
           if (!closed && direction != null)
@@ -153,6 +157,10 @@ void main() {
         await _open(tester, api);
         expect(
           find.textContaining('Check table cover for T9'),
+          scenario.$3 ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.textContaining('T9 (offer expired)'),
           scenario.$3 ? findsOneWidget : findsNothing,
         );
         expect(api.changes, isEmpty);

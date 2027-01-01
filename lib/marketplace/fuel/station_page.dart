@@ -160,6 +160,7 @@ class _StationHeader extends SliverPersistentHeaderDelegate {
           ? fallback
           : AzamanNetworkImage(
               imageUrl: url,
+              requestWidth: storefrontLogoRequestWidth,
               fit: BoxFit.contain,
               width: size,
               height: size,

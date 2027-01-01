@@ -84,6 +84,7 @@ class HousekeepingTask {
     this.completedAt,
     this.needsRework = false,
     this.inspectionReason,
+    this.checklistVersion,
     this.checklist = const [],
   });
 
@@ -109,7 +110,19 @@ class HousekeepingTask {
   /// What the inspector wrote; null when nothing was written. The server only
   /// sends it to the person whose task it is.
   final String? inspectionReason;
+  final String? checklistVersion;
   final List<({String task, bool? done})> checklist;
+
+  bool confirmsReview(HousekeepingTask original) {
+    if (original.checklistVersion == null) return true;
+    return room?.id == original.room?.id &&
+        checklist.length == original.checklist.length &&
+        checklist.indexed.every(
+          (entry) =>
+              entry.$2.done == true &&
+              entry.$2.task == original.checklist[entry.$1].task,
+        );
+  }
 
   String get label => housekeepingTaskLabel(taskType);
   bool get urgent => priority <= 2;
@@ -129,6 +142,7 @@ class HousekeepingTask {
     completedAt: _time(json['completedAt']),
     needsRework: json['needsRework'] == true,
     inspectionReason: _str(json['inspectionReason']),
+    checklistVersion: _str(json['checklistVersion']),
     checklist: [
       if (json['checklistItems'] case final List items)
         for (final item in items.whereType<Map>())

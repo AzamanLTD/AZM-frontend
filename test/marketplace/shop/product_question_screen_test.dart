@@ -46,6 +46,8 @@ class _Api extends ApiClient {
   final events = StreamController<void>.broadcast();
   final sent = Completer<http.Response>();
   final posts = <Map<String, dynamic>>[];
+  final opened = <String>[];
+  String orderStore = 'internal';
   int? refusal;
   Completer<void>? holdRead;
   final messages = <Map<String, dynamic>>[];
@@ -55,6 +57,19 @@ class _Api extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    if (endpoint.startsWith('/me/shop-orders/')) {
+      opened.add(endpoint);
+      return _ok({
+        'success': true,
+        'order': {
+          'id': 'receipt-1',
+          'orderRef': 'AZ-125',
+          'status': 'COMPLETED',
+          'store': {'id': orderStore, 'name': 'North'},
+          'fulfilment': 'PICKUP',
+        },
+      });
+    }
     expect(endpoint, '/direct-messages/my-thread?businessId=internal');
     if (refusal != null) {
       throw ApiException(message: 'Rejected', statusCode: refusal!);
@@ -130,6 +145,61 @@ Future<void> _open(WidgetTester t, _Api api, {_Auth? auth}) async {
 }
 
 void main() {
+  const link = {
+    'orderId': 'receipt-1',
+    'orderRef': 'AZ-125',
+    'businessProfileId': 'internal',
+  };
+  for (final mismatch in [false, true]) {
+    testWidgets(
+      'a consumed cart opens its exact order, different store $mismatch',
+      (t) async {
+        final api = _Api();
+        if (mismatch) api.orderStore = 'different';
+        api.messages.add({
+          ..._message('Can you offer a better price?', 'user'),
+          'cartOrder': link,
+        });
+        await _open(t, api, auth: _Auth()..switchTo('first'));
+        expect(api.opened, isEmpty);
+        await t.tap(find.text('View order AZ-125'));
+        await t.pumpAndSettle();
+        expect(api.opened, ['/me/shop-orders/receipt-1']);
+        expect(
+          find.text('This order did not load.'),
+          mismatch ? findsOneWidget : findsNothing,
+        );
+        expect(find.byKey(const ValueKey('shop-order-title')), findsOneWidget);
+      },
+    );
+  }
+  testWidgets(
+    'typed references, business replies and mismatched cart links stay ordinary messages',
+    (t) async {
+      final api = _Api();
+      api.messages.addAll([
+        _message('View order AZ-125', 'user'),
+        {..._message('A reply', 'business'), 'cartOrder': link},
+        {
+          ..._message('Other shop', 'user'),
+          'id': 'other',
+          'cartOrder': {...link, 'businessProfileId': 'elsewhere'},
+        },
+        {
+          ..._message('Request', 'user'),
+          'id': 'path',
+          'cartOrder': {...link, 'orderId': '../orders'},
+        },
+      ]);
+      await _open(t, api, auth: _Auth()..switchTo('first'));
+      expect(
+        find.byWidgetPredicate((w) => w.key.toString().contains('cart-order-')),
+        findsNothing,
+      );
+      expect(api.opened, isEmpty);
+    },
+  );
+
   final cues = <ChatCue>[];
   setUp(() {
     cues.clear();

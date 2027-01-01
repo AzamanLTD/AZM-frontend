@@ -22,3 +22,7 @@ String storefrontInitials(String name) {
   );
   return letters.isEmpty ? '—' : letters;
 }
+
+/// Keep the network and memory cache keys fixed as a 78 dp merchant logo
+/// shrinks into its 36 dp slot. Match the usual contain-fit oversampling.
+const double storefrontLogoRequestWidth = 78 * 1.5;

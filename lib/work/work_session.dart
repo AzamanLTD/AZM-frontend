@@ -42,6 +42,7 @@ import 'package:azaman/models/employee_models.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/worker_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/socket_service.dart';
 
 enum WorkPhase {
   /// Not on shift.
@@ -698,6 +699,52 @@ class WorkHandOver {
   final String? until;
 }
 
+/// Today and the exit sheet take independent snapshots but share one update
+/// listener while the same job and shift are open. A socket event carries no
+/// authority to update a count. Discard in-flight reads immediately and fetch
+/// fresh figures once per short burst, including after a reconnect.
+class _DutyRevision {
+  bool stale = false;
+}
+
+class _DutyUpdates extends StateNotifier<_DutyRevision> {
+  _DutyUpdates(String business, String kind) : super(_DutyRevision()) {
+    final socket = SocketService.instance;
+    _updates = socket.dutyUpdates.listen((event) {
+      if (event.business == business && event.kind == kind) _changed();
+    });
+    _connections = socket.connections.listen((_) => _changed());
+  }
+
+  late final StreamSubscription<({String business, String kind})> _updates;
+  late final StreamSubscription<void> _connections;
+  Timer? _refresh;
+
+  void _changed() {
+    if (!mounted || state.stale) return;
+    state.stale = true;
+    _refresh = Timer(const Duration(milliseconds: 200), () {
+      if (mounted) state = _DutyRevision();
+    });
+  }
+
+  @override
+  void dispose() {
+    state.stale = true;
+    _refresh?.cancel();
+    unawaited(_updates.cancel());
+    unawaited(_connections.cancel());
+    super.dispose();
+  }
+}
+
+final _dutyRevisionProvider = StateNotifierProvider.autoDispose
+    .family<
+      _DutyUpdates,
+      _DutyRevision,
+      ({String business, String shift, String kind})
+    >((ref, key) => _DutyUpdates(key.business, key.kind));
+
 // The end-shift sheet requests a fresh snapshot even when Today is mounted.
 // A missing, stale or malformed reply cannot clear a worker's duties.
 Future<Map<String, dynamic>?> _shiftBrief(Ref ref) async {
@@ -713,6 +760,17 @@ Future<Map<String, dynamic>?> _shiftBrief(Ref ref) async {
       (selected != null && selected != id)) {
     return null;
   }
+  final kind = switch (session.workplace?.vertical.toLowerCase()) {
+    'stay' => 'ROOM',
+    'shop' => 'STOCK',
+    _ => null,
+  };
+  final revision = kind == null
+      ? null
+      : ref.watch(
+          _dutyRevisionProvider((business: id, shift: shift, kind: kind)),
+        );
+  if (revision?.stale == true) return null;
   try {
     final response = await ref
         .read(apiClientProvider)
@@ -720,7 +778,7 @@ Future<Map<String, dynamic>?> _shiftBrief(Ref ref) async {
           '/business-os/employees/work/brief?shiftId=${Uri.encodeQueryComponent(shift)}',
           headers: workplaceHeaders(id),
         );
-    if (response.statusCode != 200) return null;
+    if (revision?.stale == true || response.statusCode != 200) return null;
     final body = jsonDecode(response.body) as Map<String, dynamic>;
     if (body['success'] != true ||
         body['businessProfileId'] != id ||
@@ -799,14 +857,26 @@ final workOpenItemsProvider = FutureProvider.autoDispose<WorkOpenItems>((
 /// the server may know none of it, and the tab then shows "—" or leaves the
 /// card out.
 class WorkToday {
-  const WorkToday({this.metrics = const [], this.announcement, this.target});
+  const WorkToday({
+    this.metrics = const [],
+    this.announcement,
+    this.target,
+    this.known = true,
+    this.scheduleLink,
+  });
+
+  /// A failed read cannot be mistaken for a shift with no work.
+  final bool known;
+
+  /// Only the scoped, machine-readable brief can link to the personal roster.
+  final ({String business, String shift})? scheduleLink;
 
   /// Label and value pairs; a null value is unknown ("—").
   final List<(String, String?)> metrics;
   final WorkAnnouncement? announcement;
   final WorkTarget? target;
 
-  static const none = WorkToday();
+  static const none = WorkToday(known: false);
 }
 
 class WorkAnnouncement {
@@ -836,21 +906,31 @@ final workTodayProvider = FutureProvider.autoDispose<WorkToday>((ref) async {
   }
   if (!AppConfig.demoMode) {
     final body = await _shiftBrief(ref);
-    final metrics = body?['metrics'];
-    if (metrics is! List) return WorkToday.none;
+    if (body == null || body['metrics'] is! List) return WorkToday.none;
+    final metrics = <(String, String?)>[];
+    var reviewShifts = false;
+    for (final row in body['metrics'] as List) {
+      if (row is! Map) return WorkToday.none;
+      final label = row['label'];
+      if (label is! String || label.trim().isEmpty) return WorkToday.none;
+      final count = row['value'];
+      final value = count is int && count >= 0 ? count : null;
+      metrics.add((label.trim(), value?.toString()));
+      if (value != null &&
+          value > 0 &&
+          (row['source'] == 'COVER_REQUESTS' ||
+              row['source'] == 'LATER_TODAY')) {
+        reviewShifts = true;
+      }
+    }
     return WorkToday(
-      metrics: [
-        for (final m in metrics)
-          if (m is Map &&
-              m['label'] is String &&
-              (m['label'] as String).trim().isNotEmpty)
-            (
-              m['label'] as String,
-              m['value'] is int && (m['value'] as int) >= 0
-                  ? m['value'].toString()
-                  : null,
-            ),
-      ],
+      metrics: metrics,
+      scheduleLink: reviewShifts
+          ? (
+              business: body['businessProfileId'] as String,
+              shift: body['shiftId'] as String,
+            )
+          : null,
     );
   }
   final id = ref.watch(activeWorkplaceProvider);

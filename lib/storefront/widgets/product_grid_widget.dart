@@ -25,10 +25,15 @@ class ProductGridWidget extends StatelessWidget {
   final Map<String, dynamic> props;
   final StorefrontBusinessInfo business;
 
+  /// A shared collection has already resolved the published tile and its
+  /// public catalogue together. It opens the exact item rather than scrolling.
+  final ({List<Map<String, dynamic>> items, ValueChanged<String> open})? shared;
+
   const ProductGridWidget({
     super.key,
     required this.props,
     required this.business,
+    this.shared,
   });
 
   static const int maxPicks = 12;
@@ -67,6 +72,9 @@ class ProductGridWidget extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = _Look.of(context, props['palette']);
+    if (shared case final selection?) {
+      return _frame(context, look, _body(look, selection.items));
+    }
     final businessId = StorefrontTrackingScope.of(context);
     if (businessId == null) {
       // Inline examples belong only to an unbound preview. Published pages
@@ -165,6 +173,7 @@ class ProductGridWidget extends StatelessWidget {
     Widget card(Map<String, dynamic> item, _Shape shape) => _ProductCard(
       key: ValueKey('collection-item-${item['id']}'),
       product: item,
+      openItem: shared?.open,
       showPrice: showPrice,
       shape: shape,
       look: look,
@@ -365,6 +374,7 @@ class _Said extends StatelessWidget {
 
 class _ProductCard extends StatelessWidget {
   final Map<String, dynamic> product;
+  final ValueChanged<String>? openItem;
   final bool showPrice;
   final _Shape shape;
   final _Look look;
@@ -372,6 +382,7 @@ class _ProductCard extends StatelessWidget {
   const _ProductCard({
     super.key,
     required this.product,
+    required this.openItem,
     required this.showPrice,
     required this.shape,
     required this.look,
@@ -379,6 +390,10 @@ class _ProductCard extends StatelessWidget {
 
   /// Shows the customer where the item can be ordered.
   void _open(BuildContext context) {
+    if (openItem case final open?) {
+      open(product['id'] as String);
+      return;
+    }
     final bizId = StorefrontTrackingScope.of(context);
     if (bizId != null) {
       StorefrontTrackingService.instance.trackEvent(bizId, 'product_tap', {
@@ -416,6 +431,7 @@ class _ProductCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final name = (product['name'] ?? product['title'] ?? 'Product').toString();
     final soldOut = product['soldOut'] == true;
+    final disabled = openItem != null && soldOut;
     final price = showPrice ? _price : null;
 
     final nameText = Text(
@@ -480,8 +496,9 @@ class _ProductCard extends StatelessWidget {
     return Semantics(
       button: true,
       label: [name, ?price, if (soldOut) 'Sold out'].join(', '),
-      hint: 'Shows where to order',
-      onTap: () => _open(context),
+      enabled: !disabled,
+      hint: disabled ? null : 'Shows where to order',
+      onTap: disabled ? null : () => _open(context),
       excludeSemantics: true,
       child: Material(
         color: look.card,
@@ -491,7 +508,7 @@ class _ProductCard extends StatelessWidget {
           side: BorderSide(color: look.line),
         ),
         child: InkWell(
-          onTap: () => _open(context),
+          onTap: disabled ? null : () => _open(context),
           child: shape == _Shape.compact
               ? Row(
                   children: [

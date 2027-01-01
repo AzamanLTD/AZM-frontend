@@ -9,6 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../support/business_page_harness.dart';
 
 class _Account extends AuthProvider {
+  @override
+  bool sessionUnconfirmed = false;
+  void pause(bool value) {
+    sessionUnconfirmed = value;
+    notifyListeners();
+  }
+
   void clear() {
     user = null;
     notifyListeners();
@@ -264,6 +271,13 @@ void main() {
     );
     await typeIn(t, 'Contents', 'Books');
     expect(t.takeException(), isNull);
+    account.pause(true);
+    await settle(t);
+    expect(find.text('Books'), findsNothing);
+    expect(find.text('Sign in to request a parcel.'), findsOneWidget);
+    account.pause(false);
+    await settle(t);
+    expect(find.text('Books'), findsOneWidget);
     account.clear();
     await settle(t);
     expect(find.text('Books'), findsNothing);

@@ -72,6 +72,28 @@ Future<List<String>> _show(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('store resolution and welcome share a chevron and back target', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const MaterialApp(home: OpeningStore()));
+    final back = find.byTooltip('Back');
+    final chevron = find.descendant(
+      of: back,
+      matching: find.byIcon(HugeIconsStroke.arrowLeft01),
+    );
+    expect(chevron, findsOneWidget);
+    final target = tester.getRect(back);
+    expect(target.size, const Size.square(48));
+    await _show(tester);
+    expect(chevron, findsOneWidget);
+    expect(tester.getRect(back), target);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('services, browse and back respond during the entrance', (
     tester,
   ) async {

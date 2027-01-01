@@ -655,6 +655,7 @@ class _Header extends ConsumerWidget {
           ? initials
           : AzamanNetworkImage(
               imageUrl: url,
+              requestWidth: storefrontLogoRequestWidth,
               fit: BoxFit.contain,
               width: size,
               height: size,

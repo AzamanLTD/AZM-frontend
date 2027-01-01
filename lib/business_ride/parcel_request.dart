@@ -4,6 +4,9 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+String? confirmedParcelMember(AuthProvider auth) =>
+    auth.sessionUnconfirmed ? null : auth.user?.id;
+
 const parcelDeclineReasons = {
   'SIZE': 'Parcel too large',
   'WEIGHT': 'Parcel too heavy',
@@ -119,7 +122,7 @@ final parcelRequestApiProvider = Provider(
 final myParcelRequestsProvider = FutureProvider.autoDispose<ParcelRequestPage>((
   ref,
 ) {
-  final user = ref.watch(authProvider.select((s) => s.user?.id));
+  final user = ref.watch(authProvider.select(confirmedParcelMember));
   if (user == null) return const ParcelRequestPage([], null);
   return ref.watch(parcelRequestApiProvider).mine();
 });

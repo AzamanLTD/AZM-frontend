@@ -32,7 +32,12 @@ import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'package:azaman/widgets/marketplace/testing_tag.dart';
 
 class ShopOrderScreen extends ConsumerStatefulWidget {
-  const ShopOrderScreen({super.key, required this.orderId});
+  const ShopOrderScreen({
+    super.key,
+    required this.orderId,
+    this.expectedPurchase,
+  });
+  final ({String store, String reference})? expectedPurchase;
   final String orderId;
 
   @override
@@ -226,7 +231,19 @@ class _ShopOrderScreenState extends ConsumerState<ShopOrderScreen>
 
   @override
   Widget build(BuildContext context) {
-    final order = ref.watch(myShopOrderProvider(widget.orderId));
+    final order = ref.watch(myShopOrderProvider(widget.orderId)).whenData((
+      value,
+    ) {
+      final expected = widget.expectedPurchase;
+      if (expected != null &&
+          (value.storeId != expected.store ||
+              value.supportReference != expected.reference)) {
+        throw const FormatException(
+          'The order does not match this conversation.',
+        );
+      }
+      return value;
+    });
     return AzTwoToneFrame(
       title: 'Your order',
       titleKey: const ValueKey('shop-order-title'),

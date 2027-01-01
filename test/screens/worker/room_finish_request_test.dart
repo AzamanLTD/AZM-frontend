@@ -53,6 +53,8 @@ class _Fake extends HotelStaffService {
   int reads = 0;
   final taken = <String>[];
   final finished = <String>[];
+  Map<String, dynamic>? review;
+  String? finishNote;
   bool offline = false;
   final problems = <String>[];
   Completer<void>? holdReport;
@@ -108,9 +110,12 @@ class _Fake extends HotelStaffService {
   @override
   Future<HousekeepingTask> finish(
     String taskId, {
+    Map<String, dynamic>? checklistReview,
     String? note,
     String? photoUrl,
   }) async {
+    review = checklistReview;
+    finishNote = note;
     finished.add(taskId);
     await holdFinish?.future;
     if (refusal != null) throw refusal!;
@@ -118,6 +123,7 @@ class _Fake extends HotelStaffService {
       return HousekeepingTask.fromJson(finishResponse!);
     }
     final t = tasks.firstWhere((t) => t['id'] == taskId);
+    if (checklistReview != null) t['checklistItems'] = checklistReview['items'];
     t['status'] = 'COMPLETED';
     return HousekeepingTask.fromJson(t);
   }
@@ -245,6 +251,80 @@ Future<void> _say(WidgetTester tester, String words) async {
 }
 
 void main() {
+  Map<String, dynamic> clean() => {
+    ..._task('t1', '204'),
+    'checklistVersion': '2026-12-31T11:45:20.000Z',
+    'checklistItems': [
+      {'task': ' Change sheets ', 'done': false},
+      {'task': 'Inspect sink', 'done': true},
+    ],
+  };
+  testWidgets(
+    'room checks stay local until explicit Finish with the reviewed note',
+    (tester) async {
+      final fake = _Fake([clean()]);
+      await _pump(tester, fake);
+      await _tapKey(tester, const ValueKey('task-done-t1'));
+      final finish = find.byKey(const Key('done-send'));
+      expect(tester.widget<FilledButton>(finish).onPressed, isNull);
+      await _tapKey(tester, const ValueKey('room-check-0'));
+      expect(fake.finished, isEmpty);
+      await tester.enterText(find.byKey(_note), 'Fresh linen');
+      await _tapKey(tester, const Key('done-send'));
+      expect(fake.finished, ['t1']);
+      expect(fake.finishNote, 'Fresh linen');
+      expect(fake.review, {
+        'version': '2026-12-31T11:45:20.000Z',
+        'roomId': 'room-204',
+        'items': [
+          {'task': 'Change sheets', 'done': true},
+          {'task': 'Inspect sink', 'done': true},
+        ],
+      });
+      expect(finish, findsNothing);
+    },
+  );
+
+  testWidgets('checks from a previous inspection do not carry over to rework', (
+    tester,
+  ) async {
+    final fake = _Fake([
+      {
+        ...clean(),
+        'needsRework': true,
+        'inspectionReason': 'Please check again',
+      },
+    ]);
+    await _pump(tester, fake);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    await _tapKey(tester, const ValueKey('room-check-0'));
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('done-send'))).onPressed,
+      isNull,
+    );
+    await _tapKey(tester, const ValueKey('room-check-1'));
+    fake.tasks.single['checklistVersion'] = '2026-12-31T11:46:20.000Z';
+    await _tapKey(tester, const Key('done-send'));
+    expect(fake.finished, isEmpty);
+    expect(find.textContaining('This task changed'), findsOneWidget);
+  });
+
+  testWidgets('a completion response must include every reviewed check', (
+    tester,
+  ) async {
+    final fake = _Fake([clean()])
+      ..finishResponse = {...clean(), 'status': 'COMPLETED'};
+    await _pump(tester, fake);
+    await _tapKey(tester, const ValueKey('task-done-t1'));
+    await _tapKey(tester, const ValueKey('room-check-0'));
+    await _tapKey(tester, const Key('done-send'));
+    expect(fake.finished, ['t1']);
+    expect(
+      find.textContaining('Completion could not be confirmed'),
+      findsOneWidget,
+    );
+  });
+
   group('matching', () {
     final rooms = _rooms([
       _task('clean', '204'),

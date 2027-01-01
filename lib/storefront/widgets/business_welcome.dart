@@ -177,20 +177,10 @@ class BusinessWelcome extends StatelessWidget {
                         PositionedDirectional(
                           top: safe.top + 4,
                           start: safe.left + 10,
-                          child: IconButton(
-                            onPressed: onBack,
-                            tooltip: MaterialLocalizations.of(
-                              context,
-                            ).backButtonTooltip,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 48,
-                              height: 48,
-                            ),
-                            color: rise < .84 ? palette.paper : palette.ink,
-                            icon: const Icon(
-                              HugeIconsStroke.arrowLeft01,
-                              size: 25,
-                            ),
+                          child: _entryBack(
+                            context,
+                            rise < .84 ? palette.paper : palette.ink,
+                            onBack,
                           ),
                         ),
                       ],
@@ -485,6 +475,15 @@ class _ChoiceRow extends StatelessWidget {
   }
 }
 
+Widget _entryBack(BuildContext context, Color ink, VoidCallback onBack) =>
+    IconButton(
+      onPressed: onBack,
+      tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+      constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+      color: ink,
+      icon: const Icon(HugeIconsStroke.arrowLeft01, size: 25),
+    );
+
 /// A quiet continuation of the rising sheet while the business resolves.
 /// Fast reads never flash a spinner or expose a second loading layout.
 class OpeningStore extends StatelessWidget {
@@ -500,7 +499,14 @@ class OpeningStore extends StatelessWidget {
           children: [
             Align(
               alignment: AlignmentDirectional.topStart,
-              child: BackButton(color: palette.ink),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(start: 10, top: 4),
+                child: _entryBack(
+                  context,
+                  palette.ink,
+                  () => Navigator.maybePop(context),
+                ),
+              ),
             ),
             Center(
               child: TweenAnimationBuilder<double>(

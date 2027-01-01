@@ -56,6 +56,7 @@ class _Shop extends ShopServer {
   String? locationId;
   int revision = 0;
   bool kept = true;
+  bool accessLost = false;
   VoidCallback? beforeReceipt;
 
   /// What the till's door answers beside the money side of it.
@@ -82,6 +83,7 @@ class _Shop extends ShopServer {
   Answer read(String path, Map<String, String> query) {
     if (path == '/pos/live/k1') {
       reads.add(path);
+      if (accessLost) return (403, {'message': 'Access changed'});
       return (200, {'basket': basket()});
     }
     if (path == '/pos/settlement') {
@@ -483,6 +485,50 @@ void main() {
     expect(byKey('customer-gone'), findsNothing);
     await _leave(tester);
   });
+
+  for (final cause in ['access', 'customer', 'branch']) {
+    testWidgets(
+      'reconnect checks the current basket before retry after a change of $cause',
+      (tester) async {
+        final server = _Shop()..connectedBy = 'CODE';
+        final socket = await _show(tester, server);
+        await _connectByCode(tester);
+        server.refuse = (503, 'BUSY', 'We are resting.');
+        await tester.tap(byKey('till-tile-soap'));
+        await tester.pump(const Duration(milliseconds: 200));
+        final sent = server.changes.length;
+        expect(sent, 2);
+        if (cause == 'access') server.accessLost = true;
+        if (cause == 'customer') server.status = 'CLOSED';
+        if (cause == 'branch') server.locationId = 'another-outlet';
+        socket.line.add(null);
+        await settle(tester);
+        await tester.pump(const Duration(seconds: 3));
+        expect(server.reads, contains('/pos/live/k1'));
+        expect(server.changes, hasLength(sent));
+        expect(find.text('Ama'), findsNothing);
+        await _leave(tester);
+      },
+    );
+  }
+
+  testWidgets(
+    'a refused live edit stops later edits from reaching the old phone',
+    (tester) async {
+      final server = _Shop();
+      final socket = await _show(tester, server);
+      await _connectByCode(tester);
+      server.refuse = (403, 'FORBIDDEN', 'Access changed.');
+      await tapKey(tester, 'till-tile-soap');
+      final sent = server.changes.length;
+      expect(find.text('Ama'), findsNothing);
+      await tapKey(tester, 'till-tile-soap');
+      socket.line.add(null);
+      await settle(tester);
+      expect(server.changes, hasLength(sent));
+      await _leave(tester);
+    },
+  );
 
   testWidgets('a change that did not arrive is said, then sent again', (
     tester,

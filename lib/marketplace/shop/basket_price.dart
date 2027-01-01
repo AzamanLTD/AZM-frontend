@@ -253,6 +253,7 @@ final basketPriceProvider = FutureProvider.autoDispose
             offer.id != selected.id ||
             !offer.accepted ||
             offer.total != selected.total ||
+            !offer.expiresAt.isAtSameMomentAs(selected.expiresAt) ||
             price.total != selected.total ||
             !price.canOrder ||
             !selected.expiresAt.isAfter(DateTime.now())) {

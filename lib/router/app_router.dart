@@ -168,6 +168,7 @@ import 'package:azaman/screens/marketplace/ride_crew_screen.dart';
 import 'package:azaman/screens/marketplace/ride_search_screen.dart';
 import 'package:azaman/screens/marketplace/transit_seat_selection_screen.dart';
 import 'package:azaman/marketplace/share/shared_departure.dart';
+import 'package:azaman/marketplace/share/shared_collection.dart';
 import 'package:azaman/screens/shared_link_screen.dart';
 import 'package:azaman/business_ride/parcel_data.dart' show isParcelId;
 import 'package:azaman/screens/marketplace/my_parcels_screen.dart';
@@ -1497,24 +1498,37 @@ GoRouter _buildAppRouter({bool? externalRecords}) => GoRouter(
     GoRoute(
       path: '/business/:bizId',
       name: AzRouteNames.businessProfile,
-      pageBuilder: (_, state) => StoreEntryPage(
-        key: state.pageKey,
-        restorationId: state.pageKey.value,
-        name: state.name,
-        child: BusinessProfileScreen(
-          bizId: state.pathParameters['bizId']!,
-          nearbyTill: switch (state.extra) {
-            {
-              'nearbyBusiness': String business,
-              'nearbyLocation': String location,
-            } =>
-              (businessId: business, locationId: location),
-            _ => null,
-          },
-          initialProductId: state.uri.queryParameters['product'],
-          initialRoomId: state.uri.queryParameters['room'],
-        ),
-      ),
+      pageBuilder: (_, state) {
+        final bizId = state.pathParameters['bizId']!;
+        if (state.uri.queryParametersAll.containsKey('collection')) {
+          return risePage(
+            key: state.pageKey,
+            restorationId: state.pageKey.value,
+            child: SharedCollection(
+              bizId: bizId,
+              collectionId: collectionTarget(state.uri),
+            ),
+          );
+        }
+        return StoreEntryPage(
+          key: state.pageKey,
+          restorationId: state.pageKey.value,
+          name: state.name,
+          child: BusinessProfileScreen(
+            bizId: bizId,
+            nearbyTill: switch (state.extra) {
+              {
+                'nearbyBusiness': String business,
+                'nearbyLocation': String location,
+              } =>
+                (businessId: business, locationId: location),
+              _ => null,
+            },
+            initialProductId: state.uri.queryParameters['product'],
+            initialRoomId: state.uri.queryParameters['room'],
+          ),
+        );
+      },
     ),
 
     // ── Worker Sub-Portal (Business OS, 2026-07-06) ────────────────────────

@@ -19,7 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/marketplace/store_price.dart' show cediPesewas;
 import 'package:azaman/models/business_models.dart';
 import 'package:azaman/router/pending_deep_link.dart'
-    show kAzamanLinkBase, validDepartureId;
+    show collectionLocation, kAzamanLinkBase, validDepartureId;
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/chat_media_service.dart' show LinkPreview;
 import 'package:azaman/utils/az_money.dart';
@@ -122,6 +122,26 @@ class MarketplaceShare {
           _publicImage(business.coverImageUrl) ??
           _publicImage(business.logoUrl),
       isStore: true,
+    );
+  }
+
+  /// Only a published tile's public identity travels with the card. The
+  /// recipient loads the current selection and prices on their own device.
+  static MarketplaceShare? collection({
+    required String bizId,
+    required String businessName,
+    required String collectionId,
+    required String title,
+  }) {
+    final location = collectionLocation(bizId, collectionId);
+    final store = _line(businessName);
+    final name = _line(title);
+    if (location == null || store == null || name == null) return null;
+    return MarketplaceShare._(
+      title: name,
+      storeName: store,
+      link: '$kAzamanLinkBase$location',
+      detail: 'Collection',
     );
   }
 

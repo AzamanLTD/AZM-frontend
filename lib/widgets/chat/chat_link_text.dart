@@ -121,6 +121,11 @@ Future<void> openChatLink(BuildContext context, ChatLink link) async {
     if (ours != null) {
       if (await openChatListing(context, ours)) return;
       if (!context.mounted) return;
+      if (ours.path.startsWith('/business/') &&
+          ours.queryParametersAll.containsKey('collection')) {
+        _say(context, 'This collection link is invalid or unsupported.');
+        return;
+      }
       final location = azamanLocation(ours);
       final router = GoRouter.maybeOf(context);
       if (location != null && router != null) {

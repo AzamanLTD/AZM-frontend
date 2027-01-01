@@ -98,6 +98,7 @@ class _Fake extends HotelStaffService {
   @override
   Future<HousekeepingTask> finish(
     String taskId, {
+    Map<String, dynamic>? checklistReview,
     String? note,
     String? photoUrl,
   }) async {

@@ -14,6 +14,10 @@ import 'package:go_router/go_router.dart';
 import 'package:azaman/business_kit/business_api.dart' show cedis;
 import 'package:azaman/business_kit/step_kit.dart';
 import 'package:azaman/business_ride/trip_bits.dart';
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/worker_provider.dart'
+    show activeWorkplaceProvider;
 import 'package:azaman/business_ride/trip_data.dart';
 import 'package:azaman/pay_outside/outside_payment_api.dart' show BillKind;
 import 'package:azaman/router/route_registry.dart';
@@ -35,6 +39,40 @@ List<UnpaidSeats> soonestFirst(List<UnpaidSeats> all) {
   );
 }
 
+void _watchActor(WidgetRef ref, VoidCallback changed) {
+  ref.listenManual(
+    authProvider.select((a) => a.user?.id),
+    (_, __) => changed(),
+  );
+  ref.listenManual(activeWorkplaceProvider, (before, after) {
+    if (before != after) changed();
+  });
+}
+
+/// Refresh the operator rights and the exact seat record after the last
+/// confirmation step. The passenger may have sent proof in the meantime.
+Future<TripApi> _freshReservation(
+  WidgetRef ref,
+  String business,
+  UnpaidSeats u,
+  bool Function() current,
+) async {
+  const changed =
+      'The reservation or your access changed. Reopen the seat list.';
+  if (!current()) throw changed;
+  final hands = await ref.refresh(handsProvider(business).future);
+  if (!current() || !answerSeats.any(hands.can)) throw changed;
+  final api = ref.read(tripApiProvider(business));
+  final rows = await api.unpaid(tripId: u.tripId);
+  final matching = rows.where((r) => r.id == u.id).toList();
+  if (!current() ||
+      matching.length != 1 ||
+      !u.samePaymentReview(matching.single)) {
+    throw changed;
+  }
+  return api;
+}
+
 class UnpaidSeatsScreen extends ConsumerStatefulWidget {
   const UnpaidSeatsScreen({super.key, required this.businessId, this.tripId});
 
@@ -50,11 +88,31 @@ class UnpaidSeatsScreen extends ConsumerStatefulWidget {
 class _UnpaidSeatsScreenState extends ConsumerState<UnpaidSeatsScreen> {
   /// The one being let go.
   String? _busy;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchActor(ref, () {
+      if (mounted && !_changed) setState(() => _changed = true);
+    });
+  }
+
+  AutoDisposeFutureProvider<List<UnpaidSeats>> get _reservations {
+    final trip = widget.tripId;
+    return trip == null
+        ? unpaidSeatsProvider(widget.businessId)
+        : tripUnpaidSeatsProvider((widget.businessId, trip));
+  }
 
   Future<void> _again() async {
-    ref.invalidate(unpaidSeatsProvider(widget.businessId));
+    if (_changed) return;
+    if (widget.tripId != null) {
+      ref.invalidate(unpaidSeatsProvider(widget.businessId));
+    }
+    ref.invalidate(_reservations);
     try {
-      await ref.read(unpaidSeatsProvider(widget.businessId).future);
+      await ref.read(_reservations.future);
     } catch (_) {
       // The page says it.
     }
@@ -74,7 +132,16 @@ class _UnpaidSeatsScreenState extends ConsumerState<UnpaidSeatsScreen> {
   }
 
   Future<void> _letGo(UnpaidSeats u) async {
-    if (_busy != null) return;
+    if (_busy != null || _changed || !u.canRelease) return;
+    final business = widget.businessId;
+    final trip = widget.tripId;
+    bool current() =>
+        mounted &&
+        !_changed &&
+        widget.businessId == business &&
+        widget.tripId == trip &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        stillMayRide(ref, business, answerSeats);
     final one = u.seats.length == 1;
     final yes = await AzamanConfirmSheet.show(
       context,
@@ -87,25 +154,37 @@ class _UnpaidSeatsScreenState extends ConsumerState<UnpaidSeatsScreen> {
       destructive: true,
       confirmKey: const ValueKey('let-go-yes'),
     );
-    if (yes != true || !mounted) return;
+    if (yes != true || !current() || _busy != null) return;
     setState(() => _busy = u.id);
     try {
-      await ref.read(tripApiProvider(widget.businessId)).letGo(u.id);
-      if (!mounted) return;
+      final api = await _freshReservation(ref, business, u, current);
+      if (!current()) return;
+      await api.letGo(u);
+      if (!mounted || !current()) return;
       AzamanHaptics.confirm();
       say(context, '${u.seatWords} on sale again.');
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || _changed) return;
       AzamanHaptics.warn();
       say(context, plainError(e), problem: true);
+    } finally {
+      if (mounted) setState(() => _busy = null);
     }
-    setState(() => _busy = null);
     await _again();
   }
 
   @override
   Widget build(BuildContext context) {
-    final read = ref.watch(unpaidSeatsProvider(widget.businessId));
+    if (_changed) {
+      return SettingsPage(
+        title: 'Not paid yet',
+        lower: (context, tone, look) => SettingsNote(
+          'Your account or workplace changed. Reopen the seat list.',
+          look: look,
+        ),
+      );
+    }
+    final read = ref.watch(_reservations);
     final answers = mayRide(ref, widget.businessId, answerSeats);
     return SettingsPage(
       title: 'Not paid yet',
@@ -126,8 +205,9 @@ class _UnpaidSeatsScreenState extends ConsumerState<UnpaidSeatsScreen> {
               return [
                 if (list.isEmpty)
                   SettingsNote(
-                    'Every seat is paid. Seats reserved in the app wait here '
-                    'until they are.',
+                    widget.tripId == null
+                        ? 'No unpaid reservations were returned.'
+                        : 'No unpaid reservations were returned for this departure.',
                     look: look,
                   ),
                 for (final u in list) ...[
@@ -164,6 +244,13 @@ class _UnpaidSeatsScreenState extends ConsumerState<UnpaidSeatsScreen> {
         onTap: () => _check(u),
       );
     }
+    if (!u.canReviewPayment) {
+      return Text(
+        'Review the payment record before changing this reservation.',
+        key: ValueKey('reconcile-${u.id}'),
+        style: _quiet(look),
+      );
+    }
     return Wrap(
       spacing: 10,
       runSpacing: 10,
@@ -175,13 +262,14 @@ class _UnpaidSeatsScreenState extends ConsumerState<UnpaidSeatsScreen> {
           label: 'Paid here',
           onTap: _busy != null ? null : () => _paid(u),
         ),
-        SettingsButton(
-          key: ValueKey('let-go-${u.id}'),
-          look: look,
-          label: 'Let go',
-          busy: _busy == u.id,
-          onTap: _busy != null ? null : () => _letGo(u),
-        ),
+        if (u.canRelease)
+          SettingsButton(
+            key: ValueKey('let-go-${u.id}'),
+            look: look,
+            label: 'Let go',
+            busy: _busy == u.id,
+            onTap: _busy != null ? null : () => _letGo(u),
+          ),
       ],
     );
   }
@@ -281,35 +369,81 @@ class _PaidHereStepsState extends ConsumerState<PaidHereSteps> with SavesOnce {
   /// The chosen way, or [_later].
   String? _way;
   bool _asking = false;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _watchActor(ref, () {
+      if (mounted && !_changed) setState(() => _changed = true);
+    });
+  }
 
   Future<void> _confirm() async {
     final way = _way;
-    if (way == null || busy || _asking) return;
-    final u = widget.seats;
-    final api = ref.read(tripApiProvider(widget.businessId));
-    if (way == _later) {
-      return save(
-        () => api.keepSeats(u.id),
-        done: '${u.seatWords} kept until they pay.',
-      );
+    if (way == null ||
+        busy ||
+        _asking ||
+        _changed ||
+        !widget.seats.canReviewPayment ||
+        !stillMayRide(ref, widget.businessId, answerSeats)) {
+      return;
     }
-    _asking = true;
-    final proved = await askIfItIsYou(
-      context,
-      title: 'Confirm it is you',
-      reason: 'You say that ${u.name} paid ${cedis(u.owed)}.',
-    );
-    _asking = false;
-    if (!proved || !mounted) return;
+    final u = widget.seats;
+    final business = widget.businessId;
+    if (way == _later) {
+      if (!u.canKeep) return;
+    } else {
+      _asking = true;
+      final proved = await askIfItIsYou(
+        context,
+        title: 'Confirm it is you',
+        reason: 'You say that ${u.name} paid ${cedis(u.owed)}.',
+      );
+      _asking = false;
+      if (!proved || !mounted || _changed) return;
+    }
+    bool current() =>
+        mounted &&
+        !_changed &&
+        _way == way &&
+        widget.businessId == business &&
+        identical(u, widget.seats) &&
+        ModalRoute.of(context)?.isCurrent == true &&
+        stillMayRide(ref, business, answerSeats);
     await save(
-      () => api.paidHere(u.id, way),
-      done: 'Paid. ${u.name} was told.',
+      () async {
+        final api = await _freshReservation(ref, business, u, current);
+        if (!current()) throw 'Reopen the seat list before continuing.';
+        if (way == _later) {
+          await api.keepSeats(u);
+        } else {
+          await api.paidHere(u, way);
+        }
+        if (!current()) {
+          throw 'Check the original reservation before trying again.';
+        }
+      },
+      done: way == _later
+          ? '${u.seatWords} kept until they pay.'
+          : 'Payment recorded.',
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final u = widget.seats;
+    if (_changed) {
+      return AskPage(
+        title: 'Reservation',
+        step: 0,
+        children: (_, __) => [
+          const Text(
+            'Your account or workplace changed. Reopen the seat list.',
+          ),
+        ],
+      );
+    }
     return AskPage(
       title: u.name,
       step: 0,
@@ -339,7 +473,7 @@ class _PaidHereStepsState extends ConsumerState<PaidHereSteps> with SavesOnce {
             errorKey: const ValueKey('paid-error'),
           ),
           for (final (key, words) in paidWays) choice(key, words),
-          if (!u.kept)
+          if (u.canKeep)
             choice(
               _later,
               'They pay later',

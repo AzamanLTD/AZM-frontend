@@ -36,6 +36,7 @@ class _Api extends ApiClient {
   final scopes = <String?>[];
   final bodies = <Map<String, dynamic>>[];
   String? direction;
+  String? reviewReason;
   bool empty = false;
   bool expired = false;
   int? error;
@@ -86,7 +87,8 @@ class _Api extends ApiClient {
             },
         ],
         'review': [
-          if (!empty && direction == null) {'jobId': 'j4', 'label': 'Annex'},
+          if (!empty && direction == null)
+            {'jobId': 'j4', 'label': 'Annex', 'reason': ?reviewReason},
         ],
       }),
       200,
@@ -159,6 +161,22 @@ Future<void> _open(
 }
 
 void main() {
+  for (final (reason, title) in [
+    ('DECLINED', 'Annex (offer declined)'),
+    ('EXPIRED', 'Annex (offer expired)'),
+    ('SHIFT_UNAVAILABLE', 'Annex (shift or access changed)'),
+    ('private detail', 'Annex'),
+  ]) {
+    testWidgets('review translates $reason without exposing raw information', (
+      tester,
+    ) async {
+      final api = _Api()..reviewReason = reason;
+      await _open(tester, api);
+      expect(find.text('Review cover for $title.'), findsOneWidget);
+      expect(api.writes, isEmpty);
+    });
+  }
+
   testWidgets(
     'one scoped refresh reveals an incoming offer even on an empty board',
     (tester) async {
