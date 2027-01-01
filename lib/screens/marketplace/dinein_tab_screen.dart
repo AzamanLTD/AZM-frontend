@@ -41,6 +41,7 @@ import 'package:azaman/widgets/home/home_panel_scope.dart';
 import 'package:azaman/utils/edition_money.dart';
 import 'package:azaman/widgets/marketplace/pay_direct_note.dart';
 import 'package:azaman/widgets/security/second_factor.dart';
+import 'package:azaman/widgets/shared_bill/dine_in_kitchen_timeline.dart';
 import 'package:azaman/widgets/shared_bill/kitchen_state_pill.dart';
 import 'package:azaman/widgets/shared_bill/shared_bill_sheets.dart';
 import 'package:azaman/widgets/shared_bill/table_bill_view.dart';
@@ -489,6 +490,9 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
           final tableLabel = tab.tableLabel;
           final money = ref.watch(editionMoneyProvider);
           final directRoom = tab.isRoomBill && ref.watch(payDirectOnlyProvider);
+          final showTimeline =
+              !tab.isRoomBill &&
+              tab.items.any((item) => item.kitchenState != null);
           return Column(
             children: [
               Container(
@@ -567,9 +571,23 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
               Expanded(
                 child: ListView.builder(
                   padding: const EdgeInsets.all(16),
-                  itemCount: tab.items.length,
-                  itemBuilder: (_, i) {
-                    final item = tab.items[i];
+                  itemCount: tab.items.length + (showTimeline ? 1 : 0),
+                  itemBuilder: (_, index) {
+                    if (showTimeline && index == 0) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: DineInKitchenTimeline(
+                          states: [
+                            for (final item in tab.items) item.kitchenState,
+                          ],
+                          colors: colors,
+                        ),
+                      );
+                    }
+                    final item = tab.items[showTimeline ? index - 1 : index];
+                    final elapsed = showTimeline && tab.status == 'OPEN'
+                        ? addedAgeLabel(item, DateTime.now())
+                        : null;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(
@@ -583,12 +601,25 @@ class _DineInTabScreenState extends ConsumerState<DineInTabScreen>
                           ),
                           const SizedBox(width: 8),
                           Expanded(
-                            child: Text(
-                              item.name,
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: colors.textPrimary,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.name,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                if (elapsed != null)
+                                  Text(
+                                    elapsed,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: colors.textSecondary,
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                           if (item.kitchenState != null) ...[

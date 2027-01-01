@@ -135,6 +135,7 @@ final class PresenceSessionEnded extends PresenceSessionState {
 class PresenceSessionController extends StateNotifier<PresenceSessionState> {
   PresenceSessionController(
     this._ref, {
+    this.beaconOnly = false,
     PresenceApiGateway? gateway,
     PresenceScanner? scanner,
     PresenceLocationSource? location,
@@ -147,6 +148,9 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
        _clock = clock ?? DateTime.now,
        super(const PresenceSessionIdle());
 
+  /// Table visits need a fresh Bluetooth observation. They must neither
+  /// collect GPS nor fall back to an unrelated existing tab or staff shift.
+  final bool beaconOnly;
   final Ref _ref;
   final PresenceApiGateway? _gatewayOverride;
   final PresenceScanner? _scannerOverride;
@@ -223,6 +227,10 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
     }
   }
 
+  // A short-lived gate can disappear while the platform returns a scan.
+  PresenceSessionState get _snapshot =>
+      mounted ? state : const PresenceSessionIdle();
+
   /// The Presence button's check. [justConsented] is true only when the
   /// member has just agreed in the consent sheet; only then may the OS
   /// GPS prompt appear. Only an explicit retry may set [requestBluetooth].
@@ -230,11 +238,11 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
     bool justConsented = false,
     bool requestBluetooth = false,
   }) async {
-    if (!mounted) return state;
-    if (state is PresenceSessionChecking) return state; // one at a time
+    if (!mounted) return _snapshot;
+    if (state is PresenceSessionChecking) return _snapshot; // one at a time
     if (!_gateOpen) {
       state = const PresenceSessionOff();
-      return state;
+      return _snapshot;
     }
     final generation = ++_generation;
     _bluetoothIssue = null;
@@ -243,19 +251,19 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
     try {
       // 1. The server flag.
       final status = await _gateway.fetchStatus();
-      if (!_current(generation)) return state;
+      if (!_current(generation)) return _snapshot;
       if (!status.enabled) {
         _off();
-        return state;
+        return _snapshot;
       }
       _consentVersion = status.consentVersion;
 
       // 2. Consent.
       final prefs = await _gateway.fetchPreferences();
-      if (!_current(generation)) return state;
+      if (!_current(generation)) return _snapshot;
       if (!prefs.allowsDiscovery(status.consentVersion)) {
         state = PresenceSessionNeedsConsent(current: prefs);
-        return state;
+        return _snapshot;
       }
 
       // 3–5. Challenge, scan, resolve. One retry if the challenge went stale.
@@ -264,26 +272,26 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
         justConsented,
         requestBluetooth,
       );
-      if (result == null) return state;
+      if (result == null) return _snapshot;
       final (resolved, scannerSupported) = result;
-      if (!_current(generation)) return state;
+      if (!_current(generation)) return _snapshot;
 
       // 6. The session.
       final s = resolved.session;
       if (s == null) {
         state = PresenceSessionNotPlaced(scannerSupported: scannerSupported);
       } else if (s.isStaff) {
-        _refreshStaffSurfaces();
-        state = PresenceSessionWorking(s, refreshed: true);
+        if (!beaconOnly) _refreshStaffSurfaces();
+        state = PresenceSessionWorking(s, refreshed: !beaconOnly);
       } else {
         state = PresenceSessionPlaced(s, scannerSupported: scannerSupported);
       }
-      return state;
+      return _snapshot;
     } on PresenceDisabledException {
       if (_current(generation)) _off();
-      return state;
+      return _snapshot;
     } on PresenceRefusedException catch (e) {
-      if (!_current(generation)) return state;
+      if (!_current(generation)) return _snapshot;
       if (e.isConsentRequired) {
         state = const PresenceSessionNeedsConsent();
       } else if (e.isRateLimited) {
@@ -296,16 +304,16 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
           'We couldn’t check where you are. Try again.',
         );
       }
-      return state;
+      return _snapshot;
     } on PresenceUnavailableException {
       if (_current(generation)) _off();
-      return state;
+      return _snapshot;
     } catch (_) {
-      if (!_current(generation)) return state;
+      if (!_current(generation)) return _snapshot;
       state = const PresenceSessionFailed(
         'We couldn’t check where you are. Check your connection and try again.',
       );
-      return state;
+      return _snapshot;
     }
   }
 
@@ -354,15 +362,39 @@ class PresenceSessionController extends StateNotifier<PresenceSessionState> {
         _ => const <BeaconObservation>[],
       };
 
+      if (beaconOnly && observations.isEmpty) {
+        state = switch (outcome) {
+          ScanBluetoothOff() => const PresenceSessionFailed(
+            'Turn on Bluetooth, then scan again.',
+          ),
+          ScanPermissionDenied() => const PresenceSessionFailed(
+            'Allow nearby device access when you scan again.',
+          ),
+          ScanPermissionPermanentlyDenied() => const PresenceSessionFailed(
+            'Allow nearby device access for Azaman in Settings.',
+          ),
+          ScanUnsupported() => const PresenceSessionFailed(
+            'Bluetooth scanning is unavailable on this device.',
+          ),
+          ScanFailed() => const PresenceSessionFailed(
+            'The Bluetooth scan failed. Please try again.',
+          ),
+          _ => const PresenceSessionNotPlaced(scannerSupported: true),
+        };
+        return null;
+      }
+
       // On Android a location decision may already have been made in the
       // Bluetooth dialog. Do not prompt again after a refusal or retry.
-      final gps = await _location.currentFix(
-        mayAsk:
-            justConsented &&
-            attempt == 0 &&
-            outcome is! ScanPermissionDenied &&
-            outcome is! ScanPermissionPermanentlyDenied,
-      );
+      final gps = beaconOnly
+          ? null
+          : await _location.currentFix(
+              mayAsk:
+                  justConsented &&
+                  attempt == 0 &&
+                  outcome is! ScanPermissionDenied &&
+                  outcome is! ScanPermissionPermanentlyDenied,
+            );
       if (!_current(generation)) return null;
       if (!_gateOpen) {
         state = const PresenceSessionIdle();

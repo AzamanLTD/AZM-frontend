@@ -36,11 +36,31 @@ String? eatTableToken(String raw) {
   return RegExp(r'^[A-Za-z0-9_-]{16,128}$').hasMatch(token) ? token : null;
 }
 
+/// A typed number can only recover a table already assigned by staff.
+Future<DineInTab> confirmEatSeat(
+  ApiClient api,
+  String presenceSessionId,
+  String label,
+) async {
+  final res = await api.post('/dine-in/tables/confirm', {
+    'presenceSessionId': presenceSessionId,
+    'tableLabel': label.trim(),
+  });
+  final body = jsonDecode(res.body);
+  final tab = body is Map ? body['tab'] : null;
+  if (tab is! Map) throw const FormatException('Missing table');
+  return DineInTab.fromJson(Map<String, dynamic>.from(tab));
+}
+
 /// Opens (or rejoins) the customer's bill at the scanned table.
-Future<DineInTab> joinTableByToken(ApiClient api, String token) async {
+Future<DineInTab> joinTableByToken(
+  ApiClient api,
+  String token, {
+  String? presenceSessionId,
+}) async {
   final res = await api.post(
     '/dine-in/tables/${Uri.encodeComponent(token)}/join',
-    const {},
+    {if (presenceSessionId != null) 'presenceSessionId': presenceSessionId},
   );
   final body = jsonDecode(res.body);
   final tab = body is Map ? body['tab'] : null;

@@ -180,6 +180,7 @@ class EatOrdering {
     Map<String, String> selections,
     int quantity, {
     String? note,
+    VoidCallback? onAdded,
   }) async {
     if (!product.orderable ||
         _blocked(context) ||
@@ -258,6 +259,7 @@ class EatOrdering {
     }
 
     if (put()) {
+      onAdded?.call();
       AzamanHaptics.selection();
       return;
     }
@@ -277,7 +279,10 @@ class EatOrdering {
     } else {
       cart.clearCart();
     }
-    if (put()) AzamanHaptics.selection();
+    if (put()) {
+      onAdded?.call();
+      AzamanHaptics.selection();
+    }
   }
 
   Future<void> _sendToTable(

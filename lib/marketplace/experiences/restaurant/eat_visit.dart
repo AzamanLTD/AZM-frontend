@@ -1,0 +1,859 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons_pro/hugeicons.dart';
+import 'package:azaman/marketplace/store_price.dart';
+import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/models/marketplace_extensions_models.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/providers/cart_provider.dart';
+import 'package:azaman/providers/marketplace_extensions_provider.dart';
+import 'package:azaman/providers/theme_provider.dart';
+import 'package:azaman/screens/qr_scanner_screen.dart';
+import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/presence/presence_session.dart';
+import 'package:azaman/theme/az_control_motion.dart';
+import 'package:azaman/theme/az_motion.dart';
+import 'package:azaman/utils/az_money.dart';
+import 'package:azaman/utils/azaman_haptics.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
+import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/marketplace/store_bag_route.dart';
+import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+import 'eat_dish_photo.dart';
+import 'eat_item_sheet.dart';
+import 'eat_menu.dart';
+import 'eat_ordering.dart';
+import 'eat_presence_gate.dart';
+import 'eat_section_icons.dart';
+import 'eat_table_join.dart';
+import 'eat_visit_progress.dart';
+import 'restaurant_order_mode.dart';
+
+/// Preserve the restaurant's own section names and sequence. The popularity
+/// rail repeats dishes, so it belongs in the storefront, not the meal.
+List<EatSection> visitCourses(EatMenuData data) => data.sections
+    .where((s) => s.id != eatMostOrderedId && s.items.isNotEmpty)
+    .toList();
+
+bool visitTableMatches(DineInTab tab, PresenceSession session) =>
+    tab.businessProfileId == session.businessId &&
+    tab.locationId == session.locationId &&
+    tab.tableId?.isNotEmpty == true &&
+    !tab.isRoomBill &&
+    tab.status == 'OPEN' &&
+    tab.billRequestedAt == null;
+
+class EatVisit extends ConsumerStatefulWidget {
+  const EatVisit({
+    super.key,
+    required this.page,
+    required this.mode,
+    this.locationId,
+  });
+  final EatPageConfig page;
+  final RestaurantOrderMode mode;
+  final String? locationId;
+  @override
+  ConsumerState<EatVisit> createState() => _VisitState();
+}
+
+typedef _Line = ({
+  MenuItemView item,
+  Map<String, String> choices,
+  int qty,
+  String? note,
+  int price,
+});
+
+class _VisitState extends ConsumerState<EatVisit> {
+  late final courses = visitCourses(widget.page.data);
+  late final account = ref.read(authProvider).user?.id;
+  final number = TextEditingController();
+  final scroll = ScrollController();
+  final lines = <_Line>[];
+  PresenceSession? presence;
+  DineInTab? tab;
+  bool manual = false, busy = false, menu = false, uncertain = false;
+  int index = 0, furthest = 0, guests = 1;
+  String? error, success;
+  Timer? flash;
+  bool get dine => widget.mode == RestaurantOrderMode.dineIn;
+  int get first => dine ? 2 : 1;
+  int get review => first + courses.length;
+  List<String> get labels => [
+    if (dine) 'Table',
+    'Guests',
+    for (final s in courses) s.title,
+    'Review',
+  ];
+  bool get current => mounted && account == ref.read(authProvider).user?.id;
+  bool get verified =>
+      presence != null &&
+      eatPresenceMatches(presence!, widget.page.business.id, widget.locationId);
+  bool get ready =>
+      verified && tab != null && visitTableMatches(tab!, presence!);
+  @override
+  void dispose() {
+    flash?.cancel();
+    number.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  void report(String message) {
+    if (!mounted) return;
+    setState(() {
+      error = message;
+      success = null;
+    });
+    AzamanHaptics.warn();
+  }
+
+  void reward(String message) {
+    if (!mounted) return;
+    flash?.cancel();
+    setState(() {
+      error = null;
+      success = message;
+    });
+    AzamanHaptics.confirm();
+    flash = Timer(const Duration(milliseconds: 1900), () {
+      if (mounted) setState(() => success = null);
+    });
+  }
+
+  void go(int next) {
+    if (busy || next < 0 || next > review) return;
+    if (dine && next > 0 && !ready) {
+      resetSeat();
+      return;
+    }
+    final forward = next > index;
+    final old = index;
+    setState(() {
+      index = next;
+      menu = false;
+      error = null;
+      success = null;
+      if (next > furthest) furthest = next;
+    });
+    if (scroll.hasClients) scroll.jumpTo(0);
+    if (forward && old == first - 1) {
+      reward(guests == 1 ? 'Ordering for one' : 'Ordering for $guests');
+    }
+    if (forward &&
+        old >= first &&
+        old < review &&
+        lines.any((l) => courses[old - first].items.contains(l.item))) {
+      reward('${labels[old]} saved');
+    }
+  }
+
+  void resetSeat() {
+    setState(() {
+      index = 0;
+      furthest = 0;
+      menu = false;
+      presence = null;
+      tab = null;
+      manual = false;
+      number.clear();
+    });
+    report('Check your restaurant again before ordering.');
+  }
+
+  Future<void> join({required bool scan}) async {
+    if (!current || busy) return;
+    if (!verified) {
+      resetSeat();
+      return;
+    }
+    if (!scan && number.text.trim().isEmpty) {
+      report('Enter your table number.');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final token = scan
+          ? await Navigator.of(context).push<String>(
+              MaterialPageRoute(
+                builder: (_) => const QrScannerScreen.pickTable(),
+              ),
+            )
+          : null;
+      if (!current || scan && token == null) return;
+      if (!verified) {
+        resetSeat();
+        return;
+      }
+      final api = ref.read(apiClientProvider);
+      final result = scan
+          ? await joinTableByToken(api, token!, presenceSessionId: presence!.id)
+          : await confirmEatSeat(api, presence!.id, number.text);
+      if (!current) return;
+      if (!verified || !visitTableMatches(result, presence!)) {
+        report(
+          'We couldn’t confirm this table at this branch. Please ask your waiter.',
+        );
+        return;
+      }
+      tab = result;
+      ref.invalidate(myDineInTabsProvider);
+      reward('Your table is confirmed');
+    } on ApiException catch (e) {
+      if (current) {
+        report(
+          scan
+              ? eatTableJoinRefusal(e.code, e.message)
+              : 'No confirmed table found. Ask your waiter to open your bill and try again.',
+        );
+      }
+    } catch (_) {
+      if (current) report('Couldn’t check the table. Please try again.');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  static Widget _arrive(Widget child, Animation<double> progress) =>
+      FadeTransition(
+        opacity: progress,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, .018),
+            end: Offset.zero,
+          ).animate(progress),
+          child: child,
+        ),
+      );
+
+  Widget seat() {
+    if (!verified) {
+      return EatPresenceGate(
+        businessId: widget.page.business.id,
+        locationId: widget.locationId,
+        onVerified: (s) {
+          if (!current ||
+              !eatPresenceMatches(
+                s,
+                widget.page.business.id,
+                widget.locationId,
+              )) {
+            return;
+          }
+          setState(() => presence = s);
+          reward('Azaman Presence detected');
+        },
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const Icon(HugeIconsStroke.checkmarkCircle02),
+          title: const Text('Azaman Presence detected'),
+          subtitle: Text(presence!.branchName ?? presence!.businessName),
+        ),
+        if (ready)
+          ListTile(
+            title: Text(
+              tab!.tableLabel == null
+                  ? 'Table confirmed'
+                  : 'Table ${tab!.tableLabel}',
+            ),
+            subtitle: const Text('Your bill is open'),
+          )
+        else ...[
+          heading('Where are you sitting?'),
+          AzamanButton(
+            label: 'Scan table QR',
+            onPressed: busy ? null : () => join(scan: true),
+          ),
+          TextButton(
+            onPressed: busy ? null : () => setState(() => manual = !manual),
+            child: const Text('Enter table number'),
+          ),
+          if (manual) ...[
+            const Text('Ask your waiter to open a bill for you first.'),
+            TextField(
+              controller: number,
+              enabled: !busy,
+              maxLength: 32,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => join(scan: false),
+              decoration: const InputDecoration(
+                labelText: 'Table number',
+                filled: true,
+                border: OutlineInputBorder(
+                  borderSide: BorderSide.none,
+                  borderRadius: BorderRadius.all(Radius.circular(18)),
+                ),
+              ),
+            ),
+            AzamanButton(
+              label: 'Confirm my table',
+              onPressed: busy ? null : () => join(scan: false),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget heading(String text) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Text(
+      text,
+      style: Theme.of(
+        context,
+      ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+    ),
+  );
+  Widget party() => Column(
+    children: [
+      heading(dine ? 'How many at the table?' : 'How many are eating?'),
+      const Text(
+        'Include yourself. You can divide each dish into portions.',
+        textAlign: TextAlign.center,
+      ),
+      const SizedBox(height: 24),
+      Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          IconButton(
+            tooltip: 'One fewer guest',
+            onPressed: guests > 1 && lines.isEmpty
+                ? () => setState(() => guests--)
+                : null,
+            icon: const Icon(Icons.remove),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: AnimatedSwitcher(
+              duration: AzMotion.duration(
+                context,
+                AzControlMotion.of(context, ref).selection,
+              ),
+              child: Text(
+                '$guests',
+                key: ValueKey(guests),
+                style: Theme.of(context).textTheme.displayMedium,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'One more guest',
+            onPressed: guests < 8 && lines.isEmpty
+                ? () => setState(() => guests++)
+                : null,
+            icon: const Icon(Icons.add),
+          ),
+        ],
+      ),
+      if (lines.isNotEmpty)
+        const Text(
+          'Remove your dishes before changing the guest count so portions stay with the right people.',
+        ),
+    ],
+  );
+
+  EatOrdering ordering(AzamanColors c) => EatOrdering(
+    ref: ref,
+    business: widget.page.business,
+    dishes: widget.page.ordering.dishes,
+    mode: widget.mode,
+    colors: c,
+    tab: tab,
+    checkServices: true,
+  );
+  void choose(EatSection section, MenuItemView item, AzamanColors c) {
+    if (!current || busy) return;
+    if (dine && !ready) {
+      go(0);
+      return;
+    }
+    final product = item.product;
+    final order = ordering(c);
+    if (product.hasOptions && !order.hasOptions(product)) {
+      report('Dish choices are unavailable. Reopen the menu and try again.');
+      return;
+    }
+    AzamanSheet.showPanel<void>(
+      context,
+      builder: (ctx, controller) => EatItemSheet(
+        guests: guests,
+        product: product,
+        dish: item.dish,
+        icon: section.icon,
+        colors: c,
+        scrollController: controller,
+        unavailableReason:
+            section.unavailableReason(item) ?? order.serviceIssue,
+        onAdd: (choices, qty, note) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!current || busy) return;
+            if (!dine) {
+              unawaited(
+                order.add(
+                  context,
+                  product,
+                  choices,
+                  qty,
+                  note: note,
+                  onAdded: () {
+                    if (current) reward('${product.name} added');
+                  },
+                ),
+              );
+              return;
+            }
+            if (!ready) {
+              resetSeat();
+              return;
+            }
+            final price = cediPesewas(
+              EatItemQuote.of(
+                product: product,
+                dish: item.dish,
+                selections: choices,
+              ).unitGhs,
+            );
+            if (price == null || price <= 0) {
+              report('A confirmed cedi price is required.');
+              return;
+            }
+            lines.add((
+              item: item,
+              choices: Map<String, String>.of(choices),
+              qty: qty,
+              note: note,
+              price: price * qty,
+            ));
+            reward('${product.name} added');
+          });
+        },
+      ),
+    );
+  }
+
+  Future<void> send() async {
+    if (!current || busy || uncertain || lines.isEmpty) return;
+    if (!ready) {
+      resetSeat();
+      return;
+    }
+    final id = tab!.id;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      while (lines.isNotEmpty) {
+        if (!current) return;
+        if (!ready) {
+          report('Session expired. Check your bill before ordering again.');
+          uncertain = true;
+          return;
+        }
+        final line = lines.first;
+        final saved = await ref
+            .read(dineInTabProvider(id).notifier)
+            .addItem(
+              id,
+              presenceSessionId: presence!.id,
+              productId: line.item.product.id,
+              selection: line.choices,
+              quantity: line.qty,
+              note: line.note,
+            );
+        if (!current) return;
+        if (saved == null) {
+          uncertain = true;
+          report(
+            'We couldn’t confirm ${line.item.product.name}. Check your bill with the waiter before ordering again.',
+          );
+          return;
+        }
+        setState(() => lines.removeAt(0));
+        ref.invalidate(myDineInTabsProvider);
+      }
+      if (mounted && current) {
+        AzamanHaptics.confirm();
+        Navigator.pop(context, tab);
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Widget course(EatSection section, AzamanColors c) {
+    final items = section.items;
+    Widget dish(MenuItemView item) {
+      final p = item.product;
+      final reason = section.unavailableReason(item);
+      return Semantics(
+        button: true,
+        child: InkWell(
+          onTap: () => choose(section, item, c),
+          borderRadius: BorderRadius.circular(22),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.all(Radius.circular(22)),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 138,
+                      child: EatDishPicture(
+                        product: p,
+                        icon: section.icon,
+                        colors: c,
+                        height: 138,
+                        greyed: reason != null,
+                      ),
+                    ),
+                  ),
+                  if (reason == null)
+                    Positioned(
+                      right: 8,
+                      bottom: 8,
+                      child: CircleAvatar(
+                        radius: 18,
+                        backgroundColor: c.surface,
+                        child: Icon(Icons.add, color: c.textPrimary),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 9),
+              Text(
+                p.name,
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                  color: c.textPrimary,
+                ),
+              ),
+              if (p.description?.trim().isNotEmpty == true)
+                Text(
+                  p.description!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: c.textSecondary),
+                ),
+              const SizedBox(height: 4),
+              Text(
+                reason ?? cataloguePriceLabel(p),
+                style: TextStyle(
+                  color: c.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (menu) heading(section.title),
+        if (section.description?.isNotEmpty == true)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(section.description!),
+          ),
+        for (int i = 0; i < items.length; i += 2)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 22),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: dish(items[i])),
+                if (i + 1 < items.length) ...[
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 16),
+                      child: dish(items[i + 1]),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  String money(int amount) =>
+      AzMoney.ghsExact(pesewasToGhsString(amount)) ?? '—';
+  Widget summary(List<CartItem> basket) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      heading('Everything right?'),
+      if (dine) ...[
+        if (lines.isEmpty)
+          const Text('Choose a dish from the menu to get started.'),
+        for (final line in lines)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('${line.qty} × ${line.item.product.name}'),
+            subtitle: Text(
+              [if (line.note != null) line.note!, money(line.price)].join('\n'),
+            ),
+            trailing: IconButton(
+              tooltip: 'Remove dish',
+              onPressed: busy || uncertain
+                  ? null
+                  : () => setState(() => lines.remove(line)),
+              icon: const Icon(Icons.remove_circle_outline),
+            ),
+          ),
+        if (lines.isNotEmpty)
+          Text(
+            'Dishes · ${money(lines.fold<int>(0, (n, l) => n + l.price))}',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+        if (!uncertain && lines.isNotEmpty)
+          const Text(
+            'Sends each item to your table bill. The restaurant confirms service and any additional charges.',
+          ),
+      ] else ...[
+        if (basket.isEmpty) const Text('Your tray is empty.'),
+        for (final item in basket)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('${item.quantity} × ${item.name}'),
+            subtitle: item.request == null ? null : Text(item.request!),
+            trailing: Text(
+              AzMoney.ghsExact(cediTimes(item.unitPriceGhs, item.quantity)) ??
+                  '—',
+            ),
+          ),
+      ],
+      if (!busy && !uncertain)
+        TextButton(
+          onPressed: toggleMenu,
+          child: const Text('Add another dish'),
+        ),
+    ],
+  );
+  void toggleMenu() {
+    setState(() {
+      menu = !menu;
+      error = null;
+      success = null;
+    });
+    if (scroll.hasClients) scroll.jumpTo(0);
+  }
+
+  void previous() {
+    if (busy) return;
+    if (menu) {
+      toggleMenu();
+      return;
+    }
+    if (index > 0 && !uncertain) {
+      go(index - 1);
+      return;
+    }
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (ref.watch(authProvider).user?.id != account) {
+      return const AzTwoTonePage(
+        title: 'Your visit',
+        body: Center(
+          child: Text('Reopen this visit with the original account.'),
+        ),
+      );
+    }
+    final c = AzTwoTone.of(ref.watch(themeProvider)).lower;
+    final cart = ref.watch(cartProvider);
+    final basket = cart.businessProfileId == widget.page.business.id
+        ? cart.items
+        : <CartItem>[];
+    final hasItems = dine ? lines.isNotEmpty : basket.isNotEmpty;
+    final duration = AzMotion.duration(
+      context,
+      AzControlMotion.of(context, ref).selection,
+    );
+    final isCourse = index >= first && index < review;
+    final currentSection = isCourse ? courses[index - first] : null;
+    final added =
+        currentSection != null &&
+        currentSection.items.any(
+          (i) => dine
+              ? lines.any((l) => l.item == i)
+              : basket.any((b) => b.productId == i.product.id),
+        );
+    String action;
+    VoidCallback? next;
+    if (menu) {
+      action = 'Back to ${labels[index]}';
+      next = toggleMenu;
+    } else if (dine && index == 0) {
+      action = 'Continue';
+      if (ready) next = () => go(1);
+    } else if (index == review) {
+      action = uncertain
+          ? 'Check table bill'
+          : !hasItems
+          ? 'Choose dishes'
+          : dine
+          ? 'Send to kitchen'
+          : 'Review tray';
+      next = uncertain
+          ? () => Navigator.pop(context, tab)
+          : !hasItems
+          ? toggleMenu
+          : dine
+          ? send
+          : () => openStoreBag(context);
+    } else {
+      action = isCourse && !added
+          ? 'Skip ${labels[index]}'
+          : 'Continue to ${labels[index + 1]}';
+      next = () => go(index + 1);
+    }
+    final atSeat = dine && index == 0;
+    return PopScope<DineInTab>(
+      canPop: !busy && !menu && (index == 0 || uncertain),
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) previous();
+      },
+      child: AzTwoTonePage(
+        title: widget.page.business.businessName,
+        showBack: true,
+        onBack: previous,
+        actions: [
+          if (!busy && !uncertain)
+            AzFrameIconButton(
+              icon: menu ? Icons.close : HugeIconsStroke.menuRestaurant,
+              label: menu ? 'Return to visit' : 'Full menu',
+              onTap: toggleMenu,
+            ),
+        ],
+        body: Column(
+          children: [
+            if (!menu)
+              IgnorePointer(
+                ignoring: busy || uncertain,
+                child: EatVisitProgress(
+                  labels: labels,
+                  current: index,
+                  furthest: furthest,
+                  onStep: go,
+                ),
+              ),
+            Expanded(
+              child: ListView(
+                controller: scroll,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                children: [
+                  AnimatedSwitcher(
+                    duration: duration,
+                    switchInCurve: Curves.easeOutCubic,
+                    transitionBuilder: _arrive,
+                    child: KeyedSubtree(
+                      key: ValueKey((menu, index)),
+                      child: menu
+                          ? Column(
+                              children: [
+                                if (atSeat)
+                                  const Text(
+                                    'Confirm your table before adding dishes.',
+                                  ),
+                                for (final s in courses) course(s, c),
+                              ],
+                            )
+                          : atSeat
+                          ? Padding(
+                              padding: EdgeInsets.only(
+                                top:
+                                    MediaQuery.sizeOf(context).height *
+                                    (verified ? 0.01 : 0.1),
+                              ),
+                              child: seat(),
+                            )
+                          : index == first - 1
+                          ? party()
+                          : currentSection != null
+                          ? course(currentSection, c)
+                          : summary(basket),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (error != null || success != null)
+                      Semantics(
+                        liveRegion: true,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              Icon(
+                                error == null
+                                    ? HugeIconsStroke.checkmarkCircle02
+                                    : Icons.info_outline,
+                                size: 20,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(child: Text(error ?? success!)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (hasItems && isCourse && !menu && !busy)
+                      TextButton(
+                        onPressed: () => go(review),
+                        child: Text(
+                          dine
+                              ? 'Review · ${money(lines.fold<int>(0, (n, l) => n + l.price))}'
+                              : 'Review tray',
+                        ),
+                      ),
+                    if (atSeat && !ready && !menu)
+                      TextButton(
+                        onPressed: busy ? null : toggleMenu,
+                        child: const Text("Browse the menu"),
+                      ),
+                    if (!atSeat || ready || menu)
+                      AzamanButton(
+                        label: action,
+                        isLoading: busy,
+                        onPressed: busy ? null : next,
+                        fullWidth: true,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

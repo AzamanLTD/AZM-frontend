@@ -19,6 +19,9 @@ import 'package:azaman/azaman_id/azaman_id_repository.dart';
 import 'package:azaman/azaman_id/azaman_id_scan_result.dart';
 import 'package:azaman/azaman_id/azaman_id_screen.dart' show AzamanIdAvatar;
 import 'package:azaman/marketplace/experiences/restaurant/eat_table_join.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_presence_gate.dart';
+import 'package:azaman/providers/money_access_provider.dart';
+import 'package:azaman/services/presence/presence_session.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/screens/person_profile_screen.dart';
@@ -223,21 +226,52 @@ class SharedTableScreen extends ConsumerStatefulWidget {
 }
 
 class _SharedTableScreenState extends ConsumerState<SharedTableScreen> {
-  late final String? _token = eatTableToken(
-    'azaman://table/${Uri.encodeComponent(widget.token)}',
-  );
+  String? get _token =>
+      eatTableToken('azaman://table/${Uri.encodeComponent(widget.token)}');
+
+  PresenceSession? _session;
   bool _joining = false;
   String? _refusal;
 
+  void _reset() {
+    _session = null;
+    _joining = false;
+    _refusal = null;
+  }
+
+  @override
+  void didUpdateWidget(SharedTableScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.token != oldWidget.token) _reset();
+  }
+
   Future<void> _join() async {
+    final session = _session;
+    if (_joining || session == null || _token == null) return;
+    if (!eatPresenceMatches(session, session.businessId, session.locationId)) {
+      setState(() {
+        _reset();
+        _refusal = 'Your Presence check expired. Scan again to continue.';
+      });
+      return;
+    }
     setState(() {
       _joining = true;
       _refusal = null;
     });
     String refusal;
     try {
-      final tab = await joinTableByToken(ref.read(apiClientProvider), _token!);
-      if (!mounted) return;
+      final tab = await joinTableByToken(
+        ref.read(apiClientProvider),
+        _token!,
+        presenceSessionId: session.id,
+      );
+      if (!mounted || !identical(session, _session)) return;
+      if (tab.businessProfileId != session.businessId ||
+          tab.locationId != session.locationId ||
+          tab.isRoomBill) {
+        throw const FormatException('The bill did not match the branch.');
+      }
       ref.invalidate(myDineInTabsProvider);
       AzamanHaptics.confirm();
       context.pushReplacement('/business-market/dine-in/${tab.id}');
@@ -247,36 +281,68 @@ class _SharedTableScreenState extends ConsumerState<SharedTableScreen> {
     } catch (_) {
       refusal = 'Could not open your table. Please ask a waiter.';
     }
-    if (!mounted) return;
+    if (!mounted || !identical(session, _session)) return;
     AzamanHaptics.warn();
     setState(() {
-      _joining = false;
+      _reset();
       _refusal = refusal;
     });
   }
 
   @override
-  Widget build(BuildContext context) => _SharedLinkPage(
-    title: 'Your table',
-    doodles: DoodlePage.marketplace,
-    problem: _token == null ? 'That is not an Azaman table code.' : null,
-    notice: _refusal,
-    content: (tone) => [
-      _Heading('Are you at this table?', tone),
-      _Body(
-        'Opening it starts your bill here, or brings back the one you '
-        'already have. Then order straight from the menu.',
-        tone,
+  Widget build(BuildContext context) {
+    ref.listen(
+      authProvider.select(
+        (a) => (a.user?.id, a.isAuthenticated, a.sessionUnconfirmed),
       ),
-    ],
-    action: AzamanButton(
-      label: 'Open my table',
-      fullWidth: true,
-      size: AzamanButtonSize.large,
-      isLoading: _joining,
-      onPressed: _joining ? null : _join,
-    ),
-  );
+      (_, _) => setState(_reset),
+    );
+    ref.listen(
+      moneyAccessProvider.select((a) => a.canViewMoney),
+      (_, _) => setState(_reset),
+    );
+    final session = _session;
+    return _SharedLinkPage(
+      title: 'Your table',
+      doodles: DoodlePage.marketplace,
+      problem: _token == null ? 'That is not an Azaman table code.' : null,
+      notice: _refusal,
+      content: (tone) => [
+        if (session == null) ...[
+          _Heading('Confirm your restaurant', tone),
+          const SizedBox(height: 12),
+          EatPresenceGate.forTableCode(
+            key: ValueKey(widget.token),
+            onVerified: (verified) => setState(() {
+              _session = verified;
+              _refusal = null;
+            }),
+          ),
+        ] else ...[
+          _Heading('Azaman Presence detected', tone),
+          if (session.venueName.isNotEmpty)
+            _Body(session.venueName, tone, strong: true),
+          _Body(
+            'Open your table code to start or return to your bill here.',
+            tone,
+          ),
+          TextButton(
+            onPressed: _joining ? null : () => setState(_reset),
+            child: const Text('Scan again'),
+          ),
+        ],
+      ],
+      action: session == null
+          ? null
+          : AzamanButton(
+              label: 'Open my table',
+              fullWidth: true,
+              size: AzamanButtonSize.large,
+              isLoading: _joining,
+              onPressed: _joining ? null : _join,
+            ),
+    );
+  }
 }
 
 class _SharedLinkPage extends StatelessWidget {

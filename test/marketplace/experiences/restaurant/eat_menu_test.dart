@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/experiences/restaurant/eat_visit.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -293,7 +294,10 @@ void main() {
       'category': 'FOOD_BEVERAGE',
     });
 
-    Future<ProviderContainer> pump(WidgetTester tester) async {
+    Future<ProviderContainer> pump(
+      WidgetTester tester, {
+      RestaurantOrderMode? guided,
+    }) async {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final colors = ThemeProvider.getColors(AzamanTheme.dark);
@@ -337,6 +341,9 @@ void main() {
                     mode: RestaurantOrderMode.takeaway,
                     onMode: (_) {},
                   );
+                  if (guided != null) {
+                    return EatVisit(page: config, mode: guided);
+                  }
                   return EatSectionBlock(
                     section: data.sections.single,
                     config: config,
@@ -351,6 +358,51 @@ void main() {
       return container;
     }
 
+    testWidgets(
+      'guided pickup revisits courses and keeps the menu in the same flow',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await pump(tester, guided: RestaurantOrderMode.takeaway);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('One more guest'));
+        await tester.pump();
+        await tester.tap(find.text('Continue to Lunch'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dish 2'), findsOneWidget);
+        await tester.tap(find.text('Skip Lunch'));
+        await tester.pumpAndSettle();
+        expect(find.text('Your tray is empty.'), findsOneWidget);
+        await tester.tap(find.text('Choose dishes'));
+        await tester.pumpAndSettle();
+        expect(find.text('Dish 2'), findsOneWidget);
+        await tester.tap(find.text('Back to Review'));
+        await tester.pumpAndSettle();
+        expect(find.text('Your tray is empty.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+    testWidgets('dine in cannot skip the branch check from the menu', (
+      tester,
+    ) async {
+      await pump(tester, guided: RestaurantOrderMode.dineIn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Browse the menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dish 2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Browse the menu'), findsOneWidget);
+      expect(find.text('Scan table QR'), findsNothing);
+      expect(find.text('Enter table number'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('eat-visit-step-1')),
+        warnIfMissed: false,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('How many at the table?'), findsNothing);
+      expect(find.text('Send to kitchen'), findsNothing);
+    });
     testWidgets('one tap puts the dish in the basket', (tester) async {
       final container = await pump(tester);
       await tester.tap(find.byKey(const Key('eat-dish-2')));
