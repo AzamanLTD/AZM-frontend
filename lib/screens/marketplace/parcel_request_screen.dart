@@ -10,7 +10,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/services/api_client.dart';
-import 'package:azaman/work/ride/ride_live_data.dart' show ridePhoneOk;
+import 'package:azaman/work/ride/ride_live_data.dart' show rideOutcomeUnknown;
 import 'my_parcels_screen.dart';
 
 bool canRequestParcel(RideDeparture d, DateTime now) =>
@@ -189,7 +189,7 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
       setState(() {
         verify = e is ApiException && e.code == 'PHONE_VERIFICATION_REQUIRED';
         uncertain =
-            e is! ApiException || e.statusCode < 400 || e.statusCode >= 500;
+            rideOutcomeUnknown(e) || (e is ApiException && e.statusCode < 400);
         error = verify
             ? 'Verify your phone before sending a parcel.'
             : uncertain
@@ -431,8 +431,9 @@ class _RequestState extends ConsumerState<ParcelRequestScreen> {
                     phone,
                     25,
                     keyboard: TextInputType.phone,
-                    check: (v) =>
-                        ridePhoneOk(v) ? null : 'Enter a valid phone number.',
+                    check: (v) => parcelCollectorPhone(v) != null
+                        ? null
+                        : 'Enter a valid phone number.',
                   ),
                 ] else ...[
                   SettingsCard(

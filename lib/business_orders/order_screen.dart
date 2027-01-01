@@ -249,7 +249,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
             const SizedBox(height: 14),
           ],
           _Items(order: o, tone: tone, look: look),
-          if (o.customerNotes case final note?) ...[
+          if (o.staffCustomerNotes case final note?) ...[
             const SizedBox(height: 14),
             SettingsCard(
               tone: tone,
@@ -336,7 +336,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
     SettingsLook look,
     bool canWork,
   ) {
-    final to = o.deliveryAddress;
+    final to = o.staffCanSeeDestination ? o.deliveryAddress : null;
     final phone = to?.phone;
     return SettingsCard(
       tone: tone,
@@ -406,7 +406,7 @@ class _OrderScreenState extends ConsumerState<OrderScreen> {
                       if (mounted) _fee.clear();
                     }, 'Delivery choice saved.'),
             ),
-        if (o.isDelivery)
+        if (o.staffCanSeeDestination)
           SettingsRow(
             key: const ValueKey('order-address'),
             look: look,

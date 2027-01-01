@@ -319,6 +319,18 @@ class ShopOrderView {
 
   bool get isDelivery => fulfilment == 'DELIVERY';
 
+  /// Older servers may still include a destination in a finished staff order.
+  /// The customer can always read their own copy of the receipt.
+  bool get staffCanSeeDestination =>
+      isDelivery &&
+      !handedOver &&
+      !isCancelled &&
+      (status == 'PAID' ||
+          (status == 'AWAITING_PAYMENT' && payment == 'AT_STORE'));
+
+  String? get staffCustomerNotes =>
+      isDelivery && !staffCanSeeDestination ? null : customerNotes;
+
   /// The shop may replace a quote or dispatch the parcel while the buyer
   /// is reading it. The fee itself can still be in the historical response.
   bool get canReviewDeliveryFee =>

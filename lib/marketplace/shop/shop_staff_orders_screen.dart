@@ -815,7 +815,8 @@ class _OrderTile extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(tags.join(' · '), style: AzText.bodyS.copyWith(color: soft)),
-          if (order.deliveryAddress != null) ...[
+          if (order.staffCanSeeDestination &&
+              order.deliveryAddress != null) ...[
             const SizedBox(height: 4),
             Text(
               [
@@ -828,10 +829,10 @@ class _OrderTile extends StatelessWidget {
               style: AzText.bodyS.copyWith(color: soft),
             ),
           ],
-          if (order.customerNotes != null) ...[
+          if (order.staffCustomerNotes case final note?) ...[
             const SizedBox(height: 4),
             Text(
-              '“${order.customerNotes}”',
+              '“$note”',
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AzText.body.copyWith(color: ink),

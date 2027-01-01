@@ -146,6 +146,7 @@ class _Shop extends BusinessServer {
 }
 
 class _CartOfferShop extends _Shop {
+  Json acceptedPatch = {};
   bool lost = false;
   bool stale = false;
   bool expired = false;
@@ -172,6 +173,7 @@ class _CartOfferShop extends _Shop {
         result['discountGhs'] = '15.00';
         result['offers'] = [];
         result['quantityDeal'] = null;
+        result.addAll(acceptedPatch);
       }
     }
     return result;
@@ -472,6 +474,43 @@ void main() {
     expect(shop.orders.single['expectedTotalGhs'], '80.00');
     expect(byKey('order-check-price'), findsOneWidget);
     expect(byKey('order-pay-shop'), findsNothing);
+  });
+
+  for (final patch in <String, Json>{
+    'incorrect saving': {'discountGhs': '14.99'},
+    'changed subtotal': {'subtotalGhs': '110.00', 'discountGhs': '25.00'},
+    'missing line': {'lines': []},
+    'unrelated product': {
+      'lines': [
+        {'productId': 'other', 'quantity': 1, 'name': 'Shirt'},
+      ],
+    },
+    'stacked promotion': {
+      'offers': [
+        {'name': 'Extra', 'discountGhs': '5.00'},
+      ],
+    },
+  }.entries) {
+    testWidgets('a private offer with ${patch.key} cannot be approved', (
+      tester,
+    ) async {
+      final shop = _CartOfferShop()..acceptedPatch = patch.value;
+      await _open(tester, shop);
+      await tapKey(tester, 'cart-offer-accept');
+      await tapKey(tester, 'cart-checkout');
+      expect(byKey('cart-direct-review'), findsNothing);
+      expect(find.textContaining('could not be confirmed'), findsOneWidget);
+      expect(shop.orders, isEmpty);
+    });
+  }
+
+  testWidgets('a deadline with no time zone cannot authorize a discount', (
+    tester,
+  ) async {
+    final shop = _CartOfferShop()..deadline = '2099-01-03T23:59:59';
+    await _open(tester, shop);
+    expect(byKey('cart-offer-accept'), findsNothing);
+    expect(shop.orders, isEmpty);
   });
 
   for (final sameInstant in [false, true]) {

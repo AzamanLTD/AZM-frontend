@@ -50,6 +50,7 @@ class _Counter extends BusinessServer {
   @override
   String get kind => 'LOGISTICS';
   Json? row;
+  Json reply = {};
   String? next;
   final cursors = <String?>[];
   @override
@@ -83,6 +84,7 @@ class _Counter extends BusinessServer {
         'origin': 'Accra Circle',
         'destination': 'Kumasi Asafo',
         'departureAt': _departure.toIso8601String(),
+        ...reply,
       };
     } else if (method == 'DELETE' &&
         path == '${ParcelRequestApi.path}/request-1') {
@@ -169,6 +171,59 @@ void main() {
       expect(canRequestParcel(_trip(), _departure), isFalse);
     },
   );
+
+  test('parcel collector numbers must identify one routable recipient', () {
+    expect(parcelCollectorPhone('024 555 1234'), '+233245551234');
+    expect(parcelCollectorPhone('+233 (0)24 555 1234'), '+233245551234');
+    expect(parcelCollectorPhone('+44 7700 900123'), '+447700900123');
+    for (final invalid in [
+      '0105551234',
+      '+233024',
+      '0245551234/0244444444',
+      '+0245551234',
+    ]) {
+      expect(parcelCollectorPhone(invalid), isNull);
+    }
+  });
+
+  testWidgets('same departure cannot confirm another package or collector', (
+    t,
+  ) async {
+    final api = _Counter();
+    await showPage(
+      t,
+      api,
+      ParcelRequestScreen(trip: _trip()),
+      more: [authProvider.overrideWith((_) => _Account())],
+    );
+    await typeIn(t, 'Contents', 'Books');
+    await typeIn(t, 'Weight in kg', '2.5');
+    await typeIn(t, 'Collector name', 'Kofi');
+    await typeIn(t, 'Collector phone', '0245551234');
+    await _tap(t, 'Review request');
+    api.refuse = (408, 'TIMEOUT', 'Check again.');
+    await _tap(t, 'Send request');
+    for (final wrong in <Json>[
+      {'receiverPhone': '+233245551235'},
+      {'receiverName': 'Another collector'},
+      {'description': 'Other parcel'},
+      {'size': 'LARGE'},
+      {'weightKg': 3.5},
+      {'fragile': true},
+    ]) {
+      api.reply = wrong;
+      await _tap(t, 'Retry request');
+      expect(find.text('Retry request'), findsOneWidget);
+      expect(find.text('Bring it to the station for inspection'), findsNothing);
+    }
+    api.reply = {'receiverPhone': '+233245551234'};
+    await _tap(t, 'Retry request');
+    expect(find.text('Bring it to the station for inspection'), findsOneWidget);
+    expect(api.said, hasLength(8));
+    for (final attempt in api.said) {
+      expect(attempt.body, api.said.first.body);
+    }
+  });
 
   testWidgets('operator limits block unsuitable parcels before review', (
     t,

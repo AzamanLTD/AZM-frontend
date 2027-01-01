@@ -572,6 +572,56 @@ void main() {
     expect(find.textContaining('do not look after the orders'), findsOneWidget);
   });
 
+  for (final (status, stage, visible) in [
+    ('AWAITING_PAYMENT', 'OUT_FOR_DELIVERY', true),
+    ('PAID', 'OUT_FOR_DELIVERY', true),
+    ('PAID', 'HANDED_OVER', false),
+    ('COMPLETED', 'HANDED_OVER', false),
+    ('CANCELLED', 'PACKED', false),
+    ('REFUNDED', null, false),
+    ('EXPIRED', null, false),
+  ]) {
+    testWidgets('delivery contact visibility for $status and $stage', (
+      tester,
+    ) async {
+      final server = ShopServer(
+        orders: [
+          orderJson('a', {
+            'status': status,
+            'stage': stage,
+            'fulfilment': 'DELIVERY',
+            'nextStages': <String>[],
+            'canHandOver': visible,
+            'customerNotes': 'Call at the private gate',
+            'deliveryNotes': 'Ring twice',
+            'deliveryAddress': {
+              'line1': '12 Oxford Street',
+              'area': 'Osu',
+              'city': 'Accra',
+              'phone': '0244123456',
+            },
+          }),
+        ],
+      );
+      await _show(tester, server, order: 'a', size: const Size(390, 2200));
+      expect(byKey('order-stage'), findsOneWidget);
+      for (final key in ['order-call', 'order-address', 'order-note']) {
+        expect(byKey(key), visible ? findsOneWidget : findsNothing);
+      }
+      if (!visible) {
+        for (final detail in [
+          '0244123456',
+          'Oxford Street',
+          'Ring twice',
+          'private gate',
+        ]) {
+          expect(find.textContaining(detail), findsNothing);
+        }
+      }
+      expect(server.said, isEmpty);
+    });
+  }
+
   testWidgets('finished orders stand on their own page', (tester) async {
     final server = ShopServer(orders: [])
       ..done = [
