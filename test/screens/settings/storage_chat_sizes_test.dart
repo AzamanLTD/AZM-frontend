@@ -208,7 +208,12 @@ void main() {
                 stories: 0,
                 total: 10240,
                 chats: [
-                  usage('$me', 'friend', 'a'),
+                  ChatPictureUsage(
+                    ChatPictureIndex.chatKey('$me', 'friend', 'a'),
+                    const {'photo': 2048, 'first': 4096, 'second': 8192},
+                    14336,
+                    documents: const {'first', 'second'},
+                  ),
                   usage('$me', 'friend', 'b'),
                   usage('different', 'friend', 'c'),
                   ChatPictureUsage(
@@ -242,6 +247,24 @@ void main() {
       await tester.pump();
       expect(find.text('Saved picture'), findsOneWidget);
       expect(find.text('View in chat'), findsNothing);
+      Future<void> press(String text) async {
+        final target = find.text(text);
+        await Scrollable.ensureVisible(tester.element(target), alignment: 0.5);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await press('Select downloaded documents');
+      expect(find.text('Saved picture'), findsNothing);
+      expect(find.text('Downloaded document'), findsNWidgets(2));
+      await press('Select · 4 KB');
+      await press('Remove selected copies (1)');
+      expect(find.textContaining('4 KB of selected documents'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('Selected · 4 KB'), findsOneWidget);
+      await press('Cancel selection');
       await tester.ensureVisible(find.text('Day team'));
       await tester.tap(find.text('Day team'));
       await tester.pump();

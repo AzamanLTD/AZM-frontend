@@ -397,6 +397,17 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
   bool _removing = false;
 
   String? _selecting;
+  bool _documents = false;
+
+  void _toggleSelection(String chat, {required bool documents}) {
+    setState(() {
+      _selecting = _selecting == chat ? null : chat;
+      _documents = documents;
+      _selected.clear();
+      _visible = 12;
+    });
+  }
+
   final _selected = <String>{};
   int _visible = 12;
   Set<String> _available = const {};
@@ -408,12 +419,18 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
   }) async {
     if (_removing || ref.read(phoneStorageOwnerProvider) != owner) return;
     final session = ref.read(chatDocumentDownloadsProvider);
-    final chosen = _selected.intersection(usage.copies.keys.toSet());
-    if (pictures && chosen.isEmpty) return;
-    final expected = pictures
+    final selecting = _selecting == usage.chat;
+    final chosen = _selected.intersection(
+      pictures ? usage.copies.keys.toSet() : usage.documents,
+    );
+    if (selecting && chosen.isEmpty) return;
+    final expected = selecting
         ? chosen.fold<int>(0, (sum, key) => sum + usage.sizes[key]!)
         : usage.documentBytes;
-    final removeDocs = session.prepareRemoval(owner, usage.documents);
+    final removeDocs = session.prepareRemoval(
+      owner,
+      selecting ? chosen : usage.documents,
+    );
     setState(() => _removing = true);
     bool current() =>
         mounted &&
@@ -423,11 +440,13 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
     try {
       final ok = await AzamanConfirmSheet.show(
         context,
-        title: pictures
+        title: selecting
             ? 'Remove selected copies?'
             : 'Remove downloaded documents?',
         message: pictures
             ? 'Remove ${sizeWords(expected)} of saved pictures and video previews from this phone? Messages and transaction records stay. You may need data to load pictures again, and expired or deleted files may be unavailable.'
+            : selecting
+            ? 'Remove ${sizeWords(expected)} of selected documents from this phone? Messages and transaction records stay. Expired or deleted files may be unavailable to download again.'
             : 'Only copies from this chat on this phone will be removed. Messages and transaction records stay. If a file expires or is deleted, you may not be able to download it again.',
         confirmLabel: 'Remove copies',
         destructive: true,
@@ -439,6 +458,8 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
       if (!mounted || !current()) return;
       if (pictures) {
         ref.invalidate(cachedChatPictureProvider);
+      }
+      if (selecting) {
         _selected.clear();
         _selecting = null;
       }
@@ -539,23 +560,36 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
               ),
               if (expanded == usage.chat) ...[
                 ..._preview(owner, usage, names[usage.chat]!),
-                if (usage.pictureBytes > 0)
+                if (_selecting == usage.chat)
                   SettingsRow(
                     look: widget.look,
-                    icon: HugeIconsStroke.image01,
-                    title: _selecting == usage.chat
-                        ? 'Cancel selection'
-                        : 'Select saved pictures and previews',
+                    icon: HugeIconsStroke.cancel01,
+                    title: 'Cancel selection',
                     onTap: _removing
                         ? null
-                        : () => setState(() {
-                            _selecting = _selecting == usage.chat
-                                ? null
-                                : usage.chat;
-                            _selected.clear();
-                            _visible = 12;
-                          }),
-                  ),
+                        : () => _toggleSelection(usage.chat, documents: false),
+                  )
+                else ...[
+                  if (usage.pictureBytes > 0)
+                    SettingsRow(
+                      look: widget.look,
+                      icon: HugeIconsStroke.image01,
+                      title: 'Select saved pictures and previews',
+                      onTap: _removing
+                          ? null
+                          : () =>
+                                _toggleSelection(usage.chat, documents: false),
+                    ),
+                  if (usage.documents.length > 1)
+                    SettingsRow(
+                      look: widget.look,
+                      icon: HugeIconsStroke.file01,
+                      title: 'Select downloaded documents',
+                      onTap: _removing
+                          ? null
+                          : () => _toggleSelection(usage.chat, documents: true),
+                    ),
+                ],
                 if (_selecting == usage.chat && _selected.isNotEmpty)
                   SettingsRow(
                     look: widget.look,
@@ -563,13 +597,19 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
                     title: 'Remove selected copies (${_selected.length})',
                     onTap: _removing
                         ? null
-                        : () => _removeCopies(owner, usage, pictures: true),
+                        : () => _removeCopies(
+                            owner,
+                            usage,
+                            pictures: !_documents,
+                          ),
                   ),
                 if (usage.documentBytes > 0 && _selecting != usage.chat)
                   SettingsRow(
                     look: widget.look,
                     icon: HugeIconsStroke.file01,
-                    title: 'Remove downloaded documents',
+                    title: usage.documents.length > 1
+                        ? 'Remove all downloaded documents'
+                        : 'Remove downloaded documents',
                     value: sizeWords(usage.documentBytes),
                     onTap: _removing ? null : () => _removeCopies(owner, usage),
                   ),
@@ -625,13 +665,19 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
       }
     }
     final selecting = _selecting == usage.chat;
-    final pictures =
+    final items =
         usage.sizes.entries
-            .where((item) => !selecting || usage.copies.containsKey(item.key))
+            .where(
+              (item) =>
+                  !selecting ||
+                  (_documents
+                      ? usage.documents.contains(item.key)
+                      : usage.copies.containsKey(item.key)),
+            )
             .toList()
           ..sort((a, b) => b.value.compareTo(a.value));
     return [
-      for (final item in pictures.take(selecting ? _visible : 3))
+      for (final item in items.take(selecting ? _visible : 3))
         SettingsRow(
           look: widget.look,
           icon: usage.documents.contains(item.key)
@@ -643,9 +689,11 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
               ? '${_selected.contains(item.key) ? "Selected" : "Select"} · ${sizeWords(item.value)}'
               : sizeWords(item.value),
           subtitle: selecting
-              ? (usage.videoPreviews.contains(item.key)
-                    ? 'Video preview'
-                    : 'Saved picture')
+              ? _documents
+                    ? 'Downloaded document'
+                    : (usage.videoPreviews.contains(item.key)
+                          ? 'Video preview'
+                          : 'Saved picture')
               : usage.documents.contains(item.key)
               ? (ids.containsKey(item.key)
                     ? 'Document · View in chat'
@@ -676,10 +724,10 @@ class _ChatSizesState extends ConsumerState<_ChatSizes> {
               ? () => _open(owner, chat, ids[item.key]!)
               : null,
         ),
-      if (selecting && pictures.length > _visible)
+      if (selecting && items.length > _visible)
         SettingsRow(
           look: widget.look,
-          icon: HugeIconsStroke.image01,
+          icon: _documents ? HugeIconsStroke.file01 : HugeIconsStroke.image01,
           title: 'Show more copies',
           onTap: () => setState(() => _visible += 12),
         ),

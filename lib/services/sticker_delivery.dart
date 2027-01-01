@@ -221,11 +221,24 @@ Future<bool> installStickerObject(
       return false;
     }
     var offset = 0;
-    return session.stage(pack.id, (s) {
+    final staged = await session.stage(pack.id, (s) {
       final start = offset;
       offset += s.bytes;
       return Stream.value(Uint8List.sublistView(data, start, offset));
     });
+    if (!staged || !session.packs.contains(pack)) return false;
+    if (offset == data.length) return true;
+    // A simultaneous install may have verified its own buffer for both
+    // callers. Only persist ours if every byte matches the verified copy.
+    var index = 0;
+    for (final sticker in pack.stickers) {
+      final verified = session.read(pack.id, sticker.id);
+      if (verified == null || verified.length != sticker.bytes) return false;
+      for (final byte in verified) {
+        if (data[index++] != byte) return false;
+      }
+    }
+    return index == data.length;
   }
 
   try {

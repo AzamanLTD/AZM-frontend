@@ -291,6 +291,16 @@ void main() {
         final corrupt = [...bytes];
         corrupt[corrupt.length - 1] ^= 1;
         expect(await install(corrupt), isFalse);
+        // Two callers can download the same pack concurrently. The second
+        // buffer must not inherit the first buffer's verification result.
+        expect(await Future.wait([install(bytes), install(corrupt)]), [
+          true,
+          false,
+        ]);
+        expect(await Future.wait([install(bytes), install(bytes)]), [
+          true,
+          true,
+        ]);
         for (final file in pack.stickers) {
           final loaded = await files.load(file.legacyPath);
           expect(session.read(pack.id, file.id), isNotNull);
