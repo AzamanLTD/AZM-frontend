@@ -43,9 +43,22 @@ Future<void> showMarketplaceShareSheet(
   MarketplaceShare share,
 ) {
   final messenger = ScaffoldMessenger.maybeOf(context);
+  // Keep the card choices within thumb reach on tall screens. The same
+  // panel can still expand for a long recipient list or larger text.
+  final size = MediaQuery.sizeOf(context);
+  final scale = MediaQuery.textScalerOf(context).scale(16) / 16;
+  final height =
+      (share.isProduct ? 602.0 : 530.0) +
+      MediaQuery.paddingOf(context).bottom +
+      (scale - 1).clamp(0.0, 2.0) * 260;
   return AzamanSheet.showPanel<void>(
     context,
-    initialFraction: AzSheetGeometry.panelExtendedFraction,
+    initialFraction: (share.isProduct || share.isStore) && size.width >= 350
+        ? (height / size.height).clamp(
+            AzSheetGeometry.panelRestFraction,
+            AzSheetGeometry.panelExtendedFraction,
+          )
+        : AzSheetGeometry.panelExtendedFraction,
     builder: (_, scroll) => MarketplaceShareSheet(
       share: share,
       scrollController: scroll,

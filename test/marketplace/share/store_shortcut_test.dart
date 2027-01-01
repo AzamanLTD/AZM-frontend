@@ -22,8 +22,9 @@ void main() {
     'store shortcuts belong to the chosen recipient and Cancel never sends',
     (t) async {
       SharedPreferences.setMockInitialValues({});
-      await t.binding.setSurfaceSize(const Size(390, 844));
-      addTearDown(() => t.binding.setSurfaceSize(null));
+      t.view.physicalSize = const Size(1170, 2532);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
       final share = MarketplaceShare.store(
         BusinessProfile.fromJson({
           'id': 'b1',
@@ -64,6 +65,11 @@ void main() {
       await tap(find.text('Share'));
       await tap(find.byKey(const Key('market-share-to-friend-1')));
       expect(find.text('Share with Ama'), findsOneWidget);
+      // A short store card leaves the conversation visible on a tall phone.
+      expect(
+        t.getTopLeft(find.byType(MarketplaceShareSheet)).dy,
+        greaterThan(190),
+      );
       expect(store, findsOneWidget);
       expect(chat, findsOneWidget);
       expect(find.byKey(const Key('market-share-save')), findsNothing);
