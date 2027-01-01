@@ -210,9 +210,14 @@ class RideCrewController extends StateNotifier<RideCrewState> {
 
   void dismissNotes() => state = state.copyWith(notes: const []);
 
+  Future<void> reconnect() async {
+    if (mounted && (state.queue.isNotEmpty || state.offline)) await load();
+  }
+
   /// Today's trips: the phone's copy at once, then the server's, then the
   /// queue is sent.
   Future<void> load() async {
+    if (!mounted || state.loading || state.syncing) return;
     state = state.copyWith(loading: true, clearLoadError: true);
     final cached = await _store.read(_tripsKey(_today));
     final queued = await _store.read(_queueKey);
@@ -251,12 +256,30 @@ class RideCrewController extends StateNotifier<RideCrewState> {
     try {
       final fresh = await _svc.today(_today);
       if (!mounted) return;
+      // A lost response or a shift change may leave an already confirmed
+      // pass on this phone. Only the fresh manifest can retire that scan.
+      final confirmed = {
+        for (final trip in fresh)
+          for (final passenger in trip.passengers)
+            if (passenger.boarded && !passenger.boardedHere)
+              (trip.id, passenger.bookingId),
+      };
+      final pending = [
+        for (final tap in state.queue)
+          if (tap.kind != 'board' ||
+              !confirmed.contains((tap.tripId, tap.bookingId)))
+            tap,
+      ];
+      final reconciled = pending.length != state.queue.length;
       state = state.copyWith(
-        trips: _withQueue(fresh, state.queue),
+        trips: _withQueue(fresh, pending),
+        queue: pending,
         downloadedAt: _now(),
         offline: false,
         loading: false,
       );
+      if (reconciled) await _saveQueue();
+      if (!mounted) return;
       await _saveTrips();
     } on RideCrewUnreachable {
       if (!mounted) return;
@@ -526,7 +549,7 @@ class RideCrewController extends StateNotifier<RideCrewState> {
   /// reach the server; what the server answers is never sent again.
   Future<void> flush() async {
     if (!mounted) return;
-    if (state.syncing || state.queue.isEmpty) {
+    if (state.loading || state.syncing || state.queue.isEmpty) {
       if (state.queue.isEmpty && state.offline && !state.loading) {
         // Nothing to send; whether we are offline is learnt on the next call.
       }
@@ -650,10 +673,10 @@ final rideCrewProvider =
           workplace: ref.watch(rideWorkplaceProvider),
         ),
       );
-      // Send the queue as soon as the signal comes back.
+      // Recheck the manifest before replaying scans after a signal loss.
       ref.listen<AsyncValue<bool>>(connectivityProvider, (prev, next) {
         if (next.valueOrNull == true && prev?.valueOrNull != true) {
-          controller.flush();
+          controller.reconnect();
         }
       });
       return controller;

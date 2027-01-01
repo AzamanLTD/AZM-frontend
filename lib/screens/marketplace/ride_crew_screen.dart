@@ -271,7 +271,7 @@ class CrewSyncBar extends ConsumerWidget {
         if (waiting > 0 && !state.syncing)
           TextButton(
             key: const Key('crew-send-now'),
-            onPressed: () => ref.read(rideCrewProvider.notifier).flush(),
+            onPressed: () => ref.read(rideCrewProvider.notifier).load(),
             child: Text(
               'Send now',
               style: TextStyle(
