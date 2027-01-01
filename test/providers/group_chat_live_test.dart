@@ -104,6 +104,43 @@ void main() {
       await c.read(groupListProvider.future);
     }
 
+    test('the three latest writers move once per eligible message', () async {
+      await read([
+        {
+          ..._group('g1', latest: _latest('m1', 'hello', 1)),
+          'members': [
+            _member(2, 'ama'),
+            _member(31, 'kojo'),
+            _member(32, 'efua'),
+            _member(33, 'kwame'),
+          ],
+          'recentSenderIds': [2, 31, 32],
+        },
+      ]);
+      void send(int from, int minute, {String type = 'TEXT'}) =>
+          socket.receive('group_activity', {
+            'groupId': 'g1',
+            'latestMessage': _latest(
+              'm$minute',
+              'hi',
+              minute,
+              from: from,
+              type: type,
+            ),
+          });
+      expect(rows().single.recentSenderIds, [2, 31, 32]);
+      send(32, 3);
+      send(32, 3);
+      send(31, 2);
+      expect(rows().single.recentSenderIds, [32, 2, 31]);
+      send(33, 4);
+      send(33, 5);
+      send(31, 6, type: 'SYSTEM');
+      send(31, 7, type: 'DISAPPEARING');
+      send(88, 8);
+      expect(rows().single.recentSenderIds, [33, 32, 2]);
+    });
+
     test('a message moves the row, counts it, and tells who wrote', () async {
       await read([
         _group('g1', latest: _latest('a', 'old', 1), unread: 1),

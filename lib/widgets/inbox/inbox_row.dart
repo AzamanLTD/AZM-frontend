@@ -1,7 +1,7 @@
 /// One chat list row (Overhaul 04 §3.6, chat clean-up pass).
 ///
-/// Layout: a 56dp squircle avatar (two overlapping squircles for a group),
-/// the name in medium weight with a small member count for groups, one line
+/// Layout: a 56dp squircle avatar (a portrait cluster for a group),
+/// the name in medium weight, one line
 /// of preview, and on the right the time with the unread badge under it.
 /// No dividers, no card behind the row: the rows sit straight on the list's
 /// lower tone ([InboxTone]) with even spacing.
@@ -136,33 +136,6 @@ class InboxRow extends ConsumerWidget {
                                     style: titleStyle,
                                   ),
                                 ),
-                                if (group != null &&
-                                    !GroupIdentityAvatar.usesCluster(group))
-                                  Padding(
-                                    key: const ValueKey(
-                                      'inbox_row_member_count',
-                                    ),
-                                    padding: const EdgeInsets.only(left: 6),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          HugeIconsStroke.userMultiple,
-                                          size: 13,
-                                          color: tone.secondaryInk,
-                                        ),
-                                        const SizedBox(width: 2),
-                                        Text(
-                                          '${InboxEntry.activeMemberCount(group)}',
-                                          style: TextStyle(
-                                            color: tone.secondaryInk,
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
                                 if (entry.isVerifiedVendor)
                                   Padding(
                                     padding: const EdgeInsets.only(

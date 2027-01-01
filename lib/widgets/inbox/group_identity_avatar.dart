@@ -1,6 +1,6 @@
-/// Pictured groups use a three-portrait cluster with the active member count.
-/// Smaller or unpictured groups keep the paired squircle layout below.
-///
+/// The group owns the front tile. Smaller portraits show the newest
+/// distinct writers at the top, left and right. A quiet group keeps
+/// the paired squircle layout without claiming anyone has spoken.
 /// The FRONT squircle (bottom-left) is the group's own photo when it has
 /// one, otherwise its first active member; the BACK squircle (top-right) is
 /// the next face. Each shows its member's photo, or calm initials when there
@@ -49,7 +49,8 @@ class GroupIdentityAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (usesCluster(group)) return _cluster();
+    final speakers = _recent();
+    if (speakers.isNotEmpty) return _cluster(speakers);
     final tile = size * tileFactor;
     final faces = _faces();
     final front = faces.isNotEmpty
@@ -97,89 +98,69 @@ class GroupIdentityAvatar extends StatelessWidget {
     );
   }
 
-  static bool usesCluster(GroupSummary group) {
-    var active = 0;
-    var pictured = group.avatarUrl?.trim().isNotEmpty ?? false;
-    for (final member in group.members) {
-      if (member.removedAt != null) continue;
-      active++;
-      pictured =
-          pictured || (member.profilePictureUrl?.trim().isNotEmpty ?? false);
-      if (active >= 3 && pictured) return true;
+  List<GroupMember> _recent() {
+    if (group.recentSenderIds.isEmpty) return const [];
+    final wanted = group.recentSenderIds.toSet().take(3);
+    final people = <int, GroupMember>{};
+    for (final person in group.members) {
+      if (person.removedAt == null && wanted.contains(person.userId)) {
+        people[person.userId] = person;
+      }
     }
-    return false;
+    return [
+      for (final id in wanted)
+        if (people[id] case final member?) member,
+    ];
   }
 
-  Widget _cluster() {
-    final active = group.members.where((m) => m.removedAt == null).toList();
-    final faces = <_Face>[
-      if (group.avatarUrl?.trim().isNotEmpty ?? false)
-        _Face(name: group.name, url: group.avatarUrl?.trim()),
-      for (final pictured in [true, false])
-        for (final m
-            in active
-                .where(
-                  (member) =>
-                      (member.profilePictureUrl?.trim().isNotEmpty ?? false) ==
-                      pictured,
-                )
-                .take(3))
-          _Face(name: m.name ?? group.name, url: m.profilePictureUrl?.trim()),
-    ];
-    Widget disc(double x, double y, Widget child) => Positioned(
-      left: size * x,
-      top: size * y,
-      width: size * .48,
-      height: size * .48,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: tone.lowerFill,
-        ),
-        child: Padding(padding: EdgeInsets.all(size * .024), child: child),
-      ),
-    );
-    Widget photo(int i) => ChatAvatar(
-      name: faces[i].name.isEmpty ? group.name : faces[i].name,
-      imageUrl: faces[i].url,
-      circular: true,
-      size: size * .432,
-      fallbackInk: tone.mutedInk,
-      fallbackFill: tone.muted,
-    );
+  Widget _cluster(List<GroupMember> speakers) {
+    Widget tile(String key, double x, double y, double width, _Face face) =>
+        Positioned(
+          key: ValueKey(key),
+          left: size * x,
+          top: size * y,
+          width: size * width,
+          height: size * width,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(size * width * radiusFactor),
+              color: tone.lowerFill,
+            ),
+            child: Padding(
+              padding: EdgeInsets.all(size * .023),
+              child: _squircle(face, size * (width - .046)),
+            ),
+          ),
+        );
+    final places = switch (speakers.length) {
+      1 => const [(.61, .0)],
+      2 => const [(.07, .035), (.55, .035)],
+      _ => const [(.31, .0), (.0, .21), (.62, .21)],
+    };
     return Semantics(
-      label: '${active.length} members',
+      label: 'Group, ${group.name}',
       excludeSemantics: true,
       child: SizedBox.square(
         dimension: size,
         child: Stack(
           children: [
-            disc(.26, 0, photo(0)),
-            disc(.025, .22, photo(1)),
-            disc(.495, .22, photo(2)),
-            disc(
-              .26,
-              .52,
-              DecoratedBox(
-                key: const ValueKey('group_cluster_count'),
-                decoration: BoxDecoration(
-                  color: tone.badgeFill,
-                  shape: BoxShape.circle,
-                ),
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      active.length > 99 ? '99+' : active.length.toString(),
-                      style: TextStyle(
-                        color: tone.badgeInk,
-                        fontSize: size * .22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
+            for (final (i, member) in speakers.indexed)
+              tile(
+                'group_writer_${member.userId}',
+                places[i].$1,
+                places[i].$2,
+                .38,
+                _Face(
+                  name: member.name ?? '?',
+                  url: member.profilePictureUrl?.trim(),
                 ),
               ),
+            tile(
+              'group_cluster_photo',
+              .18,
+              .36,
+              .64,
+              _Face(name: group.name, url: group.avatarUrl?.trim()),
             ),
           ],
         ),

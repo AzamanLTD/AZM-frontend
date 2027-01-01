@@ -97,15 +97,9 @@ void main() {
       find.byKey(const ValueKey('inbox_signal_susuActive')),
       findsOneWidget,
     );
-    // The member count sits beside the name now (the preview says who is
-    // in the group); this group has no members on the list payload.
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey('inbox_row_member_count')),
-        matching: find.text('0'),
-      ),
-      findsOneWidget,
-    );
+    // Membership belongs in the group profile, never beside the unread count.
+    expect(find.byKey(const ValueKey('inbox_row_member_count')), findsNothing);
+    expect(find.text('0'), findsNothing);
   });
 
   testWidgets('group avatar is two overlapping squircles, never circles', (
@@ -190,6 +184,7 @@ void main() {
     (tester) async {
       final group = GroupSummary(
         id: 'club',
+        recentSenderIds: const [3, 1, 2],
         name: 'Book club',
         status: 'ACTIVE',
         updatedAt: DateTime(2026),
@@ -209,50 +204,61 @@ void main() {
       final faces = tester
           .widgetList<ChatAvatar>(find.byType(ChatAvatar))
           .toList();
-      expect(faces, hasLength(3));
-      expect(faces.first.imageUrl, group.avatarUrl);
+      expect(faces, hasLength(4));
+      expect(faces.last.imageUrl, group.avatarUrl);
+      expect(faces.take(3).map((f) => f.name), [
+        'reader3',
+        'reader1',
+        'reader2',
+      ]);
       expect(
         find.byKey(const ValueKey('inbox_row_member_count')),
         findsNothing,
       );
-      expect(find.text('3'), findsOneWidget);
+      expect(find.text('3'), findsNothing);
     },
   );
 
-  testWidgets('photo cluster excludes former members and shows one count', (
-    tester,
-  ) async {
-    final g = GroupSummary(
-      id: 'crew',
-      name: 'Crew',
-      status: 'ACTIVE',
-      updatedAt: DateTime(2026),
-      members: [
-        for (var i = 0; i < 5; i++)
-          GroupMember(
-            id: 'm$i',
-            userId: i,
-            username: 'member$i',
-            role: 'MEMBER',
-            profilePictureUrl: 'https://example.invalid/$i.png',
-            joinedAt: DateTime(2025),
-            removedAt: i == 0 ? DateTime(2026) : null,
-          ),
-      ],
-    );
-    await _pump(tester, InboxEntry.fromGroup(g));
-    final faces = tester
-        .widgetList<ChatAvatar>(find.byType(ChatAvatar))
-        .toList();
-    expect(faces.map((f) => f.name), ['member1', 'member2', 'member3']);
-    expect(faces.every((f) => f.circular), isTrue);
-    expect(find.byKey(const ValueKey('inbox_row_member_count')), findsNothing);
-    expect(find.text('4'), findsOneWidget);
-    expect(
-      tester.getCenter(find.text('4')).dy,
-      greaterThan(tester.getCenter(find.byType(ChatAvatar).last).dy),
-    );
-  });
+  testWidgets(
+    'photo cluster excludes former members and anchors the group below writers',
+    (tester) async {
+      final g = GroupSummary(
+        id: 'crew',
+        recentSenderIds: const [4, 0, 2],
+        name: 'Crew',
+        status: 'ACTIVE',
+        updatedAt: DateTime(2026),
+        members: [
+          for (var i = 0; i < 5; i++)
+            GroupMember(
+              id: 'm$i',
+              userId: i,
+              username: 'member$i',
+              role: 'MEMBER',
+              profilePictureUrl: 'https://example.invalid/$i.png',
+              joinedAt: DateTime(2025),
+              removedAt: i == 0 ? DateTime(2026) : null,
+            ),
+        ],
+      );
+      await _pump(tester, InboxEntry.fromGroup(g));
+      final faces = tester
+          .widgetList<ChatAvatar>(find.byType(ChatAvatar))
+          .toList();
+      expect(faces.map((f) => f.name), ['member4', 'member2', 'Crew']);
+      expect(faces.every((f) => !f.circular), isTrue);
+      expect(
+        find.byKey(const ValueKey('inbox_row_member_count')),
+        findsNothing,
+      );
+      expect(find.text('4'), findsNothing);
+      expect(faces.last.size, greaterThan(faces.first.size * 1.5));
+      expect(
+        tester.getCenter(find.byType(ChatAvatar).last).dy,
+        greaterThan(tester.getCenter(find.byType(ChatAvatar).first).dy),
+      );
+    },
+  );
 
   testWidgets('a friend squircle gets a thin ring only when online', (
     tester,
