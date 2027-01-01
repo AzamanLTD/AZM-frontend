@@ -31,6 +31,7 @@ class _Server {
   Map<String, dynamic>? pairing;
   String? refuse;
   bool delivered = true;
+  bool receipt = true;
   bool offline = false;
   Completer<void>? wait;
   bool wrongLeave = false;
@@ -67,7 +68,11 @@ class _Server {
     }
     if (path.endsWith('/scan')) {
       await wait?.future;
-      return _json({'success': true, 'delivered': delivered});
+      return _json({
+        'success': true,
+        'delivered': delivered,
+        if (receipt) 'receivedByPortal': true,
+      });
     }
     if (path.endsWith('/leave')) {
       pairing = null;
@@ -152,7 +157,11 @@ void main() {
     await tester.tap(find.byKey(const Key('companion-send')));
     await _settle(tester);
     expect(server.calls, contains('POST /devices/pairings/p1/scan'));
-    expect(server.bodies.last, {'kind': 'BARCODE', 'value': '6034000123456'});
+    expect(server.bodies.last, {
+      'kind': 'BARCODE',
+      'value': '6034000123456',
+      'requireReceipt': true,
+    });
     expect(
       find.byKey(const Key('companion-sent-6034000123456')),
       findsOneWidget,
@@ -207,6 +216,48 @@ void main() {
   const paired = {'id': 'p1', 'status': 'PAIRED', 'label': 'Till 1'};
   final input = find.byKey(const Key('companion-type'));
   final send = find.byKey(const Key('companion-send'));
+
+  test(
+    'stationary codes never repeat and uncertain delivery pauses the camera',
+    () {
+      final gate = CompanionScanGate();
+      expect(gate.begin('a'), isTrue);
+      gate.rearm();
+      expect(gate.begin('b'), isFalse);
+      gate.finish(true);
+      expect(gate.begin('a'), isFalse);
+      expect(gate.begin('b'), isTrue);
+      gate.finish(false);
+      expect(gate.begin('c'), isFalse);
+      expect(gate.begin('b'), isFalse);
+      gate.rearm();
+      expect(gate.begin('b'), isTrue);
+    },
+  );
+
+  testWidgets('legacy relay success and lost receipts preserve manual codes', (
+    t,
+  ) async {
+    final server = _Server()
+      ..pairing = paired
+      ..receipt = false;
+    await _pump(t, server);
+    await t.enterText(input, '678');
+    await t.tap(send);
+    await _settle(t);
+    expect(find.byKey(const Key('companion-sent-678')), findsNothing);
+    expect(t.widget<TextField>(input).controller!.text, '678');
+    server.refuse = 'SCAN_UNCONFIRMED';
+    await t.pump(const Duration(seconds: 6));
+    await t.tap(send);
+    await _settle(t);
+    expect(
+      find.textContaining('Check the portal before scanning again'),
+      findsOneWidget,
+    );
+    expect(server.calls.where((c) => c.endsWith('/scan')), hasLength(2));
+    expect(t.widget<TextField>(input).controller!.text, '678');
+  });
 
   testWidgets('a 200 without delivery cannot clear the draft or count a scan', (
     t,

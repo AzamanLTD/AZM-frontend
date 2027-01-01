@@ -528,14 +528,41 @@ class _CameraPage extends StatefulWidget {
   State<_CameraPage> createState() => _CameraPageState();
 }
 
+/// Camera frames can repeat indefinitely. A timeout can also mean that the
+/// item was added but the acknowledgement was lost.
+class CompanionScanGate {
+  String? _last;
+  bool busy = false;
+  bool uncertain = false;
+
+  bool get hasScan => _last != null;
+
+  bool begin(String code) {
+    if (busy || uncertain || code.isEmpty || _last == code) return false;
+    busy = true;
+    _last = code;
+    return true;
+  }
+
+  void finish(bool received) {
+    busy = false;
+    uncertain = !received;
+  }
+
+  void rearm() {
+    if (busy) return;
+    uncertain = false;
+    _last = null;
+  }
+}
+
 class _CameraPageState extends State<_CameraPage>
     with HideAssistant<_CameraPage> {
   final _controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.normal,
     facing: CameraFacing.back,
   );
-  String? _last;
-  DateTime _lastAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final _gate = CompanionScanGate();
   int _count = 0;
 
   @override
@@ -547,17 +574,18 @@ class _CameraPageState extends State<_CameraPage>
   Future<void> _detect(BarcodeCapture capture) async {
     final raw = capture.barcodes.firstOrNull?.rawValue;
     if (raw == null || raw.isEmpty) return;
-    final now = DateTime.now();
-    if (raw == _last && now.difference(_lastAt) < const Duration(seconds: 2)) {
-      return;
-    }
-    _last = raw;
-    _lastAt = now;
+    if (!mounted || !_gate.begin(raw.trim())) return;
     if (widget.onEach == null) {
       Navigator.of(context).pop(raw);
       return;
     }
-    if (await widget.onEach!(raw) && mounted) setState(() => _count += 1);
+    setState(() {});
+    final received = await widget.onEach!(raw);
+    if (!mounted) return;
+    setState(() {
+      _gate.finish(received);
+      if (received) _count += 1;
+    });
   }
 
   @override
@@ -587,14 +615,37 @@ class _CameraPageState extends State<_CameraPage>
                     color: Colors.black.withValues(alpha: 0.6),
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: Text(
-                    _count == 0
-                        ? 'Point at a barcode or QR code'
-                        : '$_count sent',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _gate.busy
+                            ? 'Waiting for the portal...'
+                            : _gate.uncertain
+                            ? 'Check the portal before scanning again'
+                            : _count == 0
+                            ? 'Point at a barcode or QR code'
+                            : '$_count received by portal',
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      if (_gate.hasScan && !_gate.busy)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size(48, 48),
+                          ),
+                          onPressed: () => setState(_gate.rearm),
+                          child: Text(
+                            _gate.uncertain
+                                ? 'Resume scanning'
+                                : 'Scan same code again',
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),

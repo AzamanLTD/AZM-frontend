@@ -139,9 +139,12 @@ class DevicePairingService {
     final res = await _api.post('/devices/pairings/$id/scan', {
       'kind': kind,
       'value': value,
+      'requireReceipt': true,
     });
     final body = _body(res.body);
-    if (body['success'] != true || body['delivered'] != true) {
+    if (body['success'] != true ||
+        body['delivered'] != true ||
+        body['receivedByPortal'] != true) {
       throw const FormatException('Unconfirmed scan');
     }
   }
@@ -155,6 +158,8 @@ final devicePairingServiceProvider = Provider<DevicePairingService>(
 String pairingErrorText(Object error) {
   if (error is ApiException) {
     switch (error.code) {
+      case 'SCAN_UNCONFIRMED':
+        return 'Check the portal before scanning again. It may already have the item.';
       case 'NOT_A_PAIRING_CODE':
         return 'That is not a portal pairing code. On the portal, open Settings, Paired phones.';
       case 'PAIRING_EXPIRED':
