@@ -978,29 +978,34 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     );
   }
 
-  Future<void> _offlinePage(int changes) async {
-    if (_denied ||
-        !_sameSession ||
-        changes != _changes ||
-        _syncedTo != null ||
-        state.messages.any((m) => m.id.isNotEmpty)) {
-      return;
-    }
+  Future<void> _showStoredPage(int changes, int epoch) async {
+    // A delayed disk read must never resurrect a cleared, refused or
+    // already refreshed page, even if the fresh page contained no rows.
+    bool eligible() =>
+        mounted &&
+        _sameSession &&
+        !_denied &&
+        !state.noLongerMember &&
+        !_privateOnly &&
+        !_privatePending &&
+        _historyEpoch == epoch &&
+        changes == _changes &&
+        _syncedTo == null &&
+        _ref.read(authProvider).user?.id.toString() == _myUserId &&
+        !state.messages.any((m) => m.id.isNotEmpty);
+    if (!eligible()) return;
     final peer = _knownPeer();
     if (peer == null) return;
     final rows = await _ref
         .read(directHistoryProvider)
         .restore(_myUserId, _params.contextId, peer);
-    if (!mounted ||
-        !_sameSession ||
-        _knownPeer() != peer ||
-        changes != _changes ||
-        rows.isEmpty) {
-      return;
-    }
+    if (rows.isEmpty || !eligible() || _knownPeer() != peer) return;
     _fromLastVisit = {for (final m in rows) m.id};
     final ids = {for (final m in state.messages) m.id};
     state = state.copyWith(
+      // The stored page has no remote pagination cursor. Do not show an
+      // older-page spinner until the server supplies one.
+      hasMore: false,
       messages: _joined(
         state.messages,
         rows.where((m) => !ids.contains(m.id)).toList(),
@@ -1188,6 +1193,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     final modeConnection = _connection;
     final epoch = _historyEpoch;
     final changes = _changes;
+    // Read the phone and the server concurrently. Only the server confirms
+    // membership, encryption mode, pagination and send permissions.
+    final stored = _direct && !loadMore
+        ? _showStoredPage(changes, epoch)
+        : null;
     final page = loadMore ? _nextFriendPage : 1;
     if (!loadMore) _gap = false;
     final updates = <String, Map<String, List<int>>>{};
@@ -1265,7 +1275,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       } else if (_direct &&
           !loadMore &&
           (e is http.ClientException || e is TimeoutException)) {
-        await _offlinePage(changes);
+        await stored;
         if (!mounted) return;
       }
       state = state.copyWith(
@@ -2679,6 +2689,18 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             message,
       ],
     );
+    final peer = _verifiedPeer;
+    if (_direct &&
+        _sameSession &&
+        !_denied &&
+        !_privateOnly &&
+        !_privatePending &&
+        state.disappearAfterSeconds == null &&
+        peer != null &&
+        peer == _knownPeer() &&
+        !confirmed.isDeleted) {
+      _storeDirect(peer, [confirmed], prepend: true);
+    }
     final preview = _previewsToStore.remove(localId);
     if (preview != null && !confirmed.isDeleted && !confirmed.isEdited) {
       unawaited(_persistLinkPreview(localId, preview));

@@ -23,6 +23,8 @@ import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/direct_history.dart';
+import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/providers/premium_chat_provider.dart';
 
 class FriendProvider with ChangeNotifier {
   final Ref _ref;
@@ -172,6 +174,78 @@ class FriendProvider with ChangeNotifier {
     }
   }
 
+  // The inbox also receives socket messages when the thread is not mounted.
+  // Only an existing, verified local page may be extended here. This is
+  // neither a read receipt nor authority to enable sending.
+  void _extendClosedChat(
+    Map<String, dynamic> data,
+    Map<String, dynamic> row,
+    String thread,
+    String sender,
+  ) {
+    if (_isDisposed ||
+        kIsWeb ||
+        row['blockedByMe'] != false ||
+        thread.isEmpty ||
+        sender.isEmpty ||
+        row['friend'] is! Map ||
+        row['friend']['id']?.toString() != sender ||
+        data['metadata'] != null ||
+        data['deletedAt'] != null ||
+        data['isDeleted'] == true ||
+        data['deleted'] == true ||
+        data['id'] is! String ||
+        (data['id'] as String).trim().isEmpty ||
+        data['content'] is! String ||
+        DateTime.tryParse(data['createdAt']?.toString() ?? '') == null) {
+      return;
+    }
+    final user = _userId;
+    if (user == null || data['receiverId']?.toString() != user) return;
+    final chat = ChatContextParams(
+      context: ChatContext.friend,
+      contextId: thread,
+    );
+    if (_ref.exists(premiumChatProvider(chat))) return;
+    // Decode only the ordinary text fields. Never reinterpret media, a reply,
+    // an encrypted envelope or a payment preview as ordinary history.
+    if (data['replyToId'] != null ||
+        data['mediaUrl'] != null ||
+        data['linkPreview'] != null ||
+        data['forwardedFromUser'] != null) {
+      return;
+    }
+    final message = ChatMessage.fromJson({
+      for (final key in ['id', 'content', 'messageType', 'createdAt'])
+        key: data[key],
+      'senderId': sender,
+    }, myUserId: user);
+    final recent = _ref.read(recentChatsProvider);
+    final held = recent.of(chat);
+    if (held != null && !held.messages.any((m) => m.id == message.id)) {
+      final joined = [message, ...held.messages]
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      recent.keep(
+        chat,
+        KeptChat(
+          messages: joined.take(RecentChats.page).toList(),
+          hasMore: held.hasMore || joined.length > RecentChats.page,
+          peer: held.peer,
+        ),
+      );
+    }
+    _ref
+        .read(directHistoryProvider)
+        .save(
+          user,
+          thread,
+          sender,
+          [message],
+          prepend: true,
+          existingOnly: true,
+        );
+  }
+
   void _handleFriendMessage(dynamic data) {
     if (data is Map<String, dynamic>) {
       // The sender is in the chat room too, so their own message arrives
@@ -199,6 +273,12 @@ class FriendProvider with ChangeNotifier {
           (f) => f['friendshipId']?.toString() == friendshipId,
         );
         if (idx != -1) {
+          if (!fromMe &&
+              !disappearing &&
+              messageType == 'TEXT' &&
+              senderId != null) {
+            _extendClosedChat(data, friends[idx], friendshipId, senderId);
+          }
           // Phase UI-7 (2026-05-27): write the new message into the
           // nested `latestMessage` shape that matches the BE response,
           // so `_buildFriendTile` renders the preview consistently

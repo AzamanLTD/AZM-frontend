@@ -20,7 +20,7 @@ class _PendingPage {
       evictions.any((matches) => matches(thread, entry));
 }
 
-/// Small native-only fallback for an unavailable network. No attachments,
+/// Small native-only page for first paint and offline access. No attachments,
 /// reply previews, payment metadata or pending sends enter this record.
 class DirectHistory {
   static const key = 'azm.chat.direct.v1';
@@ -161,6 +161,7 @@ class DirectHistory {
     String peer,
     List<ChatMessage> page, {
     bool prepend = false,
+    bool existingOnly = false,
     void Function(List<String>)? onStored,
   }) {
     final generation = _generation;
@@ -213,6 +214,21 @@ class DirectHistory {
     return _run(() async {
       final chats = await _read(user);
       final previous = chats.remove(thread);
+      if (existingOnly) {
+        if (previous is! Map ||
+            previous['peer'] != peer ||
+            previous['rows'] is! List) {
+          return;
+        }
+        final prior = previous['rows'] as List;
+        if (prior.any((row) => row['id'] == rows.first['id'])) return;
+        if (prior.isNotEmpty &&
+            DateTime.parse(
+              rows.first['createdAt'] as String,
+            ).isBefore(DateTime.parse(prior.first['createdAt'] as String))) {
+          return;
+        }
+      }
       var savedAt = DateTime.now().millisecondsSinceEpoch;
       // A live message may extend the latest confirmed page. Never pull
       // older rows from screen state after a deletion or a cache eviction.

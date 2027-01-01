@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:azaman/models/chat_message.dart';
@@ -351,12 +352,17 @@ void main() {
     context: ChatContext.friend,
     contextId: 'f1',
   );
-  ProviderContainer session({bool blocked = false}) {
+  ProviderContainer session({
+    bool blocked = false,
+    bool open = true,
+    DirectHistory? history,
+  }) {
     final app = ProviderContainer(
       overrides: [
         chatFilesProvider.overrideWithValue(
           ChatFiles(folder: () async => null),
         ),
+        if (history != null) directHistoryProvider.overrideWithValue(history),
         authProvider.overrideWith((ref) => SignedInMember()),
         connectivityProvider.overrideWith((ref) => const Stream.empty()),
       ],
@@ -368,7 +374,7 @@ void main() {
         'blockedByMe': blocked,
       },
     ];
-    app.listen(premiumChatProvider(params), (_, __) {});
+    if (open) app.listen(premiumChatProvider(params), (_, __) {});
     return app;
   }
 
@@ -448,6 +454,115 @@ void main() {
   });
 
   testWidgets(
+    'a cold chat shows stored rows while the network is pending, then reconciles an empty page',
+    (tester) async {
+      final warm = session();
+      await settle(tester);
+      warm.dispose();
+      final gate = Completer<void>();
+      server.holdHistoryResponse = gate.future;
+      server.messages.clear();
+      final app = session();
+      await settle(tester);
+      final pending = app.read(premiumChatProvider(params));
+      expect(pending.isLoading, isTrue);
+      expect(pending.messages.map((m) => m.id), ['m3', 'm2', 'm1']);
+      gate.complete();
+      await settle(tester);
+      expect(app.read(premiumChatProvider(params)).messages, isEmpty);
+      app.dispose();
+    },
+  );
+
+  testWidgets(
+    'only a server acknowledgement adds the outgoing text to phone history',
+    (tester) async {
+      final app = session();
+      await settle(tester);
+      await app
+          .read(premiumChatProvider(params).notifier)
+          .sendTextMessage('For tomorrow');
+      await settle(tester);
+      final sent = app
+          .read(premiumChatProvider(params))
+          .messages
+          .firstWhere((m) => m.text == 'For tomorrow');
+      expect(
+        (await DirectHistory().restore(
+          '$me',
+          'f1',
+          '$friend',
+        )).map((m) => m.text),
+        isNot(contains('For tomorrow')),
+      );
+      socket.receive('message_ack', {'localId': sent.localId, 'id': 'ack-one'});
+      await settle(tester);
+      final stored = await DirectHistory().restore('$me', 'f1', '$friend');
+      expect(stored.first.text, 'For tomorrow');
+      expect(stored.first.id, 'ack-one');
+      expect(receipts(), hasLength(1));
+      app.dispose();
+    },
+  );
+
+  testWidgets(
+    'only matching live text extends a previously opened chat in the inbox',
+    (tester) async {
+      final warm = session();
+      await settle(tester);
+      warm.dispose();
+      final inbox = session(open: false);
+      final incoming = {...row(4), 'receiverId': me};
+      socket.receive('friend_message', incoming);
+      socket.receive('friend_message', incoming);
+      socket.receive('friend_message', {
+        ...row(5),
+        'receiverId': me,
+        'disappearAfterSeconds': 30,
+      });
+      socket.receive('friend_message', {
+        ...row(6),
+        'receiverId': me,
+        'metadata': {'e2ee': {}},
+      });
+      socket.receive('friend_message', {...row(7), 'receiverId': 9999});
+      socket.receive('friend_message', {
+        ...row(8, from: 8888),
+        'receiverId': me,
+      });
+      await settle(tester);
+      final saved = await inbox
+          .read(directHistoryProvider)
+          .restore('$me', 'f1', '$friend');
+      expect(saved.map((m) => m.id), ['m4', 'm3', 'm2', 'm1']);
+      await inbox.read(directHistoryProvider).forget('$me', 'f1');
+      socket.receive('friend_message', {...row(9), 'receiverId': me});
+      await settle(tester);
+      expect(
+        await inbox.read(directHistoryProvider).restore('$me', 'f1', '$friend'),
+        isEmpty,
+      );
+      inbox.dispose();
+    },
+  );
+
+  testWidgets(
+    'a slow disk read cannot restore rows after the server returns an empty page',
+    (tester) async {
+      final delayed = _DelayedHistory();
+      server.messages.clear();
+      final app = session(history: delayed);
+      await settle(tester);
+      expect(app.read(premiumChatProvider(params)).isLoading, isFalse);
+      expect(delayed.started, isTrue);
+      delayed.page.complete([message(4)]);
+      await settle(tester);
+      expect(app.read(premiumChatProvider(params)).messages, isEmpty);
+      app.dispose();
+    },
+  );
+
+  testWidgets(
     'network loss after reopening restores a known chat and a fresh page removes absent rows',
     (tester) async {
       final first = session();
@@ -484,4 +599,14 @@ void main() {
       await tester.pump(const Duration(minutes: 3));
     },
   );
+}
+
+class _DelayedHistory extends DirectHistory {
+  final page = Completer<List<ChatMessage>>();
+  bool started = false;
+  @override
+  Future<List<ChatMessage>> restore(String user, String thread, String peer) {
+    started = true;
+    return page.future;
+  }
 }

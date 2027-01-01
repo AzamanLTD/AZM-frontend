@@ -102,6 +102,7 @@ class FakeChatServer {
   final requests = <String>[];
   bool offline = false;
   Future<void>? holdSearchResponse;
+  Future<void>? holdHistoryResponse;
   Map<String, dynamic> directMode = {
     'encryptionRequired': false,
     'encryptionPending': false,
@@ -176,6 +177,7 @@ class FakeChatServer {
     }
 
     final query = request.url.queryParameters;
+    if (holdHistoryResponse case final pending?) await pending;
     final limit = int.parse(query['limit'] ?? '50');
     final newest = messages.reversed.toList();
     final group = path.contains('/group-chats/');
