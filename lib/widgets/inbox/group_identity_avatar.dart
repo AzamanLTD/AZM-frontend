@@ -1,17 +1,5 @@
-/// The group owns the front tile. Smaller portraits show the newest
-/// distinct writers at the top, left and right. A quiet group keeps
-/// the paired squircle layout without claiming anyone has spoken.
-/// The FRONT squircle (bottom-left) is the group's own photo when it has
-/// one, otherwise its first active member; the BACK squircle (top-right) is
-/// the next face. Each shows its member's photo, or calm initials when there
-/// is none. The back tile's initial sits in its uncovered top-right corner,
-/// so it is never half hidden. With only one face, the back tile shows the
-/// group's own initial.
-///
-/// The front squircle is cut out of the back one by a thin gap in the row's
-/// background colour, so the pair reads as two clean tiles. There is no ring
-/// or border on a group avatar: an active Susu is shown by the coins glyph
-/// in the preview line instead.
+/// Circular member portraits overlap behind the group photo. A quiet group
+/// uses a pair of active members without implying that they have spoken.
 library;
 
 import 'package:flutter/material.dart';
@@ -24,7 +12,7 @@ class GroupIdentityAvatar extends StatelessWidget {
   final GroupSummary group;
   final InboxTone tone;
 
-  /// The outer box; each squircle is [tileFactor] of it.
+  /// The outer box; each portrait is [tileFactor] of it.
   final double size;
 
   const GroupIdentityAvatar({
@@ -35,10 +23,6 @@ class GroupIdentityAvatar extends StatelessWidget {
   });
 
   static const double tileFactor = 0.62;
-
-  /// The squircle corner radius relative to the tile (the same proportion
-  /// the single avatars use).
-  static const double radiusFactor = 0.29;
 
   /// The cut-out between the two tiles, in the row's background colour.
   static const double gap = 2;
@@ -72,7 +56,7 @@ class GroupIdentityAvatar extends StatelessWidget {
               key: const ValueKey('group_avatar_back'),
               child: back.url == null || back.url!.isEmpty
                   ? _initialTile(back, tile)
-                  : _squircle(back, tile),
+                  : _portrait(back, tile),
             ),
           ),
           Positioned(
@@ -83,13 +67,11 @@ class GroupIdentityAvatar extends StatelessWidget {
               padding: const EdgeInsets.all(gap),
               decoration: BoxDecoration(
                 color: tone.lowerFill,
-                borderRadius: BorderRadius.circular(
-                  (tile + gap * 2) * radiusFactor,
-                ),
+                shape: BoxShape.circle,
               ),
               child: KeyedSubtree(
                 key: const ValueKey('group_avatar_front'),
-                child: _squircle(front, tile),
+                child: _portrait(front, tile),
               ),
             ),
           ),
@@ -123,12 +105,12 @@ class GroupIdentityAvatar extends StatelessWidget {
           height: size * width,
           child: DecoratedBox(
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(size * width * radiusFactor),
+              shape: BoxShape.circle,
               color: tone.lowerFill,
             ),
             child: Padding(
               padding: EdgeInsets.all(size * .023),
-              child: _squircle(face, size * (width - .046)),
+              child: _portrait(face, size * (width - .046)),
             ),
           ),
         );
@@ -171,23 +153,23 @@ class GroupIdentityAvatar extends StatelessWidget {
   /// The group photo first, then active members, each only when real.
   List<_Face> _faces() {
     final out = <_Face>[];
-    final url = group.avatarUrl;
+    final url = group.avatarUrl?.trim();
     if (url != null && url.isNotEmpty) {
       out.add(_Face(name: group.name, url: url));
     }
     for (final m in group.members) {
       if (m.removedAt != null) continue;
-      out.add(_Face(name: m.name ?? '', url: m.profilePictureUrl));
+      out.add(_Face(name: m.name ?? '', url: m.profilePictureUrl?.trim()));
       if (out.length == 2) break;
     }
     return out;
   }
 
-  Widget _squircle(_Face f, double d) => ChatAvatar(
+  Widget _portrait(_Face f, double d) => ChatAvatar(
     imageUrl: f.url,
     name: f.name.isEmpty ? group.name : f.name,
     size: d,
-    cornerRadius: d * radiusFactor,
+    circular: true,
     fallbackFill: tone.muted,
     fallbackInk: tone.mutedInk,
   );
@@ -196,15 +178,12 @@ class GroupIdentityAvatar extends StatelessWidget {
   /// front tile does not cover it.
   Widget _initialTile(_Face f, double d) {
     final name = f.name.isEmpty ? group.name : f.name;
-    final initial = name.isNotEmpty ? name[0].toUpperCase() : '?';
+    final initial = name.isNotEmpty ? name.characters.first.toUpperCase() : '?';
     return Container(
       width: d,
       height: d,
       alignment: backInitialAlignment,
-      decoration: BoxDecoration(
-        color: tone.muted,
-        borderRadius: BorderRadius.circular(d * radiusFactor),
-      ),
+      decoration: BoxDecoration(color: tone.muted, shape: BoxShape.circle),
       child: Text(
         initial,
         key: const ValueKey('group_avatar_back_initial'),

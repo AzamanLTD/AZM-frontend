@@ -43,7 +43,6 @@ import 'package:azaman/widgets/inbox/inbox_entry.dart';
 import 'package:azaman/widgets/load_failed_state.dart';
 import 'package:azaman/widgets/inbox/inbox_swipe_row.dart';
 import 'package:azaman/widgets/send/recipient_selector_sheet.dart';
-import 'package:azaman/screens/group_chat/group_create_screen.dart';
 import 'package:azaman/widgets/inbox/search_friendship.dart';
 import 'package:azaman/screens/person_profile_screen.dart';
 import 'package:azaman/widgets/friends/add_friend_sheet.dart';
@@ -575,31 +574,6 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                   ],
                 ),
               ),
-              people: widget.inShell
-                  ? null
-                  : Semantics(
-                      button: true,
-                      label: 'People',
-                      child: ScaleTap(
-                        onTap: _openPeople,
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            circle(icon: HugeIconsStroke.userMultiple),
-                            if (provider.pendingRequests.isNotEmpty)
-                              Positioned(
-                                top: -2,
-                                right: -2,
-                                child: ChatUnreadBadge(
-                                  count: provider.pendingRequests.length,
-                                  fontSize: 10,
-                                  glow: false,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
             ),
           ),
           // The open story row: the row directly under the collapsed stories
@@ -640,6 +614,35 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                         : _channelButton(tone, _channel),
                   ),
                 ),
+                // In the Chat tab the bottom bar already opens People.
+                if (!widget.inShell)
+                  SizedBox.square(
+                    dimension: 48,
+                    child: Semantics(
+                      button: true,
+                      label: 'People',
+                      child: ScaleTap(
+                        onTap: _openPeople,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          alignment: Alignment.center,
+                          children: [
+                            circle(icon: HugeIconsStroke.userMultiple),
+                            if (provider.pendingRequests.isNotEmpty)
+                              Positioned(
+                                top: -2,
+                                right: -2,
+                                child: ChatUnreadBadge(
+                                  count: provider.pendingRequests.length,
+                                  fontSize: 10,
+                                  glow: false,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 if (hasArchive && !hideArchive && !_showArchived)
                   IconButton(
                     key: const ValueKey('inbox_archived_row'),
@@ -665,20 +668,17 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
   }
 
-  /// The search button and the action pills. Search grows over the pills in
-  /// this one row; they stay laid out where they were, so closing it brings
-  /// back the same row at the same place.
-  Widget _buildSearchAndActions(
-    InboxTone tone, {
-    required Widget title,
-    Widget? people,
-  }) {
-    final actions = _visibleActions();
+  /// Search grows from the right edge across Money and the title. Both
+  /// stay mounted so the stories retain their position during a search.
+  Widget _buildSearchAndActions(InboxTone tone, {required Widget title}) {
+    final showMoney =
+        LaunchEdition.externalRecords ||
+        !ref.watch(featureLockedProvider(LaunchFeature.send));
     final motion = AzControlMotion.of(context, ref);
     return LayoutBuilder(
       builder: (context, box) {
-        final start = (box.maxWidth * .32).clamp(110.0, 140.0);
-        final end = people == null ? 6.0 : 52.0;
+        const right = 18.0;
+        final start = box.maxWidth - 48 - right;
         return TweenAnimationBuilder<double>(
           tween: Tween(end: _isSearching ? 1.0 : 0.0),
           duration: AzMotion.of(context).travel
@@ -700,30 +700,20 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                         child: Row(
                           children: [
                             SizedBox(
-                              width: start,
+                              width: (box.maxWidth * .32).clamp(110.0, 140.0),
                               height: 48,
                               child: Align(
                                 alignment: Alignment.bottomLeft,
                                 child: title,
                               ),
                             ),
-                            const SizedBox(width: 48),
-                            Expanded(
-                              child: actions.isEmpty
-                                  ? const SizedBox.shrink()
-                                  : InboxActionPills(
-                                      inHeader: true,
-                                      tone: tone,
-                                      onAction: _onAction,
-                                      actions: actions,
-                                    ),
-                            ),
-                            SizedBox(
-                              width: end,
-                              child: people == null
-                                  ? null
-                                  : Center(child: people),
-                            ),
+                            const Spacer(),
+                            if (showMoney)
+                              InboxActionPills.money(
+                                tone: tone,
+                                onAction: _onAction,
+                              ),
+                            const SizedBox(width: 48 + right + 8),
                           ],
                         ),
                       ),
@@ -768,62 +758,22 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
 
   // ── Action pills ─────────────────────────────────────────────────────────
 
-  /// The pills that exist right now. Launch edition: Send, Request, Ticket
-  /// and Scan all move money, so they vanish together while sending waits, and
-  /// Susu vanishes while Susu waits. Group always stays.
-  List<InboxAction> _visibleActions() {
-    final sendWaits =
-        !LaunchEdition.externalRecords &&
-        ref.watch(featureLockedProvider(LaunchFeature.send));
-    final susuWaits = ref.watch(featureLockedProvider(LaunchFeature.susu));
-    return [
-      for (final a in InboxAction.values)
-        if ((!LaunchEdition.externalRecords ||
-                (a != InboxAction.ticket && a != InboxAction.scan)) &&
-            !(sendWaits &&
-                (a == InboxAction.send ||
-                    a == InboxAction.request ||
-                    a == InboxAction.ticket ||
-                    a == InboxAction.scan)) &&
-            !(susuWaits && a == InboxAction.susu))
-          a,
-    ];
-  }
-
   void _onAction(InboxAction a) {
-    if (LaunchEdition.externalRecords &&
-        (a == InboxAction.send || a == InboxAction.request)) {
-      context.push(
-        AzRoutes.send(mode: a == InboxAction.request ? 'request' : null),
-      );
-      return;
-    }
-    switch (a) {
-      case InboxAction.send:
-        _pickFriendThen(ChatStartAction.send);
-      case InboxAction.request:
-        _pickFriendThen(ChatStartAction.request);
-      case InboxAction.ticket:
-        _pickFriendThen(ChatStartAction.ticket);
-      case InboxAction.scan:
-        _pickFriendThen(ChatStartAction.send, scan: true);
-      case InboxAction.group:
-        pushWithVerticalTransition(context, const GroupCreateScreen());
-      case InboxAction.susu:
-        context.push(AzRoutes.susuHub);
+    final request = a == InboxAction.request;
+    if (LaunchEdition.externalRecords) {
+      context.push(AzRoutes.send(mode: request ? 'request' : null));
+    } else {
+      _pickFriendThen(request ? ChatStartAction.request : ChatStartAction.send);
     }
   }
 
   /// Asks who it is for (friends, search or a scanned code), then opens
   /// that chat on the action's sheet. Money moves only between friends, so
   /// someone not connected is told so and nothing opens.
-  Future<void> _pickFriendThen(
-    ChatStartAction action, {
-    bool scan = false,
-  }) async {
+  Future<void> _pickFriendThen(ChatStartAction action) async {
     final picked = await showRecipientSelectorSheet(
       context,
-      openScannerOnShow: scan,
+      requesting: action == ChatStartAction.request,
     );
     if (picked == null || !mounted) return;
     final friendshipId = picked.friendshipId;

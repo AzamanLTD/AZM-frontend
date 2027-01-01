@@ -429,6 +429,42 @@ class _State extends ConsumerState<PremiumMessageBubble>
     return name;
   }
 
+  // Place the group face and its message on the same baseline. A short
+  // reaction strip fits next to the message without moving the chat up.
+  // When the strip wraps, the face stays attached to the message itself.
+  Widget _messageContent({
+    required List<Widget> children,
+    required Widget? reactions,
+  }) {
+    final message = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: _isMe
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: widget.showAvatar || reactions == null
+          ? children
+          : [...children, reactions],
+    );
+    if (!widget.showAvatar) return message;
+    final body = _isMe
+        ? message
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _senderFace(widget.message),
+              const SizedBox(width: 6),
+              Flexible(child: message),
+            ],
+          );
+    return Wrap(
+      textDirection: _isMe ? TextDirection.rtl : TextDirection.ltr,
+      crossAxisAlignment: WrapCrossAlignment.end,
+      spacing: 3,
+      children: [body, ?reactions],
+    );
+  }
+
   Widget _reactionShelf(
     AzamanColors c,
     ChatTone tone,
@@ -488,6 +524,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                       child: Align(
                         alignment: atFoot
                             ? Alignment.bottomCenter
+                            : widget.showAvatar
+                            ? Alignment.center
                             : Alignment.topCenter,
                         widthFactor: 1,
                         heightFactor: 1,
@@ -1041,12 +1079,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
                 : MainAxisAlignment.start,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              // Avatar (groups only)
-              if (!_isMe && widget.showAvatar) ...[
-                _senderFace(msg),
-                const SizedBox(width: 6),
-              ],
-
               // MAIN BUBBLE
               Flexible(
                 child: GestureDetector(
@@ -1067,10 +1099,10 @@ class _State extends ConsumerState<PremiumMessageBubble>
                     isMe: _isMe,
                     child: RepaintBoundary(
                       key: _bubbleKey,
-                      child: Column(
-                        crossAxisAlignment: _isMe
-                            ? CrossAxisAlignment.end
-                            : CrossAxisAlignment.start,
+                      child: _messageContent(
+                        reactions: compactReaction || msg.reactions.isEmpty
+                            ? null
+                            : _reactionShelf(c, tone, tier),
                         children: [
                           // Sender name (groups only)
                           if (!_isMe && widget.showSenderName)
@@ -1459,8 +1491,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
                               ),
                             ),
                           ),
-                          // Reactions shelf (below bubble)
-                          if (!compactReaction) _reactionShelf(c, tone, tier),
                         ],
                       ),
                     ),
