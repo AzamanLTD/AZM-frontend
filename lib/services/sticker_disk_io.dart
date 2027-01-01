@@ -18,7 +18,16 @@ Future<Uint8List?> read(String key, int length) async {
 Future<bool> save(String key, Uint8List bytes) async {
   try {
     final file = await _file(key);
-    await file.writeAsBytes(bytes, flush: true);
+    // StickerDownloads serializes saves and removal. A process eviction
+    // must leave the previous verified release intact until the rename.
+    final staging = File('${file.path}.part');
+    try {
+      await staging.writeAsBytes(bytes, flush: true);
+      await staging.rename(file.path);
+    } on Exception {
+      if (await staging.exists()) await staging.delete();
+      rethrow;
+    }
     return true;
   } on Exception {
     // The verified in-memory copy remains usable.
@@ -31,7 +40,7 @@ Future<bool> save(String key, Uint8List bytes) async {
 Future<int?> storedBytes(Iterable<String> keys) async {
   try {
     var bytes = 0;
-    for (final key in keys) {
+    for (final key in _ownedFiles(keys)) {
       final file = await _file(key);
       if (await file.exists()) bytes += await file.length();
     }
@@ -41,9 +50,16 @@ Future<int?> storedBytes(Iterable<String> keys) async {
   }
 }
 
+Iterable<String> _ownedFiles(Iterable<String> keys) sync* {
+  for (final key in keys) {
+    yield key;
+    yield '$key.part';
+  }
+}
+
 Future<bool> remove(Iterable<String> keys) async {
   var removed = true;
-  for (final key in keys) {
+  for (final key in _ownedFiles(keys)) {
     try {
       final file = await _file(key);
       if (await file.exists()) await file.delete();

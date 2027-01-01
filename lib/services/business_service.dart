@@ -680,7 +680,11 @@ class BusinessService {
     if (statusCode < 200 || statusCode >= 300) {
       final message =
           (decoded is Map ? decoded['message']?.toString() : null) ?? fallback;
-      throw BusinessServiceException(statusCode: statusCode, message: message);
+      throw BusinessServiceException(
+        statusCode: statusCode,
+        message: message,
+        code: decoded is Map ? decoded['code']?.toString() : null,
+      );
     }
     if (decoded is! Map<String, dynamic>) {
       throw BusinessServiceException(
@@ -721,7 +725,9 @@ class ReviewPurchase {
 class BusinessServiceException implements Exception {
   final int statusCode;
   final String message;
+  final String? code;
   const BusinessServiceException({
+    this.code,
     required this.statusCode,
     required this.message,
   });

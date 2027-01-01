@@ -44,6 +44,8 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   ExternalPayment? _record;
   final _requestIds = <(String, String, String), String>{};
   bool _busy = false;
+  bool _missingPeer = false;
+  final _reminded = <String>{};
   bool _copied = false;
   String? _error;
 
@@ -81,7 +83,11 @@ class _PaymentComposerState extends State<_PaymentComposer> {
   }
 
   Future<void> _editNote() async {
-    final note = await showPayNoteSheet(context, initial: _note);
+    final note = await showPayNoteSheet(
+      context,
+      initial: _note,
+      requirePurpose: true,
+    );
     if (note == null || !mounted) return;
     // The server takes one line without control characters.
     setState(
@@ -103,6 +109,7 @@ class _PaymentComposerState extends State<_PaymentComposer> {
 
   void _backToAmount() => setState(() {
     _methodRevision++;
+    _missingPeer = false;
     _step = _ComposerStep.amount;
     _error = null;
   });
@@ -170,6 +177,7 @@ class _PaymentComposerState extends State<_PaymentComposer> {
         return;
       }
       setState(() {
+        _missingPeer = false;
         _record = record;
         _busy = false;
       });
@@ -180,12 +188,53 @@ class _PaymentComposerState extends State<_PaymentComposer> {
           error is ApiException &&
           error.code == 'METHOD_REQUIRED';
       setState(() {
+        if (!_isRequest &&
+            error is ApiException &&
+            error.code == 'METHOD_REQUIRED') {
+          _missingPeer = true;
+          _busy = false;
+          return;
+        }
+        _missingPeer = false;
         if (ownMethodMissing) _method = null;
         _error = ownMethodMissing
             ? 'Add your receiving details before requesting a payment.'
             : _paymentError(error, 'save your changes');
         _busy = false;
       });
+    }
+  }
+
+  Future<void> _remind() async {
+    final friend = _friendshipId;
+    if (_busy ||
+        !_missingPeer ||
+        friend == null ||
+        _reminded.contains(friend)) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.api.askForReceivingDetails(friend);
+      if (mounted) setState(() => _reminded.add(friend));
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        final code = error is ApiException ? error.code : null;
+        if (code == 'METHOD_ALREADY_ADDED') _missingPeer = false;
+        _error = switch (code) {
+          'METHOD_ALREADY_ADDED' =>
+            'Receiving details are now available. Review the amount before creating a record.',
+          'PHONE_REMINDER_LIMITED' =>
+            'Please wait before sending another reminder.',
+          _ => 'Could not confirm the reminder. No payment record was created.',
+        };
+      });
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -514,6 +563,11 @@ class _PaymentComposerState extends State<_PaymentComposer> {
     if (method != null) {
       return 'Check that the same name shows in your MoMo or bank app before you pay. Azaman does not move this money.';
     }
+    if (_missingPeer) {
+      return _reminded.contains(_friendshipId)
+          ? 'Reminder sent. No payment record was created.'
+          : 'The recipient needs to add receiving details. Ask $_friendName without sharing the amount or creating a record.';
+    }
     return _record == null
         ? '$_friendName’s number shows here once the record is created. They will be told about it.'
         : 'Receiving details are unavailable for this record. Ask $_friendName for current details before paying.';
@@ -541,10 +595,23 @@ class _PaymentComposerState extends State<_PaymentComposer> {
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
             child: Text(
-              method?.accountNumber ?? '—',
+              method?.accountNumber ??
+                  (_isRequest
+                      ? (_methodLoading
+                            ? 'Checking…'
+                            : _methodFailed
+                            ? 'Try again'
+                            : 'Not set up')
+                      : (_missingPeer
+                            ? 'Not set up'
+                            : _record == null
+                            ? 'Private until confirmed'
+                            : 'Unavailable')),
               key: const ValueKey('payment-number'),
               maxLines: 1,
-              style: AzStageType.amount(skin.ink, size: 34),
+              style: method == null
+                  ? AzStageType.pillTitle(skin.ink).copyWith(fontSize: 18)
+                  : AzStageType.amount(skin.ink, size: 34),
             ),
           ),
           if (method != null) ...[
@@ -589,6 +656,23 @@ class _PaymentComposerState extends State<_PaymentComposer> {
         AzStagePrimaryButton(
           label: 'Continue to receipt',
           onTap: () => Navigator.of(context).pop(record),
+        ),
+      ];
+    }
+    if (_missingPeer) {
+      final sent = _reminded.contains(_friendshipId);
+      return [
+        if (!sent)
+          AzStagePrimaryButton(
+            label: _busy ? 'Please wait…' : 'Ask to add a number',
+            enabled: !_busy,
+            onTap: _remind,
+          ),
+        if (!sent) const SizedBox(height: 10),
+        AzStageSecondaryButton(
+          label: sent ? 'Back to amount' : 'Create payment record',
+          enabled: !_busy,
+          onTap: sent ? _backToAmount : _create,
         ),
       ];
     }
