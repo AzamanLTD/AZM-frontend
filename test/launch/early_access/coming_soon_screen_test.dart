@@ -2,6 +2,7 @@
 // Notify me action, the honest sign-up states, sizes, and that a waiting
 // feature is built nowhere else.
 import 'dart:async';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -49,7 +50,7 @@ void main() {
   Future<ProviderContainer> pumpApp(
     WidgetTester tester,
     Widget home, {
-        double textScale = 1.0,
+    double textScale = 1.0,
     EarlyAccessRepository? repo,
     bool signedIn = true,
     List<Override> extra = const [],
@@ -72,9 +73,9 @@ void main() {
         container: container,
         child: MaterialApp(
           builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(
-              textScaler: TextScaler.linear(textScale),
-            ),
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
             child: child!,
           ),
           home: home,
@@ -175,6 +176,54 @@ void main() {
       expect(find.byKey(const ValueKey('early-access-joined')), findsOneWidget);
     });
 
+    for (final feature in [
+      LaunchFeature.save,
+      LaunchFeature.susu,
+      LaunchFeature.bills,
+    ]) {
+      testWidgets(
+        'early access keeps Not now above the keyboard and home indicator for ${feature.title}',
+        (tester) async {
+          final repo = _Repo(() async {});
+          await pumpApp(
+            tester,
+            ComingSoonScreen(feature: feature),
+            textScale: 2,
+            signedIn: false,
+            repo: repo,
+          );
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('coming-soon-notify')),
+          );
+          await tester.pump();
+          await openSheet(tester);
+          tester.view.physicalSize = const Size(960, 1770);
+          tester.view.padding = const FakeViewPadding(bottom: 102);
+          await tester.pump();
+          final close = find.byKey(const ValueKey('early-access-close'));
+          expect(tester.getBottomLeft(close).dy, lessThan(590 - 34));
+          final field = find.byKey(const ValueKey('early-access-contact'));
+          await tester.ensureVisible(field);
+          await tester.showKeyboard(field);
+          tester.view.viewInsets = const FakeViewPadding(bottom: 810);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(tester.takeException(), isNull);
+          expect(tester.getBottomLeft(close).dy, lessThan(590 - 270));
+          final node = tester.getSemantics(find.bySemanticsLabel('Not now'));
+          expect(
+            node.getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+          expect(node.rect.height, greaterThanOrEqualTo(48));
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(close, findsNothing);
+          expect(repo.calls, 0);
+        },
+      );
+    }
+
     testWidgets('signed in: no contact field is shown', (tester) async {
       await pumpApp(
         tester,
@@ -265,7 +314,10 @@ void main() {
           isFalse,
           reason: '${f.id}: $text',
         );
-        expect(find.byKey(const ValueKey('coming-soon-notify')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('coming-soon-notify')),
+          findsOneWidget,
+        );
         expect(find.byType(BackdropFilter), findsNothing);
         expect(find.byKey(const ValueKey('early-access-sheet')), findsNothing);
       }
@@ -279,9 +331,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(
-        tester
-            .getSize(find.byKey(const ValueKey('coming-soon-notify')))
-            .height,
+        tester.getSize(find.byKey(const ValueKey('coming-soon-notify'))).height,
         greaterThanOrEqualTo(48),
       );
       // At double text size the page scrolls; bring the button into view.

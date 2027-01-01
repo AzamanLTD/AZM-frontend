@@ -10,7 +10,7 @@
 // =============================================================================
 
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +29,7 @@ import 'package:azaman/services/support_service.dart';
 import 'package:azaman/theme/motion_tokens.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/utils/support_contact.dart';
+import 'package:azaman/utils/problem_report.dart';
 
 typedef _Answer = ({IconData icon, String question, String answer});
 
@@ -295,15 +296,19 @@ class _SupportScreenState extends ConsumerState<SupportScreen> {
                   icon: SettingsDestination.reportProblem.icon,
                   title: SettingsDestination.reportProblem.title,
                   subtitle: SettingsDestination.reportProblem.subtitle,
-                  onTap: () => writeToSupportOrCopy(
-                    context,
-                    subject: 'A problem in the Azaman app',
-                    body:
-                        'What happened:\n\n\n'
-                        'Azaman ${version ?? '(version not known)'} on '
-                        '${Platform.isIOS ? 'iPhone' : 'Android'}, '
-                        '${Platform.operatingSystemVersion}',
-                  ),
+                  onTap: () async {
+                    final body = await problemReportBody(
+                      version: version,
+                      platform: defaultTargetPlatform,
+                      web: kIsWeb,
+                    );
+                    if (!context.mounted) return;
+                    await writeToSupportOrCopy(
+                      context,
+                      subject: 'A problem in the Azaman app',
+                      body: body,
+                    );
+                  },
                 ),
               ],
             ),

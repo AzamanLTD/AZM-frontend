@@ -304,7 +304,7 @@ void main() {
     expect(blocked.isOnline, isFalse);
     expect(blocked.signal, InboxSignal.none);
     for (final row in [friend(blocked: false), friend()]) {
-      expect(InboxEntry.fromFriend(row).preview, '[TRANSFER SENT]');
+      expect(InboxEntry.fromFriend(row).preview, 'Transfer');
       expect(InboxEntry.fromFriend(row).isOnline, isTrue);
     }
   });

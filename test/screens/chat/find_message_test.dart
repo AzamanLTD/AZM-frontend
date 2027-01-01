@@ -217,10 +217,17 @@ void main() {
       );
       addTearDown(router.dispose);
       await open(tester, page, router: router);
-      await tester.tap(find.byTooltip('Search messages'));
+      await tester.tap(find.byTooltip('Chat options'));
+      await settle(tester);
+      await tester.tap(find.text('Search messages'));
       await settle(tester);
       final id = local ? 213 : 77;
-      await tester.enterText(find.byType(TextField).last, 'message $id');
+      expect(find.byType(MessageSearchScreen), findsNothing);
+      expect(find.byType(ChatMessageList), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('friend-search-field')),
+        'message $id',
+      );
       await settle(tester);
       expect(server.searches, hasLength(local ? 0 : 1));
       await tester.tap(find.byKey(ValueKey('found-m$id')));
@@ -228,10 +235,50 @@ void main() {
       expect(find.byType(MessageSearchScreen), findsNothing);
       expectOnScreen(tester, id);
       expect(lit(tester, id), isTrue);
+      await tester.tap(find.byKey(const ValueKey('chat_header_back')));
+      await settle(tester);
+      expect(find.byKey(const ValueKey('friend-search-field')), findsNothing);
+      expectOnScreen(tester, 230);
       await end(tester);
     });
   }
 
+  testWidgets(
+    'inline matches step in both directions and back restores history',
+    (tester) async {
+      final page = friendChat(at: 'm110');
+      final router = GoRouter(
+        routes: [GoRoute(path: '/', builder: (_, _) => page)],
+      );
+      addTearDown(router.dispose);
+      await open(tester, page, router: router);
+      await settle(tester);
+      expectOnScreen(tester, 110);
+      final original = tester.getTopLeft(bubble(110)).dy;
+      await tester.tap(find.byTooltip('Chat options'));
+      await settle(tester);
+      await tester.tap(find.text('Search messages'));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('friend-search-field')),
+        'message 22',
+      );
+      await settle(tester);
+      expect(find.text('1 of 11'), findsOneWidget);
+      await tester.tap(find.byTooltip('Next match'));
+      await settle(tester);
+      expect(find.text('2 of 11'), findsOneWidget);
+      expectOnScreen(tester, 228);
+      await tester.tap(find.byTooltip('Previous match'));
+      await settle(tester);
+      expectOnScreen(tester, 229);
+      await tester.binding.handlePopRoute();
+      await settle(tester);
+      expectOnScreen(tester, 110);
+      expect(tester.getTopLeft(bubble(110)).dy, closeTo(original, 1));
+      await end(tester);
+    },
+  );
   for (final stacked in [false, true]) {
     testWidgets(
       'a search link opens the result through the friend gate (stacked $stacked)',

@@ -107,10 +107,14 @@ class PersonalSticker extends ConsumerWidget {
     super.key,
     this.size = 120,
     this.loop = true,
+    this.messageId,
   });
   final String? path;
   final double size;
   final bool loop;
+
+  /// Only chat messages own a playback budget. The picker handles its own taps.
+  final Object? messageId;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -125,44 +129,173 @@ class PersonalSticker extends ConsumerWidget {
     final tier = azTierOf(context, ref);
     final moving =
         tier != AzTier.still && !MediaQuery.disableAnimationsOf(context);
-    return Semantics(
-      image: true,
-      label: '$name sticker',
-      excludeSemantics: true,
-      child: SizedBox.square(
-        dimension: size,
-        child: animatedSticker(asset)
-            ? _ViewportMotion(
-                key: ValueKey(asset),
-                enabled: moving,
-                builder: (play) => LottieBuilder(
-                  lottie: StickerFile(
-                    asset,
-                    bundle: ref.read(stickerFilesProvider),
-                  ),
-                  frameBuilder: (context, child, composition) {
-                    if (composition != null) return child;
-                    final preview = asset
-                        .replaceFirst('/packs/', '/previews/')
-                        .replaceFirst('.tgs', '.png');
-                    return Image.asset(
-                      preview,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, __, ___) => Text(name),
-                    );
-                  },
-                  frameRate: const FrameRate(30),
-                  controller: moving
-                      ? null
-                      : const AlwaysStoppedAnimation<double>(.5),
-                  animate: play,
-                  repeat: loop && tier == AzTier.full,
-                  errorBuilder: (_, __, ___) => Text(name),
-                ),
-              )
-            : Image.asset(asset, errorBuilder: (_, __, ___) => Text(name)),
-      ),
+    Widget artwork(
+      bool play,
+      Animation<double>? playback,
+      ValueChanged<LottieComposition>? loaded,
+      VoidCallback? replay,
+    ) {
+      return Semantics(
+        image: true,
+        label: '$name sticker',
+        hint: replay == null ? null : 'Replay sticker',
+        onTap: replay,
+        excludeSemantics: true,
+        child: GestureDetector(
+          onTap: replay,
+          child: SizedBox.square(
+            dimension: size,
+            child: animatedSticker(asset)
+                ? LottieBuilder(
+                    lottie: StickerFile(
+                      asset,
+                      bundle: ref.read(stickerFilesProvider),
+                    ),
+                    frameBuilder: (context, child, composition) {
+                      if (composition != null) return child;
+                      final preview = asset
+                          .replaceFirst('/packs/', '/previews/')
+                          .replaceFirst('.tgs', '.png');
+                      return Image.asset(
+                        preview,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, __, ___) => Text(name),
+                      );
+                    },
+                    frameRate: const FrameRate(30),
+                    onLoaded: loaded,
+                    controller:
+                        playback ??
+                        (moving
+                            ? null
+                            : const AlwaysStoppedAnimation<double>(.5)),
+                    animate: play,
+                    repeat: messageId == null && loop && tier == AzTier.full,
+                    errorBuilder: (_, __, ___) => Text(name),
+                  )
+                : Image.asset(asset, errorBuilder: (_, __, ___) => Text(name)),
+          ),
+        ),
+      );
+    }
+
+    return _ViewportMotion(
+      key: ValueKey((asset, messageId)),
+      enabled: moving,
+      builder: (play) {
+        if (messageId == null || !moving || !animatedSticker(asset)) {
+          return artwork(play, null, null, null);
+        }
+        return _MessagePlayback(
+          identity: ('chat-sticker', messageId!, asset),
+          play: play,
+          passes: loop && tier == AzTier.full ? 2 : 1,
+          artwork: artwork,
+        );
+      },
     );
+  }
+}
+
+/// Keep the budget local to this route. Rebuilding or recycling a row must
+/// not start a new pair of plays for a sticker already seen on this visit.
+class _MessagePlayback extends StatefulWidget {
+  const _MessagePlayback({
+    required this.identity,
+    required this.play,
+    required this.passes,
+    required this.artwork,
+  });
+
+  final Object identity;
+  final bool play;
+  final int passes;
+  final Widget Function(
+    bool,
+    Animation<double>?,
+    ValueChanged<LottieComposition>?,
+    VoidCallback?,
+  )
+  artwork;
+
+  @override
+  State<_MessagePlayback> createState() => _MessagePlaybackState();
+}
+
+class _MessagePlaybackState extends State<_MessagePlayback>
+    with SingleTickerProviderStateMixin {
+  late final _controller = AnimationController(vsync: this)
+    ..addStatusListener(_status);
+  PageStorageBucket? _bucket;
+  int _completed = 0;
+  bool _manual = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final storage = PageStorage.maybeOf(context);
+    if (_bucket != storage) {
+      _bucket = storage;
+      _completed =
+          storage?.readState(context, identifier: widget.identity) as int? ?? 0;
+    }
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_MessagePlayback oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  void _loaded(LottieComposition composition) {
+    if (!mounted) return;
+    _controller.duration = composition.duration;
+    _sync();
+  }
+
+  void _sync() {
+    if (!_manual && _completed >= widget.passes) {
+      // The bundled stickers are checked for a visible midpoint.
+      if (_controller.value != .5 || _controller.isAnimating) {
+        _controller.value = .5;
+      }
+    } else if (!widget.play) {
+      _controller.stop();
+    } else if (_controller.duration != null && !_controller.isAnimating) {
+      _controller.forward();
+    }
+  }
+
+  void _status(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    if (!_manual) {
+      _completed++;
+      _bucket?.writeState(context, _completed, identifier: widget.identity);
+    }
+    _manual = false;
+    _controller.reset();
+    _sync();
+  }
+
+  void _replay() {
+    if (!widget.play ||
+        _controller.duration == null ||
+        _controller.isAnimating) {
+      return;
+    }
+    _manual = true;
+    _controller.forward(from: 0);
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.artwork(widget.play, _controller, _loaded, _replay);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 }
 

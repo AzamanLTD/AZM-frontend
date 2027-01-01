@@ -77,6 +77,25 @@ Future<_People> _pump(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets(
+    'the People shortcuts have the same continuous corners as avatars',
+    (tester) async {
+      await _pump(tester, (_) {});
+      for (final action in ['find', 'scan']) {
+        final button = find.byKey(ValueKey('people-$action'));
+        final box = tester.widget<Container>(
+          find.descendant(of: button, matching: find.byType(Container)).first,
+        );
+        final shape = (box.decoration! as ShapeDecoration).shape;
+        expect(shape, isA<ContinuousRectangleBorder>());
+        expect(
+          (shape as ContinuousRectangleBorder).borderRadius,
+          BorderRadius.circular(39),
+        );
+        expect(tester.getSize(button).height, greaterThanOrEqualTo(48));
+      }
+    },
+  );
   testWidgets('Accept waits for the server and is asked once', (tester) async {
     final people = await _pump(
       tester,

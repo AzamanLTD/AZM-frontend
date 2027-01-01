@@ -2,6 +2,7 @@
 // tab, and only from the first tab leaves the app.
 
 import 'dart:io';
+import 'package:azaman/models/user_model.dart';
 import 'dart:typed_data' show ByteData, Uint8List;
 
 import 'package:flutter/material.dart';
@@ -49,9 +50,26 @@ class _InertSearchNotifier extends BusinessSearchNotifier {
   }) async {}
 }
 
+class _Session extends auth_pkg.AuthProvider {
+  String id = 'first';
+  @override
+  bool get isAuthenticated => true;
+  @override
+  User get user => User(
+    id: id,
+    username: 'reader',
+    email: 'reader@example.com',
+    token: 'test',
+    role: 'USER',
+  );
+  @override
+  Future<void> fetchUserDetails() async {}
+}
+
 Future<void> _pumpShell(
   WidgetTester tester, {
   bool reduceMotion = false,
+  _Session? session,
 }) async {
   SharedPreferences.setMockInitialValues({
     'has_seen_flippable_card_hint': true,
@@ -62,7 +80,9 @@ Future<void> _pumpShell(
 
   final container = ProviderContainer(
     overrides: [
-      auth_pkg.authProvider.overrideWith((ref) => auth_pkg.AuthProvider()),
+      auth_pkg.authProvider.overrideWith(
+        (ref) => session ?? auth_pkg.AuthProvider(),
+      ),
       unlockedMoneyAccess(),
       unreadCountProvider.overrideWith((ref) => 0),
       balanceDataProvider.overrideWith(
@@ -78,6 +98,7 @@ Future<void> _pumpShell(
     UncontrolledProviderScope(
       container: container,
       child: MaterialApp(
+        restorationScopeId: 'shell-test',
         home: MediaQuery(
           data: MediaQueryData(
             size: const Size(390, 844),
@@ -119,6 +140,23 @@ Future<bool> _back(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets(
+    'restore only the last top-level tab for the same signed-in member',
+    (tester) async {
+      final session = _Session();
+      await _pumpShell(tester, session: session);
+      await _select(tester, 1);
+      await tester.restartAndRestore();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(_tab(tester), 1);
+      await _select(tester, 2);
+      session.id = 'next';
+      await tester.restartAndRestore();
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(_tab(tester), 0);
+    },
+  );
+
   testWidgets('from Chat and from Marketplace, Back goes Home, then leaves', (
     tester,
   ) async {

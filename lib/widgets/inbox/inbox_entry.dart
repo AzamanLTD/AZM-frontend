@@ -7,6 +7,7 @@ library;
 import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/widgets/team_badge.dart';
+import 'package:azaman/widgets/inbox/inbox_preview.dart';
 
 enum InboxKind { friend, group }
 
@@ -27,6 +28,7 @@ class InboxEntry {
   final String title;
   final String? avatarUrl;
   final String preview;
+  final InboxPreview? previewKind;
   final DateTime? lastAt;
   final int unread;
 
@@ -61,6 +63,7 @@ class InboxEntry {
     required this.title,
     this.avatarUrl,
     this.preview = '',
+    this.previewKind,
     this.lastAt,
     this.unread = 0,
     this.pinned = false,
@@ -98,7 +101,7 @@ class InboxEntry {
         PersonName.of(f, nickname: friend['nickname']) ??
         (friend['username'] ?? friend['friendUsername'] ?? 'Unknown')
             .toString();
-    final preview = blocked
+    final rawPreview = blocked
         ? 'Blocked'
         : (latest?['content'] ?? friend['lastMessage'] ?? '').toString();
     final rawAt = latest?['createdAt'] ?? friend['lastMessageTime'];
@@ -119,6 +122,10 @@ class InboxEntry {
     // The backend sends messageType and isFromMe (REST and live updates);
     // `kind`/`isMe` are the older names, still read.
     final type = latest?['messageType']?.toString().toUpperCase();
+    final previewKind = blocked
+        ? null
+        : InboxPreview.of(type ?? latest?['kind']?.toString(), rawPreview);
+    final preview = previewKind?.text(rawPreview) ?? rawPreview;
     final kind =
         latest?['kind']?.toString().toUpperCase() ??
         switch (type) {
@@ -141,6 +148,7 @@ class InboxEntry {
       title: title,
       avatarUrl: f['profilePictureUrl']?.toString(),
       preview: preview,
+      previewKind: previewKind,
       lastAt: lastAt,
       unread: unread,
       signal: signal,
@@ -184,17 +192,8 @@ class InboxEntry {
 
   static String _latestText(GroupLatest m) {
     final text = m.content.trim();
-    if (text.isNotEmpty) return text;
-    return switch (m.type) {
-      'IMAGE' => 'Photo',
-      'VIDEO' => 'Video',
-      'AUDIO' => 'Voice message',
-      'DOCUMENT' => 'File',
-      'STICKER' => 'Sticker',
-      'LINK' => 'Link',
-      'SUSU_EVENT' => 'Susu update',
-      _ => 'Message',
-    };
+    return InboxPreview.of(m.type, text)?.text(text) ??
+        (text.isEmpty ? 'Message' : text);
   }
 
   static InboxEntry fromGroup(GroupSummary g, {String currentUsername = ''}) =>
@@ -204,6 +203,7 @@ class InboxEntry {
         title: g.name,
         avatarUrl: g.avatarUrl,
         preview: groupPreview(g),
+        previewKind: InboxPreview.of(g.latest?.type, g.latest?.content ?? ''),
         lastAt: g.latest?.createdAt ?? g.updatedAt,
         unread: g.unread ?? 0,
         mentioned:

@@ -4,6 +4,7 @@
 // never shortened or renamed. Holding a link still opens the message menu.
 
 import 'chat_emoji.dart';
+import 'package:azaman/widgets/group_chat/group_mentions.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -71,8 +72,17 @@ class _ChatLinkTextState extends State<ChatLinkText> {
   @override
   Widget build(BuildContext context) {
     final text = widget.text;
+    final mentions = text.contains('@') ? GroupMentions.of(context) : null;
+    TextSpan plain(String range) =>
+        mentions?.span(
+          range,
+          widget.style.color ??
+              DefaultTextStyle.of(context).style.color ??
+              Theme.of(context).colorScheme.onSurface,
+        ) ??
+        chatGlyphs(range);
     if (_links.isEmpty) {
-      final glyphs = chatGlyphs(text);
+      final glyphs = plain(text);
       final label = glyphs.children == null
           ? Text(text, style: widget.style)
           : Text.rich(glyphs, style: widget.style);
@@ -84,7 +94,7 @@ class _ChatLinkTextState extends State<ChatLinkText> {
     var at = 0;
     for (final (i, link) in _links.indexed) {
       if (link.start > at) {
-        spans.add(chatGlyphs(text.substring(at, link.start)));
+        spans.add(plain(text.substring(at, link.start)));
       }
       spans.add(
         TextSpan(
@@ -98,7 +108,7 @@ class _ChatLinkTextState extends State<ChatLinkText> {
       );
       at = link.end;
     }
-    if (at < text.length) spans.add(chatGlyphs(text.substring(at)));
+    if (at < text.length) spans.add(plain(text.substring(at)));
     return Text.rich(TextSpan(children: spans), style: widget.style);
   }
 }

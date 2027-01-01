@@ -141,7 +141,8 @@ void main() {
       await show(tester, chat);
       expect(find.byType(PremiumChatInput), findsOneWidget);
 
-      await tap(tester, find.byTooltip('Report or block'));
+      await tap(tester, find.byTooltip('Chat options'));
+      await tap(tester, find.text('Report or block'));
       await tap(tester, key('safety_block'));
       await tap(tester, find.text('Block'));
       expect(safety.asked, contains('block $friend'));
@@ -166,7 +167,8 @@ void main() {
 
     testWidgets('the menu reports the person', (tester) async {
       await show(tester, chat);
-      await tap(tester, find.byTooltip('Report or block'));
+      await tap(tester, find.byTooltip('Chat options'));
+      await tap(tester, find.text('Report or block'));
       await tap(tester, key('safety_report'));
       final target = await sendReport(tester);
       expect((target.type, target.id), (ReportTargetType.user, '$friend'));

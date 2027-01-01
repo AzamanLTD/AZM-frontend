@@ -1,6 +1,7 @@
 import 'package:azaman/widgets/az_icon_tap.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
 import 'package:azaman/widgets/chat/chat_emoji.dart';
+import 'package:azaman/widgets/chat/expiry_pop.dart';
 import 'package:azaman/widgets/sticker_sheet.dart';
 import 'package:azaman/azaman_id/chat_identity.dart';
 // lib/widgets/premium_message_bubble.dart
@@ -438,7 +439,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
       });
     }
     return Padding(
-      padding: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.only(top: 1),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: _isMe
@@ -478,10 +479,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
                         minWidth: 48,
                         minHeight: 48,
                       ),
-                      child: Center(
+                      child: Align(
+                        alignment: Alignment.topCenter,
                         widthFactor: 1,
                         heightFactor: 1,
                         child: Container(
+                          key: ValueKey('reaction_chip_${e.key}'),
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
                             vertical: 3,
@@ -837,7 +840,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
         msg.hasMedia &&
         msg.text.trim().isEmpty &&
         msg.replyToId == null &&
-        msg.forwardedFromUser == null &&
         !msg.isDeleted;
     final emojiSize =
         msg.kind == MessageKind.text &&
@@ -980,7 +982,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
 
     // Swipe-to-reply wrapper (Telegram-style)
     final tier = azTierOf(context, ref);
-    return _replyGesture(
+    final bubble = _replyGesture(
       tier: tier,
       child: _PulledAside(
         pull: _pull,
@@ -1073,7 +1075,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                               boxShadow: bareMedia ? mediaShadow : null,
                             ),
                             child: Padding(
-                              padding: bareMedia
+                              padding: bareMedia || emojiSize != null
                                   ? EdgeInsets.zero
                                   : EdgeInsets.fromLTRB(
                                       msg.replyToId != null ? 6 : 14,
@@ -1097,7 +1099,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                           CrossAxisAlignment.start,
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        if (msg.forwardedFromUser != null &&
+                                        if (!bareMedia &&
+                                            msg.forwardedFromUser != null &&
                                             !msg.isDeleted)
                                           Padding(
                                             padding: const EdgeInsets.only(
@@ -1123,6 +1126,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                 : null,
                                             child: PersonalSticker(
                                               msg.stickerAssetPath,
+                                              messageId: msg.localId.isEmpty
+                                                  ? msg.id
+                                                  : msg.localId,
                                             ),
                                           ),
                                         // Media bubble
@@ -1210,12 +1216,8 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         // Text with the time tucked in at the
                                         // end of the last line when it fits.
                                         if (!msg.hasMedia)
-                                          Wrap(
-                                            alignment: WrapAlignment.end,
-                                            crossAxisAlignment:
-                                                WrapCrossAlignment.end,
-                                            spacing: 8,
-                                            runSpacing: 2,
+                                          _textAndTime(
+                                            standalone: emojiSize != null,
                                             children: [
                                               if (msg.isEncrypted)
                                                 SelectionContainer.disabled(
@@ -1245,7 +1247,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                         ? tone.outgoingInk
                                                         : tone.incomingInk,
                                                     fontSize: emojiSize ?? 15,
-                                                    height: 1.35,
+                                                    height: emojiSize == null
+                                                        ? 1.35
+                                                        : 1.1,
                                                     fontWeight: FontWeight.w400,
                                                   ),
                                                 ),
@@ -1256,6 +1260,9 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                                 child: emojiSize == null
                                                     ? _meta(c, tone)
                                                     : DecoratedBox(
+                                                        key: const ValueKey(
+                                                          'emoji_time',
+                                                        ),
                                                         decoration: BoxDecoration(
                                                           color: _isMe
                                                               ? tone.outgoingFill
@@ -1316,6 +1323,21 @@ class _State extends ConsumerState<PremiumMessageBubble>
         ),
       ),
     );
+    final deadline = msg.expiresAt;
+    if (deadline == null ||
+        msg.isTransactionRecord ||
+        msg.isDeleted ||
+        msg.status == MessageStatus.waiting ||
+        msg.status == MessageStatus.sending ||
+        msg.status == MessageStatus.failed) {
+      return bubble;
+    }
+    return ExpiryPop(
+      key: ValueKey((msg.id, deadline)),
+      deadline: deadline,
+      tier: tier,
+      child: bubble,
+    );
   }
 
   /// The words under a photo or a file, and none where they are its title.
@@ -1350,7 +1372,29 @@ class _State extends ConsumerState<PremiumMessageBubble>
     );
   }
 
-  /// A photo or video with no caption, reply or forward note: the picture is the
+  Widget _textAndTime({
+    required bool standalone,
+    required List<Widget> children,
+  }) {
+    if (standalone) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: _isMe
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
+        children: children,
+      );
+    }
+    return Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.end,
+      spacing: 8,
+      runSpacing: 2,
+      children: children,
+    );
+  }
+
+  /// A photo or video with no caption or reply: the picture is the
   /// bubble, and the time sits on a small pill in its corner.
   Widget _bareMedia(AzamanColors c, ChatTone tone, double maxWidth) {
     final msg = widget.message;
@@ -1376,6 +1420,27 @@ class _State extends ConsumerState<PremiumMessageBubble>
           ),
           isMe: _isMe,
         ),
+        if (msg.forwardedFromUser != null)
+          Positioned(
+            top: 8,
+            left: 8,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: _isMe ? tone.outgoingFill : tone.incomingFill,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                child: Text(
+                  'Forwarded',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: _isMe ? tone.outgoingInk : tone.incomingInk,
+                  ),
+                ),
+              ),
+            ),
+          ),
         Positioned(
           right: 8,
           bottom: 8,

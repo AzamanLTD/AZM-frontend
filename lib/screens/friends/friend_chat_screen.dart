@@ -6,6 +6,7 @@
 // Socket integration for live messaging and typing indicators.
 // =============================================================================
 
+import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/external_payments/external_payments_screen.dart';
 
 import 'dart:async';
@@ -19,10 +20,9 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/providers/notification_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
-import 'package:go_router/go_router.dart';
+import 'package:azaman/screens/friends/inline_friend_search.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:azaman/launch/launch_edition.dart';
-import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/providers/friend_provider.dart';
 import 'package:azaman/providers/chat_trust_metrics_provider.dart';
 import 'package:azaman/screens/chat/forward_dialog.dart';
@@ -381,23 +381,41 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     ),
   );
 
-  void _openSearch() {
+  bool _searching = false;
+
+  void _closeSearch() {
+    if (_searching) setState(() => _searching = false);
+  }
+
+  Future<void> _chatOptions(List<ChatHeaderAction> options) async {
+    _composerFocus.unfocus();
     final chat = ref.read(premiumChatProvider(_chat).notifier);
-    if (!_sameChat(chat)) return;
-    // NEW-A: canonical message-search route; the 'direct' scoping context
-    // travels as extra so the location itself stays parameter-clean.
-    context
-        .push(
-          AzRoutes.messageSearch(widget.friendshipId),
-          extra: const {'conversationContext': 'direct'},
-        )
-        .then((result) {
-          if (result is String &&
-              _sameChat(chat) &&
-              chat.canOpenFriendResult(result)) {
-            _goTo(result);
-          }
-        });
+    final size = MediaQuery.sizeOf(context);
+    final y = MediaQuery.paddingOf(context).top + 54;
+    final action = await showMenu<ChatHeaderAction>(
+      context: context,
+      position: RelativeRect.fromLTRB(size.width - 60, y, 12, 0),
+      items: [
+        for (final option in options)
+          PopupMenuItem(
+            value: option,
+            child: Row(
+              children: [
+                Icon(option.icon, size: 19, color: option.color),
+                const SizedBox(width: 12),
+                Expanded(child: Text(option.tooltip)),
+              ],
+            ),
+          ),
+      ],
+    );
+    if (!mounted ||
+        action == null ||
+        !identical(chat, ref.read(premiumChatProvider(_chat).notifier)) ||
+        _ownerId != ref.read(authProvider).user?.id) {
+      return;
+    }
+    action.onTap();
   }
 
   /// The newest message from the friend that was reported as read.
@@ -914,452 +932,525 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       return true;
     }
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: (c.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-          .copyWith(statusBarColor: Colors.transparent),
-      child: Scaffold(
-        backgroundColor: tone.groundFill,
-        body: ChatToneScope(
-          tone: tone,
-          child: ChatConversationLayout(
-            header: ChatConversationHeader(
-              tone: tone,
-              onBack: editing == null
-                  ? () => Navigator.pop(context)
-                  : _cancelEdit,
-              onTitleTap: _openChatProfile,
-              avatar: ChatAvatar(
-                imageUrl: peer?.pictureUrl,
-                name: widget.friendUsername,
-                size: 40,
-                showOnlineDot: online && !blocked,
-                isOnline: online && !blocked,
-                heroTag: 'avatar-${widget.friendId}',
-              ),
-              title: _ChatHeaderTitle(
-                friendshipId: widget.friendshipId,
-                username: widget.friendUsername,
-                badge: peer?.badge,
-                isFriendTyping:
-                    !blocked &&
-                    (_friendTyping || chatState.typingUserIds.isNotEmpty),
-                status: blocked
-                    ? null
-                    : presenceWords(presence, DateTime.now()),
-              ),
-              // The profile opens from the name and avatar.
-              actions: [
-                ChatHeaderAction(
-                  icon: HugeIconsStroke.search01,
-                  tooltip: 'Search messages',
-                  onTap: _openSearch,
-                ),
-                if (canReview)
-                  ChatHeaderAction(
-                    icon: privateMode
-                        ? HugeIconsStroke.lockKey
-                        : HugeIconsStroke.settings02,
-                    tooltip: 'Chat settings',
-                    onTap: _chatSettings,
-                  )
-                else if (!privateMode)
-                  ChatHeaderAction(
-                    icon: HugeIconsStroke.timer02,
-                    tooltip: chatState.disappearAfterSeconds != null
-                        ? 'Disappearing: ${chatState.disappearLabel}'
-                        : 'Disappearing messages',
-                    color: chatState.disappearAfterSeconds != null
-                        ? c.accent
-                        : null,
-                    onTap: () => showDisappearTimerSheet(context, params),
-                  ),
-                ChatHeaderAction(
-                  icon: HugeIconsStroke.moreVertical,
-                  tooltip: 'Report or block',
-                  onTap: _openSafetyMenu,
-                ),
-              ],
-            ),
-            children: [
-              if (_reviewing)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 6),
-                  child: Text('Checking phones…', textAlign: TextAlign.center),
-                ),
-              // Banner for ticket presence
-              if (_ticketPresenceTicketId != null)
-                Container(
-                  margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-                  decoration: BoxDecoration(
-                    color: tone.incomingFill,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 8,
-                    horizontal: 14,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(HugeIconsStroke.view, color: c.accent, size: 16),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '${widget.friendUsername} is viewing a ticket workspace',
-                          style: TextStyle(color: c.accent, fontSize: 12),
-                        ),
+    final searching = _searching && !blocked;
+    final mode = thread.friendSearch;
+    return PopScope<Object?>(
+      canPop: !searching,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && searching) _closeSearch();
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value:
+            (c.isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+                .copyWith(statusBarColor: Colors.transparent),
+        child: Scaffold(
+          backgroundColor: tone.groundFill,
+          body: ChatToneScope(
+            tone: tone,
+            child: ChatConversationLayout(
+              header: ChatConversationHeader(
+                tone: tone,
+                onBack: searching
+                    ? _closeSearch
+                    : editing == null
+                    ? () => Navigator.pop(context)
+                    : _cancelEdit,
+                onTitleTap: searching ? null : _openChatProfile,
+                avatar: searching
+                    ? const SizedBox.shrink()
+                    : ChatAvatar(
+                        imageUrl: peer?.pictureUrl,
+                        name: widget.friendUsername,
+                        size: 40,
+                        showOnlineDot: online && !blocked,
+                        isOnline: online && !blocked,
+                        heroTag: 'avatar-${widget.friendId}',
                       ),
-                      TextButton(
-                        onPressed: () => pushWithVerticalTransition(
-                          context,
-                          TicketWorkspaceScreen(
-                            ticketId: _ticketPresenceTicketId!,
-                            friendUsername: widget.friendUsername,
+                title: searching
+                    ? InlineFriendSearch(
+                        key: ValueKey((thread, mode, myUserId)),
+                        friendshipId: widget.friendshipId,
+                        mode: mode,
+                        messages: chatState.messages,
+                        tone: tone,
+                        canOpen: (id) =>
+                            _sameChat(thread) &&
+                            thread.friendSearch == mode &&
+                            thread.canOpenFriendResult(id),
+                        open: (id, current) async {
+                          final result = await thread.bringIn(id);
+                          if (!mounted || !context.mounted || !current()) {
+                            return;
+                          }
+                          if (result == FoundMessage.here) {
+                            await WidgetsBinding.instance.endOfFrame;
+                            if (mounted && current()) _finder.show(id);
+                          } else {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              azMessage(
+                                result == FoundMessage.gone
+                                    ? 'That message is no longer here.'
+                                    : 'Could not reach that message. Try again.',
+                              ),
+                            );
+                          }
+                        },
+                      )
+                    : _ChatHeaderTitle(
+                        friendshipId: widget.friendshipId,
+                        username: widget.friendUsername,
+                        badge: peer?.badge,
+                        isFriendTyping:
+                            !blocked &&
+                            (_friendTyping ||
+                                chatState.typingUserIds.isNotEmpty),
+                        status: blocked
+                            ? null
+                            : presenceWords(presence, DateTime.now()),
+                      ),
+                actions: searching
+                    ? const []
+                    : [
+                        ChatHeaderAction(
+                          icon: HugeIconsStroke.moreVertical,
+                          tooltip: 'Chat options',
+                          onTap: () => _chatOptions([
+                            if (!blocked)
+                              ChatHeaderAction(
+                                icon: HugeIconsStroke.search01,
+                                tooltip: 'Search messages',
+                                onTap: () {
+                                  if (_sameChat(thread)) {
+                                    setState(() => _searching = true);
+                                  }
+                                },
+                              ),
+                            if (canReview)
+                              ChatHeaderAction(
+                                icon: privateMode
+                                    ? HugeIconsStroke.lockKey
+                                    : HugeIconsStroke.settings02,
+                                tooltip: 'Chat settings',
+                                onTap: _chatSettings,
+                              )
+                            else if (!privateMode)
+                              ChatHeaderAction(
+                                icon: HugeIconsStroke.timer02,
+                                tooltip: chatState.disappearAfterSeconds != null
+                                    ? 'Disappearing: ${chatState.disappearLabel}'
+                                    : 'Disappearing messages',
+                                color: chatState.disappearAfterSeconds != null
+                                    ? c.accent
+                                    : null,
+                                onTap: () =>
+                                    showDisappearTimerSheet(context, params),
+                              ),
+                            ChatHeaderAction(
+                              icon: HugeIconsStroke.moreVertical,
+                              tooltip: 'Report or block',
+                              onTap: _openSafetyMenu,
+                            ),
+                          ]),
+                        ),
+                      ],
+              ),
+              children: [
+                if (_reviewing)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 6),
+                    child: Text(
+                      'Checking phones…',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                // Banner for ticket presence
+                if (_ticketPresenceTicketId != null)
+                  Container(
+                    margin: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+                    decoration: BoxDecoration(
+                      color: tone.incomingFill,
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 8,
+                      horizontal: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(HugeIconsStroke.view, color: c.accent, size: 16),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '${widget.friendUsername} is viewing a ticket workspace',
+                            style: TextStyle(color: c.accent, fontSize: 12),
                           ),
                         ),
-                        style: TextButton.styleFrom(
-                          minimumSize: Size.zero,
-                          padding: EdgeInsets.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(
-                          'Join',
-                          style: TextStyle(
-                            color: c.accent,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
+                        TextButton(
+                          onPressed: () => pushWithVerticalTransition(
+                            context,
+                            TicketWorkspaceScreen(
+                              ticketId: _ticketPresenceTicketId!,
+                              friendUsername: widget.friendUsername,
+                            ),
+                          ),
+                          style: TextButton.styleFrom(
+                            minimumSize: Size.zero,
+                            padding: EdgeInsets.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            'Join',
+                            style: TextStyle(
+                              color: c.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
+                      ],
+                    ),
+                  ),
+
+                Expanded(
+                  child: Stack(
+                    children: [
+                      Positioned.fill(
+                        child: chatState.isLoading && chatState.messages.isEmpty
+                            ? Center(
+                                child: AzTurning(
+                                  size: 28,
+                                  color: tone.groundInk,
+                                ),
+                              )
+                            : chatState.messages.isEmpty
+                            ? ChatEmptyHint(
+                                ink: tone.groundInk,
+                                name: widget.friendUsername,
+                                failed: chatState.errorMessage != null,
+                              )
+                            : TopEdgeFade.bottom(
+                                extent: _kComposerFade,
+                                ground: tone.groundFill,
+                                child: ChatMessageList(
+                                  controller: _scrollController,
+                                  messages: chatState.messages,
+                                  hasMore: chatState.hasMore,
+                                  tone: tone,
+                                  onNewestSeen: _onNewestSeen,
+                                  onIncomingSeen: _onIncomingSeen,
+                                  finder: _finder,
+                                  searching: searching,
+                                  onLoadDayPage: () =>
+                                      loadEarlierChatDay(ref, params),
+                                  historyFailed:
+                                      chatState.errorMessage != null &&
+                                      !chatState.hasMore,
+                                  // The top gap clears the pinned date, so the oldest card
+                                  // is never drawn under it.
+                                  // The bottom gap equals the composer fade, so the newest
+                                  // message rests fully clear of it.
+                                  padding: const EdgeInsets.fromLTRB(
+                                    4,
+                                    52,
+                                    4,
+                                    8 + _kComposerFade,
+                                  ),
+                                  itemBuilder: (ctx, i) {
+                                    final msg = chatState.messages[i];
+                                    final chat = ref.read(
+                                      premiumChatProvider(params).notifier,
+                                    );
+                                    final prevMsg =
+                                        i < chatState.messages.length - 1
+                                        ? chatState.messages[i + 1]
+                                        : null;
+
+                                    // Nothing is sent to someone they blocked;
+                                    // an unsent message can still be deleted.
+                                    final retry =
+                                        blocked ||
+                                            privateMode ||
+                                            msg.isEncrypted
+                                        ? null
+                                        : () => chat.retryMessage(msg.localId);
+
+                                    final bubble = PremiumMessageBubble(
+                                      mediaThread: params,
+                                      friendId: widget.friendId,
+                                      key: ValueKey(msg.localId),
+                                      isHighlighted:
+                                          _finder.lit != null &&
+                                          (_finder.lit == msg.localId ||
+                                              _finder.lit == msg.id),
+                                      onQuoteTap: _goTo,
+                                      message: asShown(msg),
+                                      joinsOlder: ChatRun.joins(msg, prevMsg),
+                                      joinsNewer: ChatRun.joins(
+                                        msg,
+                                        i > 0
+                                            ? chatState.messages[i - 1]
+                                            : null,
+                                      ),
+                                      myUserId: myUserId,
+                                      showAvatar: false,
+                                      showSenderName: false,
+                                      reactionNames: {
+                                        if (!blocked &&
+                                            widget.friendId > 0 &&
+                                            myUserId > 0)
+                                          widget.friendId:
+                                              widget.friendUsername,
+                                      },
+                                      peerName: widget.friendUsername,
+                                      peerAvatar: peer?.pictureUrl,
+                                      onRequestAgain: privateMode
+                                          ? null
+                                          : _openRequestModal,
+                                      onReply: privateMode || msg.isEncrypted
+                                          ? null
+                                          : (_) => _startReply(msg),
+                                      onReact: (id, emoji) => ref
+                                          .read(
+                                            premiumChatProvider(
+                                              params,
+                                            ).notifier,
+                                          )
+                                          .reactToMessage(id, emoji),
+                                      onEdit: privateMode || msg.isEncrypted
+                                          ? null
+                                          : (m) {
+                                              if (!mounted ||
+                                                  blocked ||
+                                                  editing != null) {
+                                                return;
+                                              }
+                                              setState(() => _editingId = m.id);
+                                            },
+                                      onDelete: (id) => id.isEmpty
+                                          ? chat.discardMessage(msg.localId)
+                                          : chat.deleteMessage(id),
+                                      onRetry: retry,
+                                    );
+                                    final money = moneyOf(msg);
+                                    if (msg.kind == MessageKind.system) {
+                                      return Column(
+                                        children: [
+                                          GroupNoteLine(
+                                            text: groupNoteText(
+                                              msg,
+                                              group: null,
+                                              myUserId: '$myUserId',
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }
+
+                                    return Column(
+                                      children: [
+                                        if (privateMode || msg.isEncrypted)
+                                          ChatSafetyScope(
+                                            onReport: _reportMessage,
+                                            child: bubble,
+                                          )
+                                        else if (money == null)
+                                          ChatForwardScope(
+                                            key: ValueKey(
+                                              'forward-${msg.localId}',
+                                            ),
+                                            onForward: _forward,
+                                            onStar: chat.toggleStar,
+                                            child: ChatSafetyScope(
+                                              onReport: _reportMessage,
+                                              child: bubble,
+                                            ),
+                                          )
+                                        else
+                                          ChatMoneyReply(
+                                            key: ValueKey(
+                                              'money-reply-${msg.localId}',
+                                            ),
+                                            isMe: msg.isMe,
+                                            label: money.spoken(
+                                              isMe: msg.isMe,
+                                              friendName: widget.friendUsername,
+                                            ),
+                                            onReply: () => _startReply(msg),
+                                            child: bubble,
+                                          ),
+                                        ChatUnsentActions(
+                                          message: msg,
+                                          tone: tone,
+                                          reason: chat.failureReason(
+                                            msg.localId,
+                                          ),
+                                          onRetry: retry,
+                                          onDelete: () =>
+                                              chat.discardMessage(msg.localId),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: ChatToneBlend(tone: tone),
                       ),
                     ],
                   ),
                 ),
 
-              Expanded(
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: chatState.isLoading && chatState.messages.isEmpty
-                          ? Center(
-                              child: AzTurning(size: 28, color: tone.groundInk),
-                            )
-                          : chatState.messages.isEmpty
-                          ? ChatEmptyHint(
-                              ink: tone.groundInk,
-                              name: widget.friendUsername,
-                              failed: chatState.errorMessage != null,
-                            )
-                          : TopEdgeFade.bottom(
-                              extent: _kComposerFade,
-                              ground: tone.groundFill,
-                              child: ChatMessageList(
-                                controller: _scrollController,
-                                messages: chatState.messages,
-                                hasMore: chatState.hasMore,
-                                tone: tone,
-                                onNewestSeen: _onNewestSeen,
-                                onIncomingSeen: _onIncomingSeen,
-                                finder: _finder,
-                                onLoadDayPage: () =>
-                                    loadEarlierChatDay(ref, params),
-                                historyFailed:
-                                    chatState.errorMessage != null &&
-                                    !chatState.hasMore,
-                                // The top gap clears the pinned date, so the oldest card
-                                // is never drawn under it.
-                                // The bottom gap equals the composer fade, so the newest
-                                // message rests fully clear of it.
-                                padding: const EdgeInsets.fromLTRB(
-                                  4,
-                                  52,
-                                  4,
-                                  8 + _kComposerFade,
-                                ),
-                                itemBuilder: (ctx, i) {
-                                  final msg = chatState.messages[i];
-                                  final chat = ref.read(
-                                    premiumChatProvider(params).notifier,
-                                  );
-                                  final prevMsg =
-                                      i < chatState.messages.length - 1
-                                      ? chatState.messages[i + 1]
-                                      : null;
+                if (chatState.typingUserIds.isNotEmpty && !blocked)
+                  TypingBubble(colors: c),
 
-                                  // Nothing is sent to someone they blocked;
-                                  // an unsent message can still be deleted.
-                                  final retry =
-                                      blocked || privateMode || msg.isEncrypted
+                if (blocked)
+                  BlockedChatBar(person: _friendAsPerson, tone: tone)
+                else if (privateMode &&
+                    (!canReview || _ownerId != myUserId.toString()))
+                  const SafeArea(
+                    top: false,
+                    child: Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Encrypted texts are unavailable on this phone.',
+                      ),
+                    ),
+                  )
+                else if (privateMode)
+                  PrivateTextBar(
+                    key: ValueKey((
+                      myUserId,
+                      widget.friendshipId,
+                      widget.friendId,
+                      thread,
+                      thread.privateComposerRevision,
+                    )),
+                    focus: _composerFocus,
+                    pending: thread.privateTextPending,
+                    send: (text) async {
+                      if (!_sameChat(thread) ||
+                          !thread.canReviewEncryption ||
+                          !thread.encryptionRequired ||
+                          thread.privateTextPending) {
+                        return false;
+                      }
+                      return thread.sendPrivateText(text);
+                    },
+                    retry: () async {
+                      if (!_sameChat(thread) ||
+                          !thread.canReviewEncryption ||
+                          !thread.privateTextPending) {
+                        return false;
+                      }
+                      return thread.retryPrivateText();
+                    },
+                    review: () => _reviewPhones(thread),
+                  )
+                else
+                  PremiumChatInput(
+                    key: ValueKey((
+                      myUserId,
+                      widget.friendshipId,
+                      widget.friendId,
+                      drafts,
+                    )),
+                    draft: _ownerId == drafts.owner
+                        ? thread.draftFor(drafts, friend: widget.friendId)
+                        : null,
+                    canSendText: () =>
+                        acceptsOrdinaryMessage() && thread.canQueueText,
+                    focusNode: _composerFocus,
+                    editBar: editing == null
+                        ? null
+                        : _DirectEditBar(
+                            key: ValueKey((
+                              myUserId,
+                              widget.friendshipId,
+                              editing.id,
+                            )),
+                            message: editing,
+                            colors: c,
+                            onClose: _cancelEdit,
+                            onSave: (text) => ref
+                                .read(premiumChatProvider(params).notifier)
+                                .editMessage(editing.id, text),
+                          ),
+                    replyTo: replyTo?.copyWith(
+                      senderUsername: _senderNameOf(replyTo),
+                      text:
+                          replyMoney?.line(locked: moneyLocked) ??
+                          ChatMoneyEvent.of(replyTo)?.label,
+                    ),
+                    onClearReply: () => setState(() => _replyTo = null),
+                    // Launch edition: while sending waits, Send, Request and
+                    // Tickets are not offered at all.
+                    onSendMoney:
+                        !LaunchEdition.externalRecords &&
+                            ref.watch(featureLockedProvider(LaunchFeature.send))
+                        ? null
+                        : () => _openSendComposer(),
+                    onRequestMoney:
+                        !LaunchEdition.externalRecords &&
+                            ref.watch(featureLockedProvider(LaunchFeature.send))
+                        ? null
+                        : _openRequestModal,
+                    onTickets:
+                        LaunchEdition.externalRecords ||
+                            ref.watch(featureLockedProvider(LaunchFeature.send))
+                        ? null
+                        : _openTicketSheet,
+                    onSendText: (text) {
+                      if (!acceptsOrdinaryMessage()) return;
+                      ref
+                          .read(premiumChatProvider(params).notifier)
+                          .sendTextMessage(
+                            text,
+                            replyToId: replyTo?.id,
+                            // Only the kind of a money event is stored: never its
+                            // amount or its status.
+                            replyToText: replyTo == null
+                                ? null
+                                : ChatMoneyEvent.of(replyTo)?.label ??
+                                      replyTo.quoteText,
+                            replyToSenderName: replyTo == null
+                                ? null
+                                : _senderNameOf(replyTo),
+                          );
+                      setState(() => _replyTo = null);
+                    },
+                    onSendSticker: !params.allowsStickers
+                        ? null
+                        : (assetPath) {
+                            if (!acceptsOrdinaryMessage()) return;
+                            final sent = ref
+                                .read(premiumChatProvider(params).notifier)
+                                .sendSticker(
+                                  assetPath,
+                                  replyToId: replyTo?.id,
+                                  replyToText: replyTo == null
                                       ? null
-                                      : () => chat.retryMessage(msg.localId);
-
-                                  final bubble = PremiumMessageBubble(
-                                    mediaThread: params,
-                                    friendId: widget.friendId,
-                                    key: ValueKey(msg.localId),
-                                    isHighlighted:
-                                        _finder.lit != null &&
-                                        (_finder.lit == msg.localId ||
-                                            _finder.lit == msg.id),
-                                    onQuoteTap: _goTo,
-                                    message: asShown(msg),
-                                    joinsOlder: ChatRun.joins(msg, prevMsg),
-                                    joinsNewer: ChatRun.joins(
-                                      msg,
-                                      i > 0 ? chatState.messages[i - 1] : null,
-                                    ),
-                                    myUserId: myUserId,
-                                    showAvatar: false,
-                                    showSenderName: false,
-                                    reactionNames: {
-                                      if (!blocked &&
-                                          widget.friendId > 0 &&
-                                          myUserId > 0)
-                                        widget.friendId: widget.friendUsername,
-                                    },
-                                    peerName: widget.friendUsername,
-                                    peerAvatar: peer?.pictureUrl,
-                                    onRequestAgain: privateMode
-                                        ? null
-                                        : _openRequestModal,
-                                    onReply: privateMode || msg.isEncrypted
-                                        ? null
-                                        : (_) => _startReply(msg),
-                                    onReact: (id, emoji) => ref
-                                        .read(
-                                          premiumChatProvider(params).notifier,
-                                        )
-                                        .reactToMessage(id, emoji),
-                                    onEdit: privateMode || msg.isEncrypted
-                                        ? null
-                                        : (m) {
-                                            if (!mounted ||
-                                                blocked ||
-                                                editing != null) {
-                                              return;
-                                            }
-                                            setState(() => _editingId = m.id);
-                                          },
-                                    onDelete: (id) => id.isEmpty
-                                        ? chat.discardMessage(msg.localId)
-                                        : chat.deleteMessage(id),
-                                    onRetry: retry,
-                                  );
-                                  final money = moneyOf(msg);
-                                  if (msg.kind == MessageKind.system) {
-                                    return Column(
-                                      children: [
-                                        GroupNoteLine(
-                                          text: groupNoteText(
-                                            msg,
-                                            group: null,
-                                            myUserId: '$myUserId',
-                                          ),
-                                        ),
-                                      ],
-                                    );
-                                  }
-
-                                  return Column(
-                                    children: [
-                                      if (privateMode || msg.isEncrypted)
-                                        ChatSafetyScope(
-                                          onReport: _reportMessage,
-                                          child: bubble,
-                                        )
-                                      else if (money == null)
-                                        ChatForwardScope(
-                                          key: ValueKey(
-                                            'forward-${msg.localId}',
-                                          ),
-                                          onForward: _forward,
-                                          onStar: chat.toggleStar,
-                                          child: ChatSafetyScope(
-                                            onReport: _reportMessage,
-                                            child: bubble,
-                                          ),
-                                        )
-                                      else
-                                        ChatMoneyReply(
-                                          key: ValueKey(
-                                            'money-reply-${msg.localId}',
-                                          ),
-                                          isMe: msg.isMe,
-                                          label: money.spoken(
-                                            isMe: msg.isMe,
-                                            friendName: widget.friendUsername,
-                                          ),
-                                          onReply: () => _startReply(msg),
-                                          child: bubble,
-                                        ),
-                                      ChatUnsentActions(
-                                        message: msg,
-                                        tone: tone,
-                                        reason: chat.failureReason(msg.localId),
-                                        onRetry: retry,
-                                        onDelete: () =>
-                                            chat.discardMessage(msg.localId),
-                                      ),
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                    ),
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: ChatToneBlend(tone: tone),
-                    ),
-                  ],
-                ),
-              ),
-
-              if (chatState.typingUserIds.isNotEmpty && !blocked)
-                TypingBubble(colors: c),
-
-              if (blocked)
-                BlockedChatBar(person: _friendAsPerson, tone: tone)
-              else if (privateMode &&
-                  (!canReview || _ownerId != myUserId.toString()))
-                const SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text(
-                      'Encrypted texts are unavailable on this phone.',
-                    ),
-                  ),
-                )
-              else if (privateMode)
-                PrivateTextBar(
-                  key: ValueKey((
-                    myUserId,
-                    widget.friendshipId,
-                    widget.friendId,
-                    thread,
-                    thread.privateComposerRevision,
-                  )),
-                  focus: _composerFocus,
-                  pending: thread.privateTextPending,
-                  send: (text) async {
-                    if (!_sameChat(thread) ||
-                        !thread.canReviewEncryption ||
-                        !thread.encryptionRequired ||
-                        thread.privateTextPending) {
-                      return false;
-                    }
-                    return thread.sendPrivateText(text);
-                  },
-                  retry: () async {
-                    if (!_sameChat(thread) ||
-                        !thread.canReviewEncryption ||
-                        !thread.privateTextPending) {
-                      return false;
-                    }
-                    return thread.retryPrivateText();
-                  },
-                  review: () => _reviewPhones(thread),
-                )
-              else
-                PremiumChatInput(
-                  key: ValueKey((
-                    myUserId,
-                    widget.friendshipId,
-                    widget.friendId,
-                    drafts,
-                  )),
-                  draft: _ownerId == drafts.owner
-                      ? thread.draftFor(drafts, friend: widget.friendId)
-                      : null,
-                  canSendText: () =>
-                      acceptsOrdinaryMessage() && thread.canQueueText,
-                  focusNode: _composerFocus,
-                  editBar: editing == null
-                      ? null
-                      : _DirectEditBar(
-                          key: ValueKey((
-                            myUserId,
-                            widget.friendshipId,
-                            editing.id,
-                          )),
-                          message: editing,
-                          colors: c,
-                          onClose: _cancelEdit,
-                          onSave: (text) => ref
-                              .read(premiumChatProvider(params).notifier)
-                              .editMessage(editing.id, text),
-                        ),
-                  replyTo: replyTo?.copyWith(
-                    senderUsername: _senderNameOf(replyTo),
-                    text:
-                        replyMoney?.line(locked: moneyLocked) ??
-                        ChatMoneyEvent.of(replyTo)?.label,
-                  ),
-                  onClearReply: () => setState(() => _replyTo = null),
-                  // Launch edition: while sending waits, Send, Request and
-                  // Tickets are not offered at all.
-                  onSendMoney:
-                      !LaunchEdition.externalRecords &&
-                          ref.watch(featureLockedProvider(LaunchFeature.send))
-                      ? null
-                      : () => _openSendComposer(),
-                  onRequestMoney:
-                      !LaunchEdition.externalRecords &&
-                          ref.watch(featureLockedProvider(LaunchFeature.send))
-                      ? null
-                      : _openRequestModal,
-                  onTickets:
-                      LaunchEdition.externalRecords ||
-                          ref.watch(featureLockedProvider(LaunchFeature.send))
-                      ? null
-                      : _openTicketSheet,
-                  onSendText: (text) {
-                    if (!acceptsOrdinaryMessage()) return;
-                    ref
+                                      : ChatMoneyEvent.of(replyTo)?.label ??
+                                            replyTo.quoteText,
+                                  replyToSenderName: replyTo == null
+                                      ? null
+                                      : _senderNameOf(replyTo),
+                                );
+                            if (sent && replyTo != null) {
+                              setState(() => _replyTo = null);
+                            }
+                          },
+                    onSendFile: (file) => queueFile(file, true),
+                    onQueueDocument: queueFile,
+                    onTypingChanged: (isTyping) => ref
                         .read(premiumChatProvider(params).notifier)
-                        .sendTextMessage(
-                          text,
-                          replyToId: replyTo?.id,
-                          // Only the kind of a money event is stored: never its
-                          // amount or its status.
-                          replyToText: replyTo == null
-                              ? null
-                              : ChatMoneyEvent.of(replyTo)?.label ??
-                                    replyTo.quoteText,
-                          replyToSenderName: replyTo == null
-                              ? null
-                              : _senderNameOf(replyTo),
-                        );
-                    setState(() => _replyTo = null);
-                  },
-                  onSendSticker: !params.allowsStickers
-                      ? null
-                      : (assetPath) {
-                          if (!acceptsOrdinaryMessage()) return;
-                          final sent = ref
-                              .read(premiumChatProvider(params).notifier)
-                              .sendSticker(
-                                assetPath,
-                                replyToId: replyTo?.id,
-                                replyToText: replyTo == null
-                                    ? null
-                                    : ChatMoneyEvent.of(replyTo)?.label ??
-                                          replyTo.quoteText,
-                                replyToSenderName: replyTo == null
-                                    ? null
-                                    : _senderNameOf(replyTo),
-                              );
-                          if (sent && replyTo != null) {
-                            setState(() => _replyTo = null);
-                          }
-                        },
-                  onSendFile: (file) => queueFile(file, true),
-                  onQueueDocument: queueFile,
-                  onTypingChanged: (isTyping) => ref
-                      .read(premiumChatProvider(params).notifier)
-                      .sendTyping(isTyping),
-                ),
-            ],
+                        .sendTyping(isTyping),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1666,7 +1757,7 @@ class _ChatHeaderTitle extends ConsumerWidget {
         Row(
           children: [
             Flexible(
-              child: Text(
+              child: personLabel(
                 username,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

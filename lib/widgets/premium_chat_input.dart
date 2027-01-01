@@ -98,8 +98,13 @@ class _State extends ConsumerState<PremiumChatInput> {
     _focus = widget.focusNode ?? FocusNode();
   }
 
+  // Text composed while the timer was active or the conversation was
+  // unconfirmed stays in this composer, even if draft access returns.
+  bool _composerOnly = false;
+
   void _attachController() {
     _ctrl = widget.controller ?? TextEditingController();
+    _composerOnly = widget.draft == null && _ctrl.text.isNotEmpty;
     _lastText = _ctrl.text;
     _hasText = _lastText.trim().isNotEmpty;
     _ctrl.addListener(_onTextChanged);
@@ -108,12 +113,16 @@ class _State extends ConsumerState<PremiumChatInput> {
 
   void _restoreDraft() {
     final slot = widget.draft;
-    if (slot == null) return;
+    if (slot == null) {
+      _composerOnly = _ctrl.text.isNotEmpty;
+      return;
+    }
     // A group controller also drives mentions. Notify its listeners after
     // build, without sending a typing indicator or replacing a newer edit.
     final controller = _ctrl;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || slot != widget.draft || controller != _ctrl) return;
+      if (_composerOnly) return;
       if (_ctrl.text.isNotEmpty) {
         slot.store.save(slot.key, _ctrl.value);
         return;
@@ -172,7 +181,8 @@ class _State extends ConsumerState<PremiumChatInput> {
 
   void _onTextChanged() {
     final slot = widget.draft;
-    slot?.store.save(slot.key, _ctrl.value);
+    _composerOnly = _ctrl.text.isNotEmpty && (_composerOnly || slot == null);
+    if (!_composerOnly) slot?.store.save(slot.key, _ctrl.value);
     // Caret movement and IME composing ranges also notify the controller.
     if (_lastText == _ctrl.text) return;
     _lastText = _ctrl.text;

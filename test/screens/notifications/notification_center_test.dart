@@ -186,6 +186,68 @@ Future<_Rig> _pump(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  AppNotification notice({bool unsupported = false}) => AppNotification(
+    id: 'system-1',
+    title: 'Store hours',
+    body:
+        'Saturday opening times have changed. Please check with the desk before travelling to the outlet this weekend.',
+    createdAt: _now,
+    category: NotificationCategory.system,
+    actionPayload: unsupported ? const {'action': 'FUTURE_ACTION'} : null,
+  );
+
+  for (final unsupported in [false, true]) {
+    testWidgets(
+      'system notice expands inline and can undo clear, unsupported $unsupported',
+      (tester) async {
+        final n = notice(unsupported: unsupported);
+        final rig = await _pump(tester, rows: [n]);
+        expect(tester.widget<Text>(find.text(n.body)).maxLines, 2);
+        await tester.tap(find.text(n.title));
+        await tester.pumpAndSettle();
+        expect(rig.notes.read, [n.id]);
+        expect(rig.visited, isEmpty);
+        expect(tester.widget<Text>(find.text(n.body)).maxLines, isNull);
+        expect(
+          find.text(
+            unsupported ? 'The linked action is unavailable.' : 'System notice',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Clear'));
+        await tester.pumpAndSettle();
+        expect(find.text(n.title), findsNothing);
+        await tester.tap(find.text('Undo'));
+        await tester.pump(const Duration(seconds: 6));
+        expect(rig.notes.deleted, isEmpty);
+        expect(find.text(n.title), findsOneWidget);
+      },
+    );
+  }
+
+  for (final refused in [true, false]) {
+    testWidgets('swiping a system notice waits for undo, refused $refused', (
+      tester,
+    ) async {
+      final n = notice();
+      final rig = await _pump(tester, rows: [n]);
+      if (refused) rig.notes.refuses = {n.id};
+      await tester.drag(find.text(n.title), const Offset(-260, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('Undo'), findsOneWidget);
+      expect(rig.notes.deleted, isEmpty);
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(rig.notes.deleted, [n.id]);
+      expect(rig.notes.read, isEmpty);
+      expect(find.text(n.title), refused ? findsOneWidget : findsNothing);
+      expect(
+        find.text("Couldn't remove that. It is back in your list."),
+        refused ? findsOneWidget : findsNothing,
+      );
+    });
+  }
+
   testWidgets(
     'a button works until the server answers, then says what it did',
     (tester) async {

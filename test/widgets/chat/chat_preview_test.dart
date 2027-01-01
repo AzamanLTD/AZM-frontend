@@ -21,6 +21,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../support/chat_server_fake.dart';
 
+class _PreviewMember extends SignedInMember {
+  bool _pending = false;
+  @override
+  bool get sessionUnconfirmed => _pending;
+  void setPending(bool pending) {
+    _pending = pending;
+    notifyListeners();
+  }
+}
+
 class _Api extends ApiClient {
   @override
   Future<http.Response> get(
@@ -104,6 +114,53 @@ void main() {
       expect(photo('f', '12'), isNull);
     },
   );
+
+  testWidgets('an open reply disappears when the same member must reconfirm', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    prepareChat();
+    useSecureStorage({});
+    ChatSounds.debugPlayer = (cue) async {};
+    addTearDown(() {
+      SocketService.instance.rawSocketForTesting = null;
+      ChatPreviews.clear();
+      ChatSounds.resetForTesting();
+    });
+    final member = _PreviewMember();
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authProvider.overrideWith((ref) => member),
+          apiClientProvider.overrideWithValue(_Api()),
+        ],
+        child: MaterialApp(navigatorKey: nav, home: const Scaffold()),
+      ),
+    );
+    ChatPreviews.show(
+      nav.currentContext!,
+      intendedFor: '$me',
+      title: 'Ama',
+      body: 'Hello',
+      data: {
+        'type': 'FRIEND_CHAT',
+        'friendshipId': 'f1',
+        'messageId': 'reauth',
+      },
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ChatPreviewBanner), const Offset(0, 72));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Private draft');
+    member.setPending(true);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatPreviewBanner), findsNothing);
+    expect(find.text('Private draft'), findsNothing);
+    member.setPending(false);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatPreviewBanner), findsNothing);
+  });
 
   testWidgets(
     'previews belong to this account and never cover its open conversation',

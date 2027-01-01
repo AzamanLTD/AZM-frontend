@@ -113,72 +113,110 @@ class InboxRow extends ConsumerWidget {
                     children: [
                       Row(
                         children: [
-                          if (entry.pinned)
-                            Padding(
-                              padding: const EdgeInsets.only(right: AzSpace.xs),
-                              child: Icon(
-                                HugeIconsStroke.pin,
-                                size: 12,
-                                color: tone.secondaryInk,
-                              ),
-                            ),
-                          Flexible(
-                            child: Text(
-                              entry.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: titleStyle,
-                            ),
-                          ),
-                          if (group != null &&
-                              !GroupIdentityAvatar.usesCluster(group))
-                            Padding(
-                              key: const ValueKey('inbox_row_member_count'),
-                              padding: const EdgeInsets.only(left: 6),
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    HugeIconsStroke.userMultiple,
-                                    size: 13,
-                                    color: tone.secondaryInk,
-                                  ),
-                                  const SizedBox(width: 2),
-                                  Text(
-                                    '${InboxEntry.activeMemberCount(group)}',
-                                    style: TextStyle(
+                          Expanded(
+                            child: Row(
+                              children: [
+                                if (entry.pinned)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      right: AzSpace.xs,
+                                    ),
+                                    child: Icon(
+                                      HugeIconsStroke.pin,
+                                      size: 12,
                                       color: tone.secondaryInk,
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w500,
                                     ),
                                   ),
-                                ],
+                                Flexible(
+                                  child: Text.rich(
+                                    chatGlyphs(entry.title),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: titleStyle,
+                                  ),
+                                ),
+                                if (group != null &&
+                                    !GroupIdentityAvatar.usesCluster(group))
+                                  Padding(
+                                    key: const ValueKey(
+                                      'inbox_row_member_count',
+                                    ),
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          HugeIconsStroke.userMultiple,
+                                          size: 13,
+                                          color: tone.secondaryInk,
+                                        ),
+                                        const SizedBox(width: 2),
+                                        Text(
+                                          '${InboxEntry.activeMemberCount(group)}',
+                                          style: TextStyle(
+                                            color: tone.secondaryInk,
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                if (entry.isVerifiedVendor)
+                                  Padding(
+                                    padding: const EdgeInsets.only(
+                                      left: AzSpace.xs,
+                                    ),
+                                    child: Icon(
+                                      HugeIconsSolid.checkmarkBadge01,
+                                      size: 14,
+                                      color: tone.unreadInk,
+                                    ),
+                                  ),
+                                if (entry.badge case final badge?)
+                                  Padding(
+                                    padding: const EdgeInsets.only(left: 6),
+                                    child: TeamBadgePill(
+                                      badge,
+                                      ink: colors.textPrimary,
+                                      paper: tone.lowerFill,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          if (time.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Text(
+                              time,
+                              style: TextStyle(
+                                color: strong
+                                    ? tone.unreadInk
+                                    : tone.secondaryInk,
+                                fontSize: 11,
+                                fontWeight: strong
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
                               ),
                             ),
-                          if (entry.isVerifiedVendor)
-                            Padding(
-                              padding: const EdgeInsets.only(left: AzSpace.xs),
-                              child: Icon(
-                                HugeIconsSolid.checkmarkBadge01,
-                                size: 14,
-                                color: tone.unreadInk,
-                              ),
-                            ),
-                          if (entry.badge case final badge?)
-                            Padding(
-                              padding: const EdgeInsets.only(left: 6),
-                              child: TeamBadgePill(
-                                badge,
-                                ink: colors.textPrimary,
-                                paper: tone.lowerFill,
-                              ),
-                            ),
+                          ],
                         ],
                       ),
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          _SignalGlyph(signal: entry.signal, tone: tone),
+                          if (entry.signal != InboxSignal.none)
+                            _SignalGlyph(signal: entry.signal, tone: tone)
+                          else if (entry.previewKind case final kind?)
+                            Padding(
+                              padding: const EdgeInsets.only(right: AzSpace.xs),
+                              child: Icon(
+                                kind.icon,
+                                size: 16,
+                                color: previewStyle.color,
+                                key: ValueKey('inbox_preview_${kind.name}'),
+                              ),
+                            ),
                           if (entry.mentioned)
                             Padding(
                               padding: const EdgeInsets.only(right: AzSpace.xs),
@@ -212,43 +250,19 @@ class InboxRow extends ConsumerWidget {
                                 color: tone.secondaryInk,
                               ),
                             ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                // Time on top, the unread count under it.
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: avatarSize),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Text(
-                        time,
-                        style: TextStyle(
-                          color: strong ? tone.unreadInk : tone.secondaryInk,
-                          fontSize: 12,
-                          fontWeight: strong
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      SizedBox(
-                        height: 20,
-                        child: strong
-                            ? ChatUnreadBadge(
+                          if (strong)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 8),
+                              child: ChatUnreadBadge(
                                 count: entry.unread,
                                 fontSize: 11,
                                 color: tone.badgeFill,
                                 textColor: tone.badgeInk,
                                 glow: false,
                                 entrance: false,
-                              )
-                            : null,
+                              ),
+                            ),
+                        ],
                       ),
                     ],
                   ),

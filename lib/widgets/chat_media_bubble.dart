@@ -1851,7 +1851,6 @@ class _LinkBubble extends ConsumerWidget {
           decoration: BoxDecoration(
             color: colors.card,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: colors.divider),
           ),
           child: Row(
             children: [
@@ -1891,7 +1890,6 @@ class _LinkBubble extends ConsumerWidget {
         decoration: BoxDecoration(
           color: colors.card,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.divider),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(

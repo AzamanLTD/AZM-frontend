@@ -36,6 +36,7 @@ class ChatMessageList extends StatefulWidget {
     this.onNewestSeen,
     this.onIncomingSeen,
     this.finder,
+    this.searching = false,
     this.onLoadDayPage,
     this.historyFailed = false,
   });
@@ -68,6 +69,7 @@ class ChatMessageList extends StatefulWidget {
 
   /// Asks the list to stand at one of [messages].
   final ChatFinder? finder;
+  final bool searching;
 
   /// When supplied, the pinned date can page back to a real day boundary.
   final Future<void> Function()? onLoadDayPage;
@@ -113,6 +115,7 @@ class _ChatMessageListState extends State<ChatMessageList>
     with WidgetsBindingObserver {
   /// Names the part above the pivot. A new number lays it out afresh.
   int _layout = 0;
+  ({String? id, DateTime? time, DateTime? newest, double pixels})? _bookmark;
 
   /// How far from the end still counts as reading the newest message.
   static const _nearEnd = 50.0;
@@ -154,6 +157,34 @@ class _ChatMessageListState extends State<ChatMessageList>
   @override
   void didUpdateWidget(ChatMessageList old) {
     super.didUpdateWidget(old);
+    // Search jumps change the reversed sliver pivot. An offset alone would
+    // return the reader to the wrong part of the conversation.
+    if (widget.controller != old.controller || widget.finder != old.finder) {
+      _bookmark = null;
+    } else if (widget.searching &&
+        !old.searching &&
+        widget.controller.hasClients) {
+      _bookmark = (
+        id: _pivotId,
+        time: _pivotTime,
+        newest: _newestBeforeJump,
+        pixels: widget.controller.offset,
+      );
+    } else if (!widget.searching && old.searching) {
+      final saved = _bookmark;
+      _bookmark = null;
+      if (saved != null && widget.controller.hasClients) {
+        _dayRequest++;
+        _layout++;
+        _pivotId = saved.id;
+        _pivotTime = saved.time;
+        _newestBeforeJump = saved.newest;
+        widget.controller.position.correctBy(
+          saved.pixels - widget.controller.offset,
+        );
+        return;
+      }
+    }
     if (old.controller != widget.controller) {
       _dayRequest++;
       old.controller.removeListener(_queueReadCheck);
@@ -342,10 +373,11 @@ class _ChatMessageListState extends State<ChatMessageList>
     // back at the newest message before the replacement slivers exist.
     _aligningPivot = true;
     controller.jumpTo(0);
+    final layout = _layout;
     // How far down the newer ones reach is known after they are laid out.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _aligningPivot = false;
-      if (!mounted || !controller.hasClients) return;
+      if (!mounted || !controller.hasClients || layout != _layout) return;
       _queueReadCheck();
       final position = controller.position;
       if (dayRequest != null) {

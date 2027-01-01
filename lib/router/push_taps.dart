@@ -22,6 +22,8 @@ import 'package:azaman/widgets/contextual_nav_band.dart' show appShellBus;
 abstract final class PushTaps {
   static Map<String, dynamic>? _held;
 
+  static bool get hasPendingTap => _held != null;
+
   static bool get _canOpen =>
       appShellBus.engaged && (AuthGuard.isAuthenticated || AppConfig.demoMode);
 

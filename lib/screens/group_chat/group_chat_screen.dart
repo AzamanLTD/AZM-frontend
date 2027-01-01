@@ -38,6 +38,7 @@ import 'package:azaman/widgets/chat/chat_day_navigator.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
 import 'package:azaman/widgets/chat/chat_unsent_actions.dart';
 import 'package:azaman/widgets/group_chat/group_note_line.dart';
+import 'package:azaman/widgets/group_chat/group_mentions.dart';
 import 'package:azaman/widgets/team_badge.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/az_squircle.dart';
@@ -441,6 +442,15 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     ref.listen(premiumChatProvider(params), (_, next) {
       if (next.noLongerMember) discardInput();
     });
+    final handles =
+        currentMember != null &&
+            currentMember == _myUserId &&
+            !headerState.noLongerMember &&
+            !groupAsync.isLoading &&
+            !groupAsync.hasError &&
+            group?.id == widget.groupId
+        ? GroupMentions.index(group!.members)
+        : const <String, DateTime>{};
     final reactionNames = <int, String>{
       if (currentMember != null &&
           currentMember == _myUserId &&
@@ -666,59 +676,73 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                       onReport: _report,
                                       onBlock: _block,
                                       canBlock: _canBlock,
-                                      child: PremiumMessageBubble(
-                                        mediaThread: params,
-                                        key: ValueKey(msg.localId),
-                                        message: msg,
-                                        isHighlighted:
-                                            _finder.lit != null &&
-                                            (_finder.lit == msg.localId ||
-                                                _finder.lit == msg.id),
-                                        onQuoteTap: _goTo,
-                                        joinsOlder: ChatRun.joins(msg, prevMsg),
-                                        joinsNewer: ChatRun.joins(
-                                          msg,
-                                          i > 0
-                                              ? chatState.messages[i - 1]
-                                              : null,
-                                        ),
-                                        reactionNames: reactionNames,
-                                        myUserId:
-                                            int.tryParse(
-                                              currentMember ?? '0',
-                                            ) ??
-                                            0,
-                                        showAvatar: true,
-                                        showSenderName: true,
-                                        onSenderTap: (m) {
-                                          final id = int.tryParse(m.senderId);
-                                          if (id == null) return;
-                                          openPerson(
+                                      child: GroupMentions(
+                                        handles:
+                                            msg.forwardedFromUser == null &&
+                                                !msg.isDeleted &&
+                                                !msg.isEncrypted
+                                            ? handles
+                                            : const {},
+                                        sentAt: msg.timestamp,
+                                        child: PremiumMessageBubble(
+                                          mediaThread: params,
+                                          key: ValueKey(msg.localId),
+                                          message: msg,
+                                          isHighlighted:
+                                              _finder.lit != null &&
+                                              (_finder.lit == msg.localId ||
+                                                  _finder.lit == msg.id),
+                                          onQuoteTap: _goTo,
+                                          joinsOlder: ChatRun.joins(
+                                            msg,
+                                            prevMsg,
+                                          ),
+                                          joinsNewer: ChatRun.joins(
+                                            msg,
+                                            i > 0
+                                                ? chatState.messages[i - 1]
+                                                : null,
+                                          ),
+                                          reactionNames: reactionNames,
+                                          myUserId:
+                                              int.tryParse(
+                                                currentMember ?? '0',
+                                              ) ??
+                                              0,
+                                          showAvatar: true,
+                                          showSenderName: true,
+                                          onSenderTap: (m) {
+                                            final id = int.tryParse(m.senderId);
+                                            if (id == null) return;
+                                            openPerson(
+                                              context,
+                                              userId: id,
+                                              name:
+                                                  m.senderUsername ?? 'Member',
+                                            );
+                                          },
+                                          onReply: (m) => setState(
+                                            () => _replyToMessage = m,
+                                          ),
+                                          onReact: (id, emoji) => ref
+                                              .read(
+                                                premiumChatProvider(
+                                                  params,
+                                                ).notifier,
+                                              )
+                                              .reactToMessage(id, emoji),
+                                          onEdit: (m) => _showEditDialog(
                                             context,
-                                            userId: id,
-                                            name: m.senderUsername ?? 'Member',
-                                          );
-                                        },
-                                        onReply: (m) =>
-                                            setState(() => _replyToMessage = m),
-                                        onReact: (id, emoji) => ref
-                                            .read(
-                                              premiumChatProvider(
-                                                params,
-                                              ).notifier,
-                                            )
-                                            .reactToMessage(id, emoji),
-                                        onEdit: (m) => _showEditDialog(
-                                          context,
-                                          colors,
-                                          m,
-                                          params,
+                                            colors,
+                                            m,
+                                            params,
+                                          ),
+                                          onDelete: (id) => id.isEmpty
+                                              ? chat.discardMessage(msg.localId)
+                                              : chat.deleteMessage(id),
+                                          onRetry: () =>
+                                              chat.retryMessage(msg.localId),
                                         ),
-                                        onDelete: (id) => id.isEmpty
-                                            ? chat.discardMessage(msg.localId)
-                                            : chat.deleteMessage(id),
-                                        onRetry: () =>
-                                            chat.retryMessage(msg.localId),
                                       ),
                                     ),
                                   ),
