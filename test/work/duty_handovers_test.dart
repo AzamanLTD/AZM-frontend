@@ -39,6 +39,7 @@ class _Api extends ApiClient {
   String? reviewReason;
   bool empty = false;
   bool expired = false;
+  bool twoOffers = false;
   int? error;
   Completer<http.Response>? pending;
   int changed = 0;
@@ -64,6 +65,15 @@ class _Api extends ApiClient {
       jsonEncode({
         'success': true,
         'offers': [
+          if (twoOffers)
+            {
+              'id': 'h2',
+              'jobId': 'j2',
+              'label': 'Room 33',
+              'direction': 'IN',
+              'peer': _peer,
+              'expiresAt': '2099-06-04T01:15:00+02:00',
+            },
           if (!empty && direction != null)
             {
               ...task,
@@ -281,6 +291,26 @@ void main() {
       },
     );
   }
+
+  testWidgets('urgent offers come first with the deadline in Ghana time', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final api = _Api()
+      ..direction = 'IN'
+      ..twoOffers = true;
+    await _open(tester, api);
+    expect(
+      tester.getTopLeft(find.text('Esi offered you Room 22')).dy,
+      lessThan(tester.getTopLeft(find.text('Esi offered you Room 33')).dy),
+    );
+    expect(find.text('Expires 3 Jun, 23:15 Ghana time'), findsOneWidget);
+    expect(api.writes, isEmpty);
+  });
 
   testWidgets('another handover receipt is not a confirmation', (tester) async {
     final api = _Api()

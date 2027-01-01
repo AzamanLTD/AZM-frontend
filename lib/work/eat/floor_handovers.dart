@@ -77,6 +77,10 @@ class FloorHandoverService {
           ));
         }
       }
+      offers.sort((a, b) {
+        final byTime = a.expires.compareTo(b.expires);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      });
       return (
         offers: offers,
         review: {
@@ -289,6 +293,10 @@ class _HandoverState extends ConsumerState<_HandoverActions> {
               offer.incoming
                   ? '${offer.peer.name} offered you ${floor.byTab(offer.tabId)!.title}'
                   : '${floor.byTab(offer.tabId)!.title} stays with you until ${offer.peer.name} accepts.',
+            ),
+            Text(
+              handoverDeadline(offer.expires),
+              style: Theme.of(context).textTheme.bodySmall,
             ),
             if (floor.byTab(offer.tabId)!.isFinalized)
               const Text('Bill finalized. Payment may still be due.'),

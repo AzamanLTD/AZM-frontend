@@ -218,6 +218,7 @@ void main() {
           ..pending = pending;
         await _open(tester, api);
         expect(find.text('Efua offered you T9'), findsOneWidget);
+        expect(find.textContaining('Ghana time'), findsOneWidget);
         await tester.tap(find.text(decision));
         await tester.pump();
         expect(api.changes.single, {'decision': decision.toUpperCase()});
