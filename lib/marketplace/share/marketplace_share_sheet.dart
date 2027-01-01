@@ -665,6 +665,7 @@ class _AddToStoryConfirmState extends ConsumerState<_AddToStoryConfirm> {
           ),
           const SizedBox(height: AzSpace.md),
           TextField(
+            textCapitalization: TextCapitalization.sentences,
             key: const Key('market-share-story-note'),
             controller: _note,
             enabled: !_publishing,

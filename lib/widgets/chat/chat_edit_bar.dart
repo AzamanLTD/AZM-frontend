@@ -85,6 +85,7 @@ class _ChatEditBarState extends State<ChatEditBar> {
           ),
           Expanded(
             child: TextField(
+              textCapitalization: TextCapitalization.sentences,
               key: const ValueKey('chat_inline_edit'),
               controller: _text,
               autofocus: true,

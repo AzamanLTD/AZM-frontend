@@ -47,6 +47,7 @@ import 'package:hugeicons_pro/hugeicons.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
@@ -258,6 +259,7 @@ class VoiceRecorderController extends ChangeNotifier {
     await _delete(_file);
     _file = null;
     _starting = false;
+    _cancelling = false;
     _recording = false;
     if (_disposed) await _disposeRecorder();
     _emit();
@@ -266,7 +268,16 @@ class VoiceRecorderController extends ChangeNotifier {
 
   /// The finger moved by ([dx], [dy]) from where it went down.
   void drag(double dx, double dy) {
-    if (!_recording || _locked) return;
+    if (_locked) return;
+    // A slow permission or native start must never lose a cancel swipe.
+    // Locking, however, requires an active microphone.
+    if (_starting && dx <= cancelDx && dx.abs() >= dy.abs()) {
+      _discard = true;
+      _cancelling = true;
+      _emit();
+      return;
+    }
+    if (!_recording) return;
     _dx = math.min(dx, 0);
     _dy = math.min(dy, 0);
     final wasCancelling = _cancelling;
@@ -419,6 +430,7 @@ class VoiceRecorderController extends ChangeNotifier {
 /// The mic. Hold, slide, release.
 class AudioRecorderButton extends ConsumerStatefulWidget {
   final OnAudioRecorded onRecorded;
+  final VoidCallback? onHint;
 
   /// When true the button is disabled (e.g. while another upload is in
   /// progress).
@@ -441,6 +453,7 @@ class AudioRecorderButton extends ConsumerStatefulWidget {
   const AudioRecorderButton({
     super.key,
     required this.onRecorded,
+    this.onHint,
     this.disabled = false,
     this.size = 36,
     this.onRecordingStateChanged,
@@ -495,16 +508,59 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
     }
   }
 
+  static const _learnedKey = 'voiceNote.holdLearned.v1';
+  int _hintGeneration = 0;
+
+  void _recorded(File file, int duration, List<int> peaks) {
+    _hintGeneration++;
+    widget.onRecorded(file, duration, peaks);
+    unawaited(_rememberHold());
+  }
+
+  Future<void> _rememberHold() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_learnedKey) != true) {
+        await prefs.setBool(_learnedKey, true);
+      }
+    } catch (_) {
+      // A preference failure must not interfere with a voice note.
+    }
+  }
+
+  Future<void> _hint() async {
+    final generation = ++_hintGeneration;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(_learnedKey) == true) return;
+    } catch (_) {}
+    if (!mounted ||
+        generation != _hintGeneration ||
+        widget.disabled ||
+        !_foreground ||
+        _c.active ||
+        _pointer != null) {
+      return;
+    }
+    final hint = widget.onHint;
+    if (hint != null) {
+      hint();
+    } else {
+      _say('Hold to record, release to send');
+    }
+  }
+
   void _bind() {
     final external = widget.controller;
     _ownsController = external == null;
     _c = external ?? VoiceRecorderController();
-    _c.onRecorded = widget.onRecorded;
+    _c.onRecorded = _recorded;
     _c.onMessage = _say;
     _c.addListener(_changed);
   }
 
   void _unbind() {
+    _hintGeneration++;
     _clearGesture();
     _c.removeListener(_changed);
     if (_ownsController) {
@@ -523,7 +579,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
       _unbind();
       _bind();
     } else {
-      _c.onRecorded = widget.onRecorded;
+      _c.onRecorded = _recorded;
     }
   }
 
@@ -551,6 +607,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
 
   void _onDown(PointerDownEvent e) {
     if (widget.disabled || !_foreground || _pointer != null) return;
+    _hintGeneration++;
     _pointer = e.pointer;
     _down = e.position;
     _holding = false;
@@ -558,6 +615,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
     if (_c.active) return;
     _holdTimer?.cancel();
     _holdTimer = Timer(_holdAfter, () {
+      if (widget.disabled || !_foreground || _c.active) return;
       _holding = true;
       _c.begin();
     });
@@ -594,7 +652,7 @@ class _AudioRecorderButtonState extends ConsumerState<AudioRecorderButton>
     } else if (timerWasPending && !widget.disabled) {
       // A quick tap: tell the member how it works.
       HapticFeedback.selectionClick();
-      _say('Hold to record, release to send');
+      unawaited(_hint());
     }
   }
 

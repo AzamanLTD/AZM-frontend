@@ -138,6 +138,61 @@ void main() {
     });
   });
 
+  testWidgets(
+    'a nearby outgoing bubble starts at the send tip and settles once',
+    (tester) async {
+      final button = GlobalKey();
+      final bubble = GlobalKey();
+      var sent = false;
+      await tester.pumpWidget(
+        _host(
+          AzTier.full,
+          StatefulBuilder(
+            builder: (context, update) => Stack(
+              children: [
+                if (sent)
+                  Positioned(
+                    bottom: 68,
+                    right: 16,
+                    child: ChatBubbleSettle(
+                      animate: true,
+                      isMe: true,
+                      child: SizedBox(key: bubble, width: 100, height: 36),
+                    ),
+                  ),
+                Positioned(
+                  bottom: 8,
+                  right: 12,
+                  child: GestureDetector(
+                    key: button,
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      ChatLaunch.fromButton(button.currentContext!);
+                      update(() => sent = true);
+                    },
+                    child: const SizedBox.square(dimension: 48),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      final tip = tester.getCenter(find.byKey(button)) + const Offset(7, -7);
+      await tester.tap(find.byKey(button));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+      final first = tester.getBottomRight(find.byKey(bubble));
+      expect((tip - first).distance, lessThan(10));
+      expect(ChatLaunch.take(button.currentContext!), isNull);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getBottomRight(find.byKey(bubble)).dy,
+        lessThan(first.dy - 18),
+      );
+    },
+  );
+
   group('ChatBubbleSettle', () {
     Future<void> pumpSettle(
       WidgetTester tester,

@@ -39,6 +39,38 @@ void main() {
     expect(StickerFile('a.json').decoder, isNull);
   });
 
+  test(
+    'repeat requests share a queue slot and a fresh bundle stays bounded',
+    () async {
+      final first = _SlowFiles();
+      const path = 'shared.tgs';
+      final original = StickerFile(path, bundle: first).load();
+      final duplicate = StickerFile(path, bundle: first).load();
+      expect(duplicate, same(original));
+      await pumpEventQueue();
+      expect(first.asked, [path]);
+      first.letIn(path);
+      await Future.wait([original, duplicate]);
+
+      final second = _SlowFiles();
+      final names = ['cold1.tgs', 'cold2.tgs', 'cold3.tgs', path];
+      final reads = [
+        for (final name in names) StickerFile(name, bundle: second).load(),
+      ];
+      await pumpEventQueue();
+      expect(second.asked, names.take(3));
+      second.letIn(names.first);
+      await reads.first;
+      await pumpEventQueue();
+      expect(second.asked, names);
+      for (final name in names.skip(1)) {
+        second.letIn(name);
+      }
+      await Future.wait(reads);
+      expect(second.most, 3);
+    },
+  );
+
   test('three are read at a time, in order; a broken one gives its place up; '
       'one read before is not read again', () async {
     final files = _SlowFiles();

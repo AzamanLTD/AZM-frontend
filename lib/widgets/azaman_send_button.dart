@@ -1,16 +1,5 @@
-// =============================================================================
-// AZAMAN — Custom Send Button with Logo Fill Animation
-//
-// Replaces the standard send icon with the three-part Azaman logo, rotated
-// 45° to match the orientation of a traditional send arrow. When pressed:
-//   1. Parts fill with black sequentially: biggest -> middle -> smallest
-//   2. When all 3 are filled, the message is sent
-//   3. Parts unfill in reverse: smallest -> middle -> biggest
-//
-// The fill animation uses opacity transitions per part — each part "lights
-// up" with black in sequence, creating a swift but clearly visible cascade.
-// =============================================================================
-
+// The three arches show whether the draft is ready. Sending never waits
+// for a frame, and a second draft can interrupt the previous reset.
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:azaman/widgets/az_icon_tap.dart';
@@ -22,6 +11,7 @@ class AzamanSendButton extends StatefulWidget {
   final VoidCallback onSend;
   final bool isDark;
   final bool animate;
+  final bool ready;
 
   /// The circle's diameter and outer margin. Defaults keep every existing
   /// caller unchanged.
@@ -36,6 +26,7 @@ class AzamanSendButton extends StatefulWidget {
     required this.onSend,
     required this.isDark,
     this.animate = true,
+    this.ready = true,
     this.size = 38,
     this.margin = const EdgeInsets.only(right: 4),
   });
@@ -48,11 +39,9 @@ class _AzamanSendButtonState extends State<AzamanSendButton>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 480),
-    reverseDuration: const Duration(milliseconds: 360),
+    duration: const Duration(milliseconds: 240),
+    reverseDuration: const Duration(milliseconds: 160),
   );
-
-  bool _isAnimating = false;
 
   // Same SVG paths as az_logo_refresh_indicator.dart
   static const String _viewBox = "20 20 569 553";
@@ -64,40 +53,40 @@ class _AzamanSendButtonState extends State<AzamanSendButton>
   static const String _part3 =
       "M563.0,572.5 L551.0,570.5 L539.0,562.5 L537.0,563.5 L531.0,557.5 L485.0,530.5 L414.0,497.5 L408.0,497.5 L402.0,493.5 L363.0,483.5 L359.0,484.5 L358.0,482.5 L348.0,480.5 L317.0,477.5 L267.0,479.5 L251.0,482.5 L250.0,484.5 L236.0,485.5 L195.0,497.5 L165.0,509.5 L123.0,530.5 L69.0,562.5 L58.0,571.5 L56.0,569.5 L46.0,572.5 L34.0,568.5 L21.5,555.0 L19.5,543.0 L21.5,543.0 L24.5,529.0 L38.5,496.0 L37.5,494.0 L42.5,487.0 L41.5,484.0 L53.5,459.0 L54.5,451.0 L71.0,431.5 L108.0,402.5 L110.0,403.5 L123.0,393.5 L160.0,372.5 L185.0,360.5 L190.0,360.5 L196.0,355.5 L198.0,356.5 L214.0,349.5 L239.0,344.5 L240.0,342.5 L282.0,337.5 L283.0,335.5 L325.0,335.5 L327.0,337.5 L345.0,338.5 L381.0,346.5 L397.0,352.5 L401.0,351.5 L400.0,353.5 L403.0,352.5 L417.0,360.5 L423.0,360.5 L444.0,371.5 L449.0,371.5 L456.0,378.5 L466.0,381.5 L477.0,389.5 L479.0,388.5 L488.0,396.5 L503.0,404.5 L542.0,435.5 L554.5,453.0 L557.5,463.0 L559.5,463.0 L562.5,477.0 L582.5,522.0 L584.5,533.0 L588.5,538.0 L587.5,553.0 L582.5,561.0 L577.0,566.5 L563.0,572.5 Z";
 
-  late final Path _path1;
-  late final Path _path2;
-  late final Path _path3;
+  static final _path1 = _parsePath(_part1);
+  static final _path2 = _parsePath(_part2);
+  static final _path3 = _parsePath(_part3);
 
   @override
-  void initState() {
-    super.initState();
-    _path1 = _parsePath(_part1);
-    _path2 = _parsePath(_part2);
-    _path3 = _parsePath(_part3);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(AzamanSendButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ready != widget.ready ||
+        oldWidget.animate != widget.animate) {
+      _sync();
+    }
+  }
+
+  void _sync() {
+    if (!widget.animate ||
+        MediaQuery.maybeDisableAnimationsOf(context) == true) {
+      _c.value = widget.ready ? 1 : 0;
+    } else if (widget.ready) {
+      _c.forward();
+    } else {
+      _c.reverse();
+    }
   }
 
   @override
   void dispose() {
     _c.dispose();
     super.dispose();
-  }
-
-  void _handleTap() {
-    if (_isAnimating) return;
-    if (!widget.animate ||
-        MediaQuery.maybeDisableAnimationsOf(context) == true) {
-      widget.onSend();
-      return;
-    }
-    setState(() => _isAnimating = true);
-    _c.forward(from: 0).whenComplete(() {
-      // All 3 parts filled — send the message
-      widget.onSend();
-      // Reverse: unfill from smallest -> middle -> biggest
-      _c.reverse().whenComplete(() {
-        if (mounted) setState(() => _isAnimating = false);
-      });
-    });
   }
 
   /// Per-part fill opacity derived from the controller value (0->1).
@@ -116,7 +105,9 @@ class _AzamanSendButtonState extends State<AzamanSendButton>
     return AzIconTap(
       label: 'Send',
       minSize: null,
-      onTap: _isAnimating ? null : _handleTap,
+      // The composer validates the current controller synchronously. Its
+      // text can change between a keyboard event and the next painted frame.
+      onTap: widget.onSend,
       child: Container(
         width: widget.size,
         height: widget.size,

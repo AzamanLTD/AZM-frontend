@@ -100,6 +100,36 @@ bool chatMessageIsFresh(ChatMessage message, {DateTime? now}) {
 
 // ── Bubble settle ───────────────────────────────────────────────────────────
 
+/// A short-lived position, scoped to the current route. No message text,
+/// account or widget is retained. Incoming and restored rows never arm it.
+abstract final class ChatLaunch {
+  static final _points = Expando<({Offset tip, Stopwatch age})>();
+
+  static void fromButton(BuildContext context) {
+    final route = ModalRoute.of(context);
+    final box = context.findRenderObject();
+    if (route == null ||
+        !route.isCurrent ||
+        box is! RenderBox ||
+        !box.hasSize) {
+      return;
+    }
+    final tip = box.localToGlobal(
+      box.size.center(Offset.zero) + const Offset(7, -7),
+    );
+    if (tip.isFinite) _points[route] = (tip: tip, age: Stopwatch()..start());
+  }
+
+  static Offset? take(BuildContext context) {
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isCurrent) return null;
+    final point = _points[route];
+    _points[route] = null;
+    if (point == null || point.age.elapsedMilliseconds > 350) return null;
+    return point.tip;
+  }
+}
+
 /// Plays a bubble's arrival once, when it is first built fresh.
 ///
 ///   Full   rises 14 points, scales up from the sender's corner and settles
@@ -127,6 +157,7 @@ class _ChatBubbleSettleState extends ConsumerState<ChatBubbleSettle>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   bool _started = false;
+  Offset? _launch;
 
   @override
   void initState() {
@@ -151,6 +182,26 @@ class _ChatBubbleSettleState extends ConsumerState<ChatBubbleSettle>
     _started = true;
     final tier = azTierOf(context, ref);
     if (tier == AzTier.still) return;
+    if (tier == AzTier.full && widget.isMe) {
+      final tip = ChatLaunch.take(context);
+      if (tip != null) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_ctrl.isAnimating) return;
+          final box = context.findRenderObject();
+          if (box is! RenderBox || !box.hasSize) return;
+          final delta =
+              box.globalToLocal(tip) - box.size.bottomRight(Offset.zero);
+          // Never sweep a tall message across the conversation or fly in
+          // from a composer that has already moved with the keyboard.
+          if (delta.isFinite &&
+              delta.dy >= 0 &&
+              delta.distance <= 128 &&
+              box.size.height < 160) {
+            _launch = delta;
+          }
+        });
+      }
+    }
     _ctrl.duration = Duration(milliseconds: tier == AzTier.full ? 420 : 160);
     _ctrl.forward(from: 0);
   }
@@ -173,9 +224,9 @@ class _ChatBubbleSettleState extends ConsumerState<ChatBubbleSettle>
         return Opacity(
           opacity: (t * 3).clamp(0.0, 1.0),
           child: Transform.translate(
-            offset: Offset(0, (1 - rise) * 14),
+            offset: (_launch ?? const Offset(0, 14)) * (1 - rise),
             child: Transform.scale(
-              scale: 0.92 + 0.08 * pop,
+              scale: _launch == null ? 0.92 + 0.08 * pop : 0.64 + 0.36 * pop,
               alignment: widget.isMe
                   ? Alignment.bottomRight
                   : Alignment.bottomLeft,

@@ -42,6 +42,99 @@ Widget _host({
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('a pending press and guidance cannot follow a different chat', (
+    tester,
+  ) async {
+    final first = TextEditingController();
+    final second = TextEditingController();
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    await tester.pumpWidget(_host(controller: first));
+    final button = find.byKey(const ValueKey('chat_composer_mic'));
+    await tester.tap(button);
+    await tester.pump();
+    expect(find.text('Hold to record'), findsOneWidget);
+    final gesture = await tester.startGesture(tester.getCenter(button));
+    await tester.pumpWidget(_host(controller: second));
+    await tester.pump(const Duration(milliseconds: 200));
+    await gesture.up();
+    await tester.pump();
+    expect(find.text('Hold to record'), findsNothing);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  for (final tier in AzTier.values) {
+    testWidgets('empty tap teaches holding without recording in $tier', (
+      tester,
+    ) async {
+      await tester.pumpWidget(_host(tier: tier));
+      final button = find.byKey(const ValueKey('chat_composer_mic'));
+      final hint = find.text('Hold to record');
+      await tester.tap(button);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(hint, findsOneWidget);
+      expect(
+        tester.getBottomRight(hint).dy,
+        lessThan(tester.getTopLeft(button).dy),
+      );
+      final motion = tester.widget<AnimatedScale>(
+        find.byKey(const ValueKey('voice_logo_motion')),
+      );
+      expect(motion.scale, tier == AzTier.still ? 1 : lessThan(1));
+      await tester.pump(const Duration(seconds: 2));
+      expect(hint, findsNothing);
+      await tester.tap(button);
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'Hello');
+      await tester.pump();
+      expect(hint, findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets(
+    'the arches follow meaningful text and submit before the next animation frame',
+    (tester) async {
+      final sent = <String>[];
+      final draft = TextEditingController();
+      addTearDown(draft.dispose);
+      await tester.pumpWidget(
+        _host(controller: draft, tier: AzTier.full, send: sent.add),
+      );
+      final button = find.byKey(const ValueKey('chat_composer_send'));
+      bool ready() => tester.widget<AzamanSendButton>(button).ready;
+      expect(ready(), isFalse);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).textCapitalization,
+        TextCapitalization.sentences,
+      );
+      await tester.tap(find.byType(TextField));
+      await tester.pump();
+      expect(ready(), isFalse);
+      draft.text = '   ';
+      await tester.pump();
+      expect(ready(), isFalse);
+      draft.text = 'First';
+      await tester.pump();
+      expect(ready(), isTrue);
+      await tester.tap(button);
+      expect(sent, ['First']);
+      expect(draft.text, isEmpty);
+      await tester.pump();
+      expect(ready(), isFalse);
+      draft.text = 'Next';
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      await tester.tap(button);
+      expect(sent, ['First', 'Next']);
+      await tester.pumpAndSettle();
+      expect(ready(), isFalse);
+      expect(sent, hasLength(2));
+    },
+  );
+
   testWidgets('a restored draft is sendable without broadcasting typing', (
     tester,
   ) async {

@@ -411,6 +411,10 @@ void main() {
         2,
       );
       final field = find.byType(TextField);
+      expect(
+        tester.widget<TextField>(field).textCapitalization,
+        TextCapitalization.sentences,
+      );
       expect(find.byType(AzAvatar), findsOneWidget);
       expect(find.byType(IconButton), findsNothing);
       final decoration = tester

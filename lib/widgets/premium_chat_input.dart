@@ -26,6 +26,7 @@ import 'package:azaman/widgets/audio_recorder_button.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/azaman_send_button.dart';
 import 'package:azaman/widgets/chat/chat_tone.dart';
+import 'package:azaman/widgets/chat/chat_motion.dart';
 import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/widgets/chat/message_input_style.dart';
@@ -95,7 +96,23 @@ class _State extends ConsumerState<PremiumChatInput>
   late bool _hasText;
   late String _lastText;
   Timer? _typingTimer;
-  final VoiceRecorderController _voice = VoiceRecorderController();
+  VoiceRecorderController _voice = VoiceRecorderController();
+  Timer? _hintTimer;
+  bool _showHint = false;
+
+  void _hint() {
+    if (!mounted || _hasText || _voice.active || widget.editBar != null) return;
+    _hintTimer?.cancel();
+    setState(() => _showHint = true);
+    _hintTimer = Timer(const Duration(milliseconds: 1800), () {
+      if (mounted) setState(() => _showHint = false);
+    });
+  }
+
+  void _clearHint() {
+    _hintTimer?.cancel();
+    _showHint = false;
+  }
 
   @override
   void initState() {
@@ -145,6 +162,13 @@ class _State extends ConsumerState<PremiumChatInput>
   @override
   void didUpdateWidget(covariant PremiumChatInput oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.controller != oldWidget.controller ||
+        widget.draft != oldWidget.draft) {
+      _clearHint();
+      // A pending hold or native stop must never follow a new conversation.
+      _voice.dispose();
+      _voice = VoiceRecorderController();
+    }
     if (_choosingSticker &&
         (oldWidget.controller != widget.controller ||
             oldWidget.draft != widget.draft ||
@@ -198,6 +222,7 @@ class _State extends ConsumerState<PremiumChatInput>
     if (widget.controller == null) _ctrl.dispose();
     if (widget.focusNode == null) _focus.dispose();
     _typingTimer?.cancel();
+    _clearHint();
     _voice.dispose();
     super.dispose();
   }
@@ -210,6 +235,7 @@ class _State extends ConsumerState<PremiumChatInput>
     if (_lastText == _ctrl.text) return;
     _lastText = _ctrl.text;
     final has = _lastText.trim().isNotEmpty;
+    if (has) _clearHint();
     if (has != _hasText) setState(() => _hasText = has);
     if (has) {
       widget.onTypingChanged(true);
@@ -223,9 +249,15 @@ class _State extends ConsumerState<PremiumChatInput>
     }
   }
 
+  final _launchKey = GlobalKey();
+
   void _handleSend() {
     final t = _ctrl.text.trim();
     if (t.isEmpty || widget.canSendText?.call() == false) return;
+    final origin = _launchKey.currentContext;
+    if (origin != null && azTierOf(context, ref) == AzTier.full) {
+      ChatLaunch.fromButton(origin);
+    }
     widget.onSendText(t);
     // clear() synchronously tells _onTextChanged to stop typing.
     _ctrl.clear();
@@ -564,6 +596,7 @@ class _State extends ConsumerState<PremiumChatInput>
   @override
   Widget build(BuildContext context) {
     final tier = azTierOf(context, ref);
+    final motion = AzControlMotion.of(context, ref);
     final theme = ref.watch(themeProvider);
     final c = theme.colors;
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
@@ -705,6 +738,8 @@ class _State extends ConsumerState<PremiumChatInput>
                                     child: _withStickerButton(
                                       c,
                                       TextField(
+                                        textCapitalization:
+                                            TextCapitalization.sentences,
                                         controller: _ctrl,
                                         focusNode: _focus,
                                         onTap: _type,
@@ -727,53 +762,136 @@ class _State extends ConsumerState<PremiumChatInput>
                       const SizedBox(width: 8),
                       // ── Send / Voice button ──
                       SizedBox(
+                        key: _launchKey,
                         width: _kShape,
                         height: _kShape,
-                        child: AnimatedSwitcher(
-                          key: const ValueKey('chat_composer_switch'),
-                          duration: switch (tier) {
-                            AzTier.full => const Duration(milliseconds: 180),
-                            AzTier.lite => const Duration(milliseconds: 120),
-                            AzTier.still => Duration.zero,
-                          },
-                          transitionBuilder: (child, anim) => switch (tier) {
-                            AzTier.full => ScaleTransition(
-                              scale: anim,
-                              child: child,
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          alignment: Alignment.center,
+                          children: [
+                            ExcludeSemantics(
+                              excluding: _hasText,
+                              child: IgnorePointer(
+                                ignoring: _hasText,
+                                child: AnimatedSwitcher(
+                                  key: const ValueKey('chat_composer_switch'),
+                                  duration: switch (tier) {
+                                    AzTier.full => const Duration(
+                                      milliseconds: 180,
+                                    ),
+                                    AzTier.lite => const Duration(
+                                      milliseconds: 120,
+                                    ),
+                                    AzTier.still => Duration.zero,
+                                  },
+                                  transitionBuilder: (child, anim) =>
+                                      switch (tier) {
+                                        AzTier.full => ScaleTransition(
+                                          scale: anim,
+                                          child: child,
+                                        ),
+                                        AzTier.lite => FadeTransition(
+                                          opacity: anim,
+                                          child: child,
+                                        ),
+                                        AzTier.still => child,
+                                      },
+                                  child: _hasText
+                                      ? const SizedBox.shrink()
+                                      : AudioRecorderButton(
+                                          key: const ValueKey(
+                                            'chat_composer_mic',
+                                          ),
+                                          size: _kShape,
+                                          solid: true,
+                                          controller: _voice,
+                                          onHint: _hint,
+                                          onRecordingStateChanged: (active) {
+                                            if (active && _showHint) {
+                                              setState(_clearHint);
+                                            }
+                                          },
+                                          onRecorded: (file, duration, peaks) =>
+                                              widget.onSendFile(
+                                                ChatFileToSend(
+                                                  path: file.path,
+                                                  kind: MessageKind.audio,
+                                                  duration: duration,
+                                                  waveformPeaks: peaks,
+                                                ),
+                                              ),
+                                        ),
+                                ),
+                              ),
                             ),
-                            AzTier.lite => FadeTransition(
-                              opacity: anim,
-                              child: child,
+                            AnimatedScale(
+                              key: const ValueKey('voice_logo_motion'),
+                              duration: motion.release,
+                              curve: motion.curve,
+                              scale: recording
+                                  ? 0
+                                  : _showHint && motion.moving
+                                  ? (motion.full ? .92 : .97)
+                                  : 1,
+                              child: ExcludeSemantics(
+                                excluding: !_hasText || recording,
+                                child: IgnorePointer(
+                                  ignoring: !_hasText || recording,
+                                  child: AzamanSendButton(
+                                    key: const ValueKey('chat_composer_send'),
+                                    ready: _hasText,
+                                    animate: tier == AzTier.full,
+                                    accentColor: c.accent,
+                                    outlineColor: c.onAccent,
+                                    fillColor: c.onAccent,
+                                    onSend: _handleSend,
+                                    isDark: c.isDark,
+                                    size: _kShape,
+                                    margin: EdgeInsets.zero,
+                                  ),
+                                ),
+                              ),
                             ),
-                            AzTier.still => child,
-                          },
-                          child: _hasText
-                              ? AzamanSendButton(
-                                  key: const ValueKey('chat_composer_send'),
-                                  animate: tier == AzTier.full,
-                                  accentColor: c.accent,
-                                  outlineColor: c.onAccent,
-                                  fillColor: c.onAccent,
-                                  onSend: _handleSend,
-                                  isDark: c.isDark,
-                                  size: _kShape,
-                                  margin: EdgeInsets.zero,
-                                )
-                              : AudioRecorderButton(
-                                  key: const ValueKey('chat_composer_mic'),
-                                  size: _kShape,
-                                  solid: true,
-                                  controller: _voice,
-                                  onRecorded: (file, duration, peaks) =>
-                                      widget.onSendFile(
-                                        ChatFileToSend(
-                                          path: file.path,
-                                          kind: MessageKind.audio,
-                                          duration: duration,
-                                          waveformPeaks: peaks,
+                            if (_showHint && !recording && !_hasText)
+                              Positioned(
+                                right: 0,
+                                bottom: _kShape + 8,
+                                child: IgnorePointer(
+                                  child: Semantics(
+                                    liveRegion: true,
+                                    child: Material(
+                                      color: c.textPrimary,
+                                      borderRadius: BorderRadius.circular(18),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 8,
+                                        ),
+                                        child: Text(
+                                          'Hold to record',
+                                          style: TextStyle(
+                                            color: c.surface,
+                                            fontSize: 14,
+                                          ),
                                         ),
                                       ),
+                                    ),
+                                  ),
                                 ),
+                              ),
+                            if (!recording && !_hasText)
+                              Positioned(
+                                bottom: 6,
+                                right: 7,
+                                child: IgnorePointer(
+                                  child: Icon(
+                                    HugeIconsStroke.mic01,
+                                    size: 13,
+                                    color: c.onAccent,
+                                  ),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                     ],

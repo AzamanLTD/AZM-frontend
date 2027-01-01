@@ -1572,6 +1572,7 @@ class _PrivateTextBarState extends ConsumerState<PrivateTextBar> {
                     borderRadius: BorderRadius.circular(24),
                   ),
                   child: TextField(
+                    textCapitalization: TextCapitalization.sentences,
                     key: const ValueKey('friend-private-text'),
                     focusNode: widget.focus,
                     controller: _draft,

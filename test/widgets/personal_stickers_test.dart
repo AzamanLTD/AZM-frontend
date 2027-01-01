@@ -48,6 +48,53 @@ void main() {
     }
   });
 
+  testWidgets(
+    'a cached picker tile defers its animation until visible and reuses it across drags',
+    (t) async {
+      final scroll = ScrollController();
+      addTearDown(scroll.dispose);
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                height: 120,
+                child: ListView(
+                  controller: scroll,
+                  children: const [
+                    SizedBox(height: 170),
+                    PersonalSticker(
+                      'assets/stickers/packs/BoysClub-01.tgs',
+                      pickerTile: true,
+                      size: 72,
+                    ),
+                    SizedBox(height: 200),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await t.pump();
+      final tile = find.byType(PersonalSticker, skipOffstage: false);
+      final player = find.byType(LottieBuilder, skipOffstage: false);
+      expect(tile, findsOneWidget);
+      expect(find.byType(Image, skipOffstage: false), findsOneWidget);
+      expect(player, findsNothing);
+      scroll.jumpTo(160);
+      await t.pump();
+      await t.pump();
+      final element = t.element(player);
+      expect(t.widget<LottieBuilder>(player).animate, isTrue);
+      scroll.jumpTo(0);
+      await t.pump();
+      await t.pump();
+      expect(t.element(player), same(element));
+      expect(t.widget<LottieBuilder>(player).animate, isFalse);
+    },
+  );
+
   testWidgets('a cached sticker stops outside the list and resumes on return', (
     t,
   ) async {
