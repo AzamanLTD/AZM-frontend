@@ -1004,7 +1004,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                     final writing = thread.sendFile(
                       file,
                       replyToId: quote?.id,
-                      replyToText: quote?.quoteText,
+                      replyToText: quote?.replySnippet,
                       replyToSenderName: quote?.senderUsername,
                     );
                     if (quote != null) setState(() => _replyToMessage = null);
@@ -1038,7 +1038,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                           .sendTextMessage(
                             text,
                             replyToId: _replyToMessage?.id,
-                            replyToText: _replyToMessage?.quoteText,
+                            replyToText: _replyToMessage?.replySnippet,
                             replyToSenderName: _replyToMessage?.senderUsername,
                           );
                       setState(() => _replyToMessage = null);
@@ -1052,7 +1052,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                 .sendSticker(
                                   assetPath,
                                   replyToId: replyTo?.id,
-                                  replyToText: replyTo?.quoteText,
+                                  replyToText: replyTo?.replySnippet,
                                   replyToSenderName: replyTo?.senderUsername,
                                 );
                             if (sent && replyTo != null) {

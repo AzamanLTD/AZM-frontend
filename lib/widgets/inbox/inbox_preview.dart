@@ -21,6 +21,46 @@ enum InboxPreview {
   final String label;
   final IconData icon;
 
+  static const disappearingType = 'DISAPPEARING';
+  static const disappearingLabel = 'Disappearing message';
+
+  /// The inbox can outlive a message and its sweep. Never retain the words,
+  /// caption or media reference of a timed message, even before its deadline.
+  /// Only a record type from the server, never a typed placeholder, is exempt.
+  static bool isDisappearing(Map row) {
+    final type = (row['messageType'] ?? row['type'])?.toString().toUpperCase();
+    if (type == disappearingType) return true;
+    final timer = row['disappearAfterSeconds'];
+    if (row['expiresAt'] == null && (timer == null || timer == 0)) {
+      return false;
+    }
+    return switch (of(type, '')) {
+      InboxPreview.transfer ||
+      InboxPreview.request ||
+      InboxPreview.ticket ||
+      InboxPreview.update ||
+      InboxPreview.order => false,
+      _ => true,
+    };
+  }
+
+  /// Discard even the legacy flat preview when a REST response includes the
+  /// original message. Do not copy arbitrary attachment fields into the cache.
+  static Map<String, dynamic> friendRow(Map<String, dynamic> row) {
+    final latest = row['latestMessage'];
+    if (latest is! Map || !isDisappearing(latest)) return row;
+    return {
+      ...row,
+      'lastMessage': disappearingLabel,
+      'latestMessage': <String, dynamic>{
+        'messageType': disappearingType,
+        'content': disappearingLabel,
+        'createdAt': latest['createdAt'],
+        'isFromMe': latest['isFromMe'] == true || latest['isMe'] == true,
+      },
+    };
+  }
+
   static String? _placeholder(String raw) {
     final text = raw.trim();
     if (text.length < 3 || !text.startsWith('[') || !text.endsWith(']')) {

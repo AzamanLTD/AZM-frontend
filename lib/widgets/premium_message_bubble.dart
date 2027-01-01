@@ -303,7 +303,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
           ),
           const SizedBox(height: 2),
           Text.rich(
-            chatGlyphs(msg.replyToText ?? ''),
+            chatGlyphs(msg.replyToText ?? 'Original message'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(color: ink.withValues(alpha: 0.7), fontSize: 12.5),

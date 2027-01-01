@@ -18,6 +18,7 @@ import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/friend_service.dart';
 import 'package:azaman/services/socket_service.dart';
 import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/widgets/inbox/inbox_preview.dart';
 import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/services/recent_chats.dart';
@@ -182,7 +183,10 @@ class FriendProvider with ChangeNotifier {
       if (!fromMe && !note) unreadMessageCount++;
       // The same preview the REST list sends: a money or media message reads
       // as its type ("[TRANSFER SENT]"), and keeps its type for the signal.
-      final messageType = data['messageType']?.toString();
+      final disappearing = InboxPreview.isDisappearing(data);
+      final messageType = disappearing
+          ? InboxPreview.disappearingType
+          : data['messageType']?.toString();
       final isText =
           messageType == null ||
           messageType == 'TEXT' ||
@@ -202,7 +206,9 @@ class FriendProvider with ChangeNotifier {
           // the legacy flat fields for any older code path that still
           // reads them.
           final newLatest = {
-            'content': isText
+            'content': disappearing
+                ? InboxPreview.disappearingLabel
+                : isText
                 ? (data['content'] ?? data['message'] ?? '')
                 : '[${messageType.replaceAll('_', ' ')}]',
             'createdAt': data['createdAt'] ?? DateTime.now().toIso8601String(),
@@ -266,7 +272,9 @@ class FriendProvider with ChangeNotifier {
     _initSocket();
 
     try {
-      friends = await _service.getFriends(token);
+      friends = (await _service.getFriends(
+        token,
+      )).map(InboxPreview.friendRow).toList();
       _listRead = true;
       friendsFailed = false;
       // The BE already returns rows ordered by Friendship.updatedAt DESC

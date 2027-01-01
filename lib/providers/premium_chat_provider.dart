@@ -1584,6 +1584,20 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   //   the server cannot be reached   -> waiting: sent by itself, in order
   // The server does not recognise a repeated message, so nothing is sent a
   // second time before the chat was read to see whether it arrived.
+  // Guard every send path before the optimistic bubble and outbox are built.
+  // The composer also omits a timed snippet when its source has scrolled away.
+  String? _safeSnippet(String? target, String? snippet) {
+    if (target == null || target.isEmpty || snippet == null) return null;
+    if (state.messages.any(
+      (m) =>
+          (m.id == target || m.localId == target) &&
+          (m.hasQuoteDeadline || m.isDeleted),
+    )) {
+      return null;
+    }
+    return snippet;
+  }
+
   Future<void> sendTextMessage(
     String text, {
     String? replyToId,
@@ -1599,7 +1613,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       senderUsername: _ref.read(authProvider).user?.username,
       text: text.trim(),
       replyToId: replyToId,
-      replyToText: replyToText,
+      replyToText: _safeSnippet(replyToId, replyToText),
       replyToSenderName: replyToSenderName,
       disappearAfterSeconds: disappear,
     );
@@ -1788,7 +1802,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       text: caption ?? '',
       kind: kind,
       replyToId: replyToId,
-      replyToText: replyToText,
+      replyToText: _safeSnippet(replyToId, replyToText),
       replyToSenderName: replyToSenderName,
       mediaUrl: mediaUrl,
       mediaType: mediaType,
@@ -1829,7 +1843,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       text: file.caption ?? '',
       kind: file.kind,
       replyToId: quotes ? replyToId : null,
-      replyToText: quotes ? replyToText : null,
+      replyToText: _safeSnippet(replyToId, replyToText),
       replyToSenderName: quotes ? replyToSenderName : null,
       localFile: file.path,
       mediaType: file.kind.name,
@@ -1883,7 +1897,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       stickerAssetPath: assetPath,
       isAnimatedSticker: animatedSticker(assetPath),
       replyToId: quotes ? replyToId : null,
-      replyToText: quotes ? replyToText : null,
+      replyToText: _safeSnippet(replyToId, replyToText),
       replyToSenderName: quotes ? replyToSenderName : null,
       disappearAfterSeconds: state.disappearAfterSeconds,
     );
@@ -2388,7 +2402,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (sticker) 'stickerAssetPath': m.stickerAssetPath,
       if (sticker) 'stickerIsAnimated': m.isAnimatedSticker,
       if (m.replyToId != null) 'replyToId': m.replyToId,
-      if (m.replyToText != null) 'replyToText': m.replyToText,
+      if (_safeSnippet(m.replyToId, m.replyToText) case final snippet?)
+        'replyToText': snippet,
       if (m.replyToSenderName != null) 'replyToSenderName': m.replyToSenderName,
       if (m.mediaUrl != null) 'mediaUrl': m.mediaUrl,
       if (m.mediaType != null) 'mediaType': m.mediaType,

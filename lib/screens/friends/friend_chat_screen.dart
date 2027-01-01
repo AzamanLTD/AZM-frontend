@@ -880,6 +880,12 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
     // An expired, deleted or blocked message cannot remain an edit target.
     // In particular it must not suppress replies or reopen on unblock.
     if (editing == null) _editingId = null;
+    // A money event only quotes its kind. A timed source keeps its ID alone.
+    String? snippet(ChatMessage? source) {
+      if (source == null || source.hasQuoteDeadline) return null;
+      return ChatMoneyEvent.of(source)?.label ?? source.replySnippet;
+    }
+
     final replyTo = _replyTo;
     final replyMoney = replyTo == null
         ? null
@@ -892,9 +898,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
       final writing = thread.sendFile(
         file,
         replyToId: quote?.id,
-        replyToText: quote == null
-            ? null
-            : ChatMoneyEvent.of(quote)?.label ?? quote.quoteText,
+        replyToText: snippet(quote),
         replyToSenderName: quote == null ? null : _senderNameOf(quote),
       );
       if (quote != null) setState(() => _replyTo = null);
@@ -1421,10 +1425,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                             replyToId: replyTo?.id,
                             // Only the kind of a money event is stored: never its
                             // amount or its status.
-                            replyToText: replyTo == null
-                                ? null
-                                : ChatMoneyEvent.of(replyTo)?.label ??
-                                      replyTo.quoteText,
+                            replyToText: snippet(replyTo),
                             replyToSenderName: replyTo == null
                                 ? null
                                 : _senderNameOf(replyTo),
@@ -1440,10 +1441,7 @@ class _FriendChatScreenState extends ConsumerState<FriendChatScreen>
                                 .sendSticker(
                                   assetPath,
                                   replyToId: replyTo?.id,
-                                  replyToText: replyTo == null
-                                      ? null
-                                      : ChatMoneyEvent.of(replyTo)?.label ??
-                                            replyTo.quoteText,
+                                  replyToText: snippet(replyTo),
                                   replyToSenderName: replyTo == null
                                       ? null
                                       : _senderNameOf(replyTo),

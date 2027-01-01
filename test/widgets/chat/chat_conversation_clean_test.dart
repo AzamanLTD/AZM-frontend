@@ -408,6 +408,41 @@ void main() {
     }
   });
 
+  testWidgets(
+    'the composer never copies disappearing text and a reply keeps its jump target',
+    (tester) async {
+      final original = _msg(
+        id: 'timed',
+        text: 'Temporary gate code',
+        me: false,
+      ).copyWith(disappearAfterSeconds: 60);
+      expect(original.replySnippet, isNull);
+      await tester.pumpWidget(_host(_composer(replyTo: original)));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('Temporary gate code'), findsNothing);
+      expect(find.text('Disappearing message'), findsOneWidget);
+      String? jumped;
+      await tester.pumpWidget(
+        _host(
+          PremiumMessageBubble(
+            message: _msg(
+              id: 'reply',
+              text: 'Got it',
+              me: true,
+            ).copyWith(replyToId: original.id, replyToSenderName: 'ama'),
+            myUserId: 1,
+            onQuoteTap: (id) => jumped = id,
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Temporary gate code'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('bubble_reply_quote')));
+      await tester.pump();
+      expect(jumped, original.id);
+    },
+  );
+
   testWidgets('the reply preview above the composer has no side bar', (
     tester,
   ) async {
