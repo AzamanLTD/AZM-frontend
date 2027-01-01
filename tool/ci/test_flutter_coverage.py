@@ -77,6 +77,25 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(seen, [[labs], [router], [audit], ["first", "middle", "last"]])
         self.assertCountEqual(self.output.read_text().splitlines(), files)
 
+    def test_linux_shutdown_suites_run_separately_without_losing_neighbors(self):
+        isolated = [
+            "test/friend_device_test.dart",
+            "test/goldens/chat/ticket_detail_goldens_test.dart",
+            "test/hotel_room_type_quote_test.dart",
+        ]
+        files = ["before", isolated[0], "between", *isolated[1:], "after"]
+        seen = []
+
+        def collect(batch, report):
+            seen.append(batch)
+            report.write_text("\n".join(batch))
+            return "passed"
+
+        with patch.object(runner, "attempt", side_effect=collect):
+            runner.run(files, self.output)
+        self.assertEqual(seen, [[path] for path in isolated] + [["before", "between", "after"]])
+        self.assertCountEqual(self.output.read_text().splitlines(), files)
+
     def test_failure_is_not_retried_and_stale_report_is_removed(self):
         self.output.write_text("old")
         with patch.object(runner, "attempt", return_value="failed") as attempt:

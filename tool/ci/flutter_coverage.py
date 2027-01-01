@@ -65,12 +65,15 @@ def run(files, output):
     output.unlink(missing_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as folder:
         reports = []
-        # These full-app tests hit Linux engine shutdown failures during
+        # These suites hit Linux engine shutdown failures during
         # coverage collection. Give each a fresh tester and retain its LCOV.
         isolated = {
             "test/labs/settings_labs_entry_test.dart",
             "test/launch/launch_router_test.dart",
             "test/layout/nav_band_clearance_audit_test.dart",
+            "test/friend_device_test.dart",
+            "test/goldens/chat/ticket_detail_goldens_test.dart",
+            "test/hotel_room_type_quote_test.dart",
         }
         batches = [[path] for path in files if path in isolated]
         remaining = [path for path in files if path not in isolated]
