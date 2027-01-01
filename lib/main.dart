@@ -668,8 +668,9 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
           _selectedIndex != 0 ||
           _savedTab.value != tab ||
           _restoringUser != user ||
-          ModalRoute.of(context)?.isCurrent != true)
+          ModalRoute.of(context)?.isCurrent != true) {
         return;
+      }
       final session = ref.read(auth_pkg.authProvider);
       if (session.isAuthenticated && session.user?.id == user) {
         _onNavItemSelected(tab);

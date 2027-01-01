@@ -61,10 +61,18 @@ abstract final class ChatNoticeStore {
 
   // A cold-start chat can open before the bell ever builds. Serialize its
   // removal with pending writes and the next notifier's first read.
-  static Future<void> _tail = Future.value();
+  static Future<void>? _tail;
   static Future<T> _serial<T>(Future<T> Function() run) {
-    final next = _tail.then<T>((_) => run());
-    _tail = next.then<void>((_) {}, onError: (Object _) {});
+    final next = (_tail ?? Future<void>.value()).then<T>((_) => run());
+    // Release the completed chain and its async context after a burst. A
+    // previous operation must never clear the tail of a newer one.
+    late final Future<void> tail;
+    void release() {
+      if (identical(_tail, tail)) _tail = null;
+    }
+
+    tail = next.then<void>((_) => release(), onError: (Object _) => release());
+    _tail = tail;
     return next;
   }
 

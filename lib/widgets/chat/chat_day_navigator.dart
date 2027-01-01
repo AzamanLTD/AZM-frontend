@@ -121,13 +121,24 @@ class ChatDayPill extends StatefulWidget {
 
 class _ChatDayPillState extends State<ChatDayPill> with WidgetsBindingObserver {
   Timer? _midnight;
-  bool _finding = false;
+  Object? _request;
+  bool get _finding => _request != null;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scheduleMidnight();
+  }
+
+  @override
+  void didUpdateWidget(ChatDayPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A drag can cancel pagination in the list while its network read is
+    // still pending. The newly visible date must be usable immediately.
+    if (!DateUtils.isSameDay(oldWidget.day.toLocal(), widget.day.toLocal())) {
+      _request = null;
+    }
   }
 
   void _scheduleMidnight() {
@@ -157,11 +168,14 @@ class _ChatDayPillState extends State<ChatDayPill> with WidgetsBindingObserver {
 
   Future<void> _jump() async {
     if (_finding) return;
-    setState(() => _finding = true);
+    final request = Object();
+    setState(() => _request = request);
     try {
       await widget.onJump(widget.day);
     } finally {
-      if (mounted) setState(() => _finding = false);
+      if (mounted && identical(_request, request)) {
+        setState(() => _request = null);
+      }
     }
   }
 

@@ -125,6 +125,7 @@ abstract final class ChatPreviews {
     bool active() =>
         identical(_entry, entry) &&
         context.mounted &&
+        !container.read(authProvider).sessionUnconfirmed &&
         container.read(authProvider).user?.id == owner &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     void close() {
@@ -134,7 +135,11 @@ abstract final class ChatPreviews {
     entry = OverlayEntry(
       builder: (ctx) => Consumer(
         builder: (context, ref, _) {
-          if (ref.watch(authProvider.select((auth) => auth.user?.id)) !=
+          if (ref.watch(
+                authProvider.select(
+                  (auth) => auth.sessionUnconfirmed ? null : auth.user?.id,
+                ),
+              ) !=
               owner) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               close();
