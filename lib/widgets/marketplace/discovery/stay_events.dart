@@ -267,6 +267,7 @@ class _StayEventsState extends ConsumerState<StayEvents>
                 storyId: fresh.id,
                 title: latest,
                 startsAt: fresh.eventStartsAt!,
+                endsAt: fresh.expiresAt,
               )
             : StoryShopBrand(
                 id: venue.id,

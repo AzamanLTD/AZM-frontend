@@ -45,6 +45,7 @@ class GuestEntry {
     final pass = row['pass'];
     if (admitted != null &&
         !admitted.isBefore(event.startsAt) &&
+        admitted.isBefore(event.endsAt) &&
         pass == null) {
       return const GuestEntry._(null, null, null);
     }
@@ -59,6 +60,7 @@ class GuestEntry {
         lifetime == null ||
         issued == null ||
         issued.isBefore(event.startsAt) ||
+        expires.isAfter(event.endsAt) ||
         lifetime <= elapsed.elapsed ||
         lifetime > const Duration(minutes: 2)) {
       throw const FormatException('Invalid event pass');

@@ -63,6 +63,31 @@ void main() {
     expect(p.status, 'IN_PROGRESS');
   });
 
+  test('an interrupted manifest save cannot admit a second scan', () async {
+    await c.load();
+    svc.online = false;
+    final beforeScan = Map.of(store.data);
+    await c.tap('trip-1', 'BOARDING');
+    await c.scan(crewPass('b-mother'));
+
+    // Keep the saved queue but restore the last downloaded list, as if the
+    // phone stopped after the queue write and before the manifest write.
+    store.data.addAll(beforeScan);
+    final reopened = RideCrewController(svc, store: store, now: () => crewNow);
+    await reopened.load();
+    expect(reopened.state.trips.single.status, 'BOARDING');
+    expect(reopened.state.trips.single.seatsBoarded, 3);
+    expect((await reopened.scan(crewPass('b-mother'))).boarded, isFalse);
+    expect(reopened.state.queue, hasLength(2));
+
+    svc.online = true;
+    await reopened.flush();
+    expect(svc.sent, [
+      'BOARDING',
+      'board:b-mother@${crewNow.toUtc().toIso8601String()}',
+    ]);
+  });
+
   test('the queue survives the phone being closed', () async {
     await c.load();
     svc.online = false;

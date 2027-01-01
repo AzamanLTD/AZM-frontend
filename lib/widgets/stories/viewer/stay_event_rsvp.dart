@@ -59,6 +59,9 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
   late final String? _guest;
   Timer? _closing;
   Timer? _expiry;
+  Timer? _end;
+  bool _elapsed = false;
+  bool get ended => _elapsed || !widget.event.endsAt.isAfter(DateTime.now());
   GuestEntry? _entry;
   String? _entryNotice;
   bool _busy = false;
@@ -74,12 +77,23 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
     if (remaining > Duration.zero && remaining < const Duration(days: 20)) {
       _closing = Timer(remaining, () => setState(() {}));
     }
-    if (_guest != null && _guest.isNotEmpty) unawaited(_check());
+    final untilEnd = widget.event.endsAt.difference(DateTime.now());
+    if (untilEnd > Duration.zero && untilEnd < const Duration(days: 20)) {
+      _end = Timer(untilEnd, () {
+        _expiry?.cancel();
+        setState(() {
+          _elapsed = true;
+          _entry = null;
+        });
+      });
+    }
+    if (!ended && _guest != null && _guest.isNotEmpty) unawaited(_check());
   }
 
   @override
   void dispose() {
     _closing?.cancel();
+    _end?.cancel();
     _expiry?.cancel();
     super.dispose();
   }
@@ -87,7 +101,8 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
   bool get closed => !widget.event.startsAt.isAfter(DateTime.now());
 
   Future<void> _showEntry() async {
-    if (_busy ||
+    if (ended ||
+        _busy ||
         _changed ||
         !closed ||
         _status?.going != true ||
@@ -109,7 +124,12 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
     } catch (_) {
       // Never retain an older code after an uncertain replacement.
     }
-    if (!mounted || _changed || ref.read(eventGuestProvider) != _guest) return;
+    if (!mounted ||
+        ended ||
+        _changed ||
+        ref.read(eventGuestProvider) != _guest) {
+      return;
+    }
     setState(() {
       _busy = false;
       _entry = result;
@@ -128,7 +148,8 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
   }
 
   Future<void> _check([bool? requested]) async {
-    if (_busy ||
+    if (ended ||
+        _busy ||
         _changed ||
         ref.read(eventGuestProvider) != _guest ||
         (requested != null && (closed || _status == null))) {
@@ -151,6 +172,7 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
               'expectedStartsAt': widget.event.startsAt
                   .toUtc()
                   .toIso8601String(),
+              'expectedEndsAt': widget.event.endsAt.toUtc().toIso8601String(),
             });
       if (reply.statusCode != 200) {
         throw ApiException(
@@ -172,7 +194,12 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
               : 'Your change is unconfirmed. Check your RSVP before trying again.',
       };
     }
-    if (!mounted || _changed || ref.read(eventGuestProvider) != _guest) return;
+    if (!mounted ||
+        ended ||
+        _changed ||
+        ref.read(eventGuestProvider) != _guest) {
+      return;
+    }
     setState(() {
       _busy = false;
       _status = result;
@@ -190,10 +217,9 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
     final entry = _entry;
     final full =
         status != null && !status.going && status.attending == status.capacity;
-    final date = DateFormat(
-      'd MMM yyyy, HH:mm',
-      'en_US',
-    ).format(widget.event.startsAt.toUtc());
+    final format = DateFormat('d MMM yyyy, HH:mm', 'en_US');
+    final from = format.format(widget.event.startsAt.toUtc());
+    final to = format.format(widget.event.endsAt.toUtc());
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(22, 20, 22, 16),
       child: Column(
@@ -213,10 +239,12 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
-                Text('${widget.event.name} · $date GMT'),
+                Text('${widget.event.name} · $from to $to GMT'),
                 const SizedBox(height: 12),
                 if (!valid)
                   const Text('Sign in and reopen this event.')
+                else if (ended)
+                  const Text('This event has ended.')
                 else if (_busy)
                   const Text('Checking your RSVP…')
                 else if (_error != null)
@@ -278,7 +306,7 @@ class _StayEventRsvpState extends ConsumerState<StayEventRsvp> {
                 onPressed: () => Navigator.pop(context),
                 child: const Text('Close'),
               ),
-              if (valid && !_busy)
+              if (valid && !ended && !_busy)
                 if (status == null || (full && !closed))
                   TextButton(
                     onPressed: () => _check(),

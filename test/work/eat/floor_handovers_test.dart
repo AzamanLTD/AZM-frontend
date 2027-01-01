@@ -27,6 +27,7 @@ class _Api extends ApiClient {
   String? direction;
   bool closed = false;
   bool expired = false;
+  Duration lifetime = const Duration(minutes: 10);
   Completer<http.Response>? pending;
 
   @override
@@ -72,7 +73,7 @@ class _Api extends ApiClient {
               'peer': _peer,
               'expiresAt': DateTime.now()
                   .toUtc()
-                  .add(Duration(minutes: expired ? -1 : 10))
+                  .add(expired ? const Duration(minutes: -1) : lifetime)
                   .toIso8601String(),
             },
         ],
@@ -279,6 +280,27 @@ void main() {
     expect(api.businesses, contains('west'));
     expect(api.changes, isEmpty);
     expect(find.text('Accept'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('an idle floor refreshes at expiry without sending a decision', (
+    tester,
+  ) async {
+    final api = _Api()
+      ..direction = 'IN'
+      ..lifetime = const Duration(seconds: 4);
+    await _open(tester, api);
+    expect(find.text('Accept'), findsOneWidget);
+    final reads = api.reads;
+    final floorReads = api.floorReads;
+    api.expired = true;
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+    expect(api.reads, reads + 1);
+    expect(api.floorReads, floorReads);
+    expect(find.text('Accept'), findsNothing);
+    expect(find.text('Decline'), findsNothing);
+    expect(api.changes, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

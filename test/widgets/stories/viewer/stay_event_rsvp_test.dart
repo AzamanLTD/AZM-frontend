@@ -108,6 +108,7 @@ class _Api extends ApiClient {
 
 void main() {
   final scheduled = DateTime.now().toUtc().add(const Duration(hours: 1));
+  final end = scheduled.add(const Duration(hours: 3));
   testWidgets('Stay opens a live poster through RSVP to the guest QR', (
     t,
   ) async {
@@ -179,6 +180,7 @@ void main() {
     WidgetTester tester,
     _Api api, {
     bool closed = false,
+    DateTime? ends,
     String? guest = 'guest',
   }) async {
     await tester.pumpWidget(
@@ -200,6 +202,7 @@ void main() {
                 startsAt: closed
                     ? scheduled.subtract(const Duration(hours: 2))
                     : scheduled.toLocal(),
+                endsAt: (ends ?? end).toLocal(),
               ),
             ),
           ),
@@ -217,7 +220,11 @@ void main() {
     await t.tap(find.text('Join guest list'));
     await t.pump();
     expect(api.writes, [
-      {'going': true, 'expectedStartsAt': scheduled.toIso8601String()},
+      {
+        'going': true,
+        'expectedStartsAt': scheduled.toIso8601String(),
+        'expectedEndsAt': end.toIso8601String(),
+      },
     ]);
     expect(find.text('You’re going.'), findsNothing);
     expect(find.text('Join guest list'), findsNothing);
@@ -230,6 +237,7 @@ void main() {
     expect(api.writes.last, {
       'going': false,
       'expectedStartsAt': scheduled.toIso8601String(),
+      'expectedEndsAt': end.toIso8601String(),
     });
     expect(find.text('Join guest list'), findsOneWidget);
   });
@@ -292,6 +300,7 @@ void main() {
     expect(api.writes.single, {
       'going': true,
       'expectedStartsAt': scheduled.toIso8601String(),
+      'expectedEndsAt': end.toIso8601String(),
     });
     expect(find.text('You’re going.'), findsOneWidget);
     expect(find.text('Cancel RSVP'), findsOneWidget);
@@ -330,6 +339,31 @@ void main() {
     expect(find.text('1 going'), findsNothing);
     expect(api.reads, 1);
     expect(api.writes, isEmpty);
+  });
+
+  testWidgets('the entry action retires while the poster stays open', (
+    t,
+  ) async {
+    final api = _Api()..data = reply(true, 1);
+    await show(
+      t,
+      api,
+      closed: true,
+      ends: DateTime.now().add(const Duration(seconds: 5)),
+    );
+    expect(find.text('Show entry code'), findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    expect(find.text('This event has ended.'), findsOneWidget);
+    expect(find.text('Show entry code'), findsNothing);
+    expect(find.text('Check status'), findsNothing);
+    await show(
+      t,
+      api,
+      closed: true,
+      ends: DateTime.now().subtract(const Duration(minutes: 1)),
+    );
+    expect(api.reads, 1);
+    expect(api.requests, isEmpty);
   });
 
   testWidgets('only a matching live RSVP can display or replace its code', (

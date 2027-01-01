@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -88,7 +90,12 @@ final ownerDayProvider = FutureProvider.autoDispose.family<OwnerDay, String>((
   if (user == null || business.trim().isEmpty) {
     throw StateError('Missing owner');
   }
-  final day = ghanaDay(ref.watch(azClockProvider)());
+  final now = ref.watch(azClockProvider)();
+  final day = ghanaDay(now);
+  // An owner may leave the desk open during an overnight shift.
+  final midnight = day.add(const Duration(days: 1));
+  final rollover = Timer(midnight.difference(now), () => ref.invalidateSelf());
+  ref.onDispose(rollover.cancel);
   final date = day.toIso8601String().substring(0, 10);
   final api = BusinessApi(ref.watch(apiClientProvider), business);
   final data = await api.read(
