@@ -2472,7 +2472,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       final id = saved is Map ? saved['id']?.toString() ?? '' : '';
       if (id.isEmpty) throw const FormatException('no message id');
       if (!mounted) return;
-      _confirmSent(localId, id, _serverTime(saved['createdAt']));
+      _confirmSent(
+        localId,
+        id,
+        _serverTime(saved['createdAt']),
+        metadata: saved['metadata'],
+      );
       if (AppConfig.demoMode) _playDemoPeer(localId);
     } catch (e) {
       if (!mounted) return;
@@ -2581,7 +2586,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         }
       }
       if (found != null) {
-        _confirmSent(localId, found.id, found.timestamp);
+        _confirmSent(
+          localId,
+          found.id,
+          found.timestamp,
+          metadata: found.metadata,
+        );
         return true;
       }
       cursor = body['nextCursor']?.toString();
@@ -2615,7 +2625,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   /// The server has the message as [serverId]. An HTTP send comes back to its
   /// sender in the friend room without a localId, so an echo that got here
   /// first is dropped: one message, one bubble.
-  void _confirmSent(String localId, String serverId, DateTime at) {
+  void _confirmSent(
+    String localId,
+    String serverId,
+    DateTime at, {
+    Object? metadata,
+  }) {
     if (serverId.trim().isEmpty) return;
     _soundConfirmed(localId, serverId);
     _cancelAckTimer(localId);
@@ -2626,7 +2641,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     // An acknowledgement can be replayed after reconnect. Once assigned,
     // the server identity and the disappearance deadline must stay stable.
     if (pending == null || pending.id.isNotEmpty) return;
-    var confirmed = pending.upgradeWithAck(serverId, at);
+    var confirmed = _withBindings(
+      pending.upgradeWithAck(serverId, at),
+      metadata,
+    );
     // A keyless echo may have been edited, reacted to or removed on another
     // device before the acknowledgement arrives. Keep its authoritative
     // state and the local bubble identity together in one update.
@@ -2645,6 +2663,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
           isEdited: echo.isEdited,
           reactions: echo.reactions,
           expiresAt: echo.expiresAt,
+          metadata: echo.metadata == null
+              ? null
+              : {...?confirmed.metadata, ...?echo.metadata},
         );
         break;
       }
@@ -2683,6 +2704,27 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   // ── SOCKET SUBSCRIPTIONS ────────────────────────────────────────────────
+  ChatMessage _withBindings(
+    ChatMessage row,
+    Object? metadata, {
+    bool edited = false,
+  }) {
+    if (_params.context != ChatContext.group ||
+        row.isDeleted ||
+        row.isEncrypted) {
+      return row;
+    }
+    if (metadata is Map && metadata.containsKey('mentionsV1')) {
+      return row.copyWith(
+        metadata: {...?row.metadata, 'mentionsV1': metadata['mentionsV1']},
+      );
+    }
+    if (edited && row.metadata?.containsKey('mentionsV1') == true) {
+      return row.copyWith(metadata: {...?row.metadata, 'mentionsV1': const []});
+    }
+    return row;
+  }
+
   void _subscribeToSocket() {
     // All registrations go through _onSocket (scoped lifecycle: each
     // handler's own unsubscribe closure is kept for dispose).
@@ -2694,7 +2736,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       final serverId = data['id']?.toString() ?? '';
       if (localId.isEmpty || serverId.isEmpty) return;
       _cancelAckTimer(localId);
-      _confirmSent(localId, serverId, _serverTime(data['createdAt']));
+      _confirmSent(
+        localId,
+        serverId,
+        _serverTime(data['createdAt']),
+        metadata: data['metadata'],
+      );
     });
 
     // legacy friend_message_saved
@@ -2845,7 +2892,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             state.messages.any((m) => m.localId == localId)) {
           // The server's own copy says as much as its acknowledgement.
           if (incoming.isMe && _unsent.containsKey(localId)) {
-            _confirmSent(localId, incoming.id, incoming.timestamp);
+            _confirmSent(
+              localId,
+              incoming.id,
+              incoming.timestamp,
+              metadata: incoming.metadata,
+            );
           }
           return;
         }
@@ -2964,7 +3016,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       if (_acts[key]?.editText == newTxt) _settleAct(key);
       _updateMessageById(
         msgId,
-        (m) => m.copyWith(text: newTxt, isEdited: true),
+        (m) => _withBindings(
+          m.copyWith(text: newTxt, isEdited: true),
+          data['metadata'],
+          edited: true,
+        ),
       );
     });
 
@@ -3351,7 +3407,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         // reaction adds up, so only the event with the full count draws it.
         if (settled && done && addingReaction) _playMyReaction();
         if (settled && done && event != 'react_to_message') {
-          _updateMessageById(messageId, demo);
+          _updateMessageById(
+            messageId,
+            event == 'edit_message'
+                ? (row) =>
+                      _withBindings(demo(row), reply['metadata'], edited: true)
+                : demo,
+          );
         }
       },
     );

@@ -1416,12 +1416,18 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     FriendProvider provider,
     List<GroupSummary> groups,
   ) {
-    final currentUsername = ref.read(authProvider).user?.username ?? '';
+    final member = ref.read(authProvider).user;
+    final currentUsername = member?.username ?? '';
+    final currentId = int.tryParse(member?.id ?? '');
     final list = <InboxEntry>[
       for (final f in provider.friends)
         InboxEntry.fromFriend(f, currentUsername: currentUsername),
       for (final g in groups)
-        InboxEntry.fromGroup(g, currentUsername: currentUsername),
+        InboxEntry.fromGroup(
+          g,
+          currentUsername: currentUsername,
+          currentUserId: currentId,
+        ),
     ]..sort(InboxEntry.compare);
     return list;
   }

@@ -7,6 +7,7 @@
 // =============================================================================
 
 import 'dart:async';
+import 'package:azaman/models/group_mention_bindings.dart';
 import 'dart:convert';
 
 import 'package:azaman/utils/person_name.dart';
@@ -76,6 +77,7 @@ class GroupLatest {
   final DateTime? createdAt;
   final String? senderUsername;
   final bool fromMe;
+  final Set<int>? mentionedIds;
 
   const GroupLatest({
     required this.id,
@@ -84,6 +86,7 @@ class GroupLatest {
     this.createdAt,
     this.senderUsername,
     this.fromMe = false,
+    this.mentionedIds,
   });
 
   static GroupLatest? parse(Object? raw, {String? myUserId}) {
@@ -103,6 +106,9 @@ class GroupLatest {
         'displayName': raw['senderDisplayName'],
         'username': raw['senderUsername'],
       }),
+      mentionedIds: disappearing
+          ? const {}
+          : groupMentionBindings(raw['metadata'])?.values.toSet(),
       fromMe: raw['isFromMe'] == true || (sender != null && sender == myUserId),
     );
   }

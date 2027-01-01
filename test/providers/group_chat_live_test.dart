@@ -120,6 +120,51 @@ void main() {
       expect(sorted.first.unread, 2);
     });
 
+    test('the inbox uses bound member IDs before a reused handle', () async {
+      await read([
+        _group(
+          'g1',
+          latest: {
+            ..._latest('a', 'Hello @ama', 1),
+            'metadata': {
+              'mentionsV1': [
+                {'userId': 7, 'handle': 'ama'},
+              ],
+            },
+          },
+          unread: 1,
+        ),
+      ]);
+      expect(
+        InboxEntry.fromGroup(
+          rows().first,
+          currentUsername: 'ama',
+          currentUserId: 9,
+        ).mentioned,
+        isFalse,
+      );
+      expect(
+        InboxEntry.fromGroup(
+          rows().first,
+          currentUsername: 'renamed',
+          currentUserId: 7,
+        ).mentioned,
+        isTrue,
+      );
+      socket.receive('group_activity', {
+        'groupId': 'g1',
+        'latestMessage': _latest('b', 'Email help@ama or ask @amanda', 2),
+      });
+      expect(
+        InboxEntry.fromGroup(
+          rows().first,
+          currentUsername: 'ama',
+          currentUserId: 9,
+        ).mentioned,
+        isFalse,
+      );
+    });
+
     test('my own message and a repeated event are not unread', () async {
       await read([_group('g1', latest: _latest('a', 'x', 1), unread: 0)]);
       final mine = {
@@ -185,6 +230,37 @@ void main() {
       expect(chat().messages, hasLength(2));
       return c.read(premiumChatProvider(_params).notifier);
     }
+
+    test('a group receipt binds a tag and an edit can remove it', () async {
+      final notifier = await open();
+      await notifier.sendTextMessage('Meet @ama');
+      final draft = chat().messages.first;
+      expect(draft.text, 'Meet @ama');
+      expect(draft.metadata?['mentionsV1'], isNull);
+      const bindings = [
+        {'userId': 2, 'handle': 'ama'},
+      ];
+      socket.receive('message_ack', {
+        'localId': draft.localId,
+        'id': 'bound',
+        'metadata': {'mentionsV1': bindings},
+      });
+      expect(chat().messages.first.metadata?['mentionsV1'], bindings);
+      socket.receive('message_edited', {
+        'context': 'group',
+        'groupId': 'g1',
+        'messageId': 'bound',
+        'newContent': 'Meet later',
+        'metadata': {'mentionsV1': []},
+      });
+      expect(chat().messages.first.metadata?['mentionsV1'], isEmpty);
+      socket.receive('message_ack', {
+        'localId': draft.localId,
+        'id': 'bound',
+        'metadata': {'mentionsV1': bindings},
+      });
+      expect(chat().messages.first.metadata?['mentionsV1'], isEmpty);
+    });
 
     test('shows only the typing of its own chat', () async {
       await open();
@@ -448,10 +524,23 @@ void main() {
         socket.sent.lastWhere((e) => e.$1 == 'edit_message').$2['newContent'],
         'Ask @ama',
       );
-      socket.acks['edit_message']!({'ok': true});
+      socket.acks['edit_message']!({
+        'ok': true,
+        'metadata': {
+          'mentionsV1': [
+            {'userId': 2, 'handle': 'ama'},
+          ],
+        },
+      });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
       expect(editor, findsNothing);
+      final saved = tester
+          .widget<PremiumMessageBubble>(find.byType(PremiumMessageBubble).first)
+          .message;
+      expect(saved.metadata?['mentionsV1'], [
+        {'userId': 2, 'handle': 'ama'},
+      ]);
       expect(
         tester.widget<TextField>(find.byType(TextField).first).controller!.text,
         'My unsent draft',

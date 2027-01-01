@@ -4,6 +4,8 @@
 /// is the single conversion point. No widget reads `friend['...']`.
 library;
 
+import 'package:azaman/models/group_mention_bindings.dart';
+
 import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/providers/group_chat_provider.dart';
 import 'package:azaman/widgets/team_badge.dart';
@@ -197,30 +199,39 @@ class InboxEntry {
         (text.isEmpty ? 'Message' : text);
   }
 
-  static InboxEntry fromGroup(GroupSummary g, {String currentUsername = ''}) =>
-      InboxEntry(
-        kind: InboxKind.group,
-        id: g.id,
-        title: g.name,
-        avatarUrl: g.avatarUrl,
-        preview: groupPreview(g),
-        previewKind: InboxPreview.of(g.latest?.type, g.latest?.content ?? ''),
-        lastAt: g.latest?.createdAt ?? g.updatedAt,
-        unread: g.unread ?? 0,
-        mentioned:
-            currentUsername.isNotEmpty &&
-            g.latest != null &&
-            !g.latest!.fromMe &&
-            g.latest!.content.contains('@$currentUsername'),
-        signal: g.isSusuActive
-            ? InboxSignal.susuActive
-            : (g.isSusuConfiguring
-                  ? InboxSignal.susuConfiguring
-                  : InboxSignal.none),
-        muted: g.muted,
-        archived: g.archived,
-        group: g,
-      );
+  static InboxEntry fromGroup(
+    GroupSummary g, {
+    String currentUsername = '',
+    int? currentUserId,
+  }) => InboxEntry(
+    kind: InboxKind.group,
+    id: g.id,
+    title: g.name,
+    avatarUrl: g.avatarUrl,
+    preview: groupPreview(g),
+    previewKind: InboxPreview.of(g.latest?.type, g.latest?.content ?? ''),
+    lastAt: g.latest?.createdAt ?? g.updatedAt,
+    unread: g.unread ?? 0,
+    mentioned:
+        g.latest != null &&
+        !g.latest!.fromMe &&
+        (g.latest!.mentionedIds?.contains(currentUserId) ??
+            (currentUsername.isNotEmpty &&
+                groupMentionToken
+                    .allMatches(g.latest!.content)
+                    .any(
+                      (m) =>
+                          m[2]!.toLowerCase() == currentUsername.toLowerCase(),
+                    ))),
+    signal: g.isSusuActive
+        ? InboxSignal.susuActive
+        : (g.isSusuConfiguring
+              ? InboxSignal.susuConfiguring
+              : InboxSignal.none),
+    muted: g.muted,
+    archived: g.archived,
+    group: g,
+  );
 
   /// Pinned first, then most-recent activity; undated rows sink.
   static int compare(InboxEntry a, InboxEntry b) {

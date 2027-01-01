@@ -1,4 +1,5 @@
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/models/group_mention_bindings.dart';
 import 'package:azaman/widgets/chat/chat_link_text.dart';
 import 'package:azaman/widgets/group_chat/group_mentions.dart';
 import 'package:flutter/material.dart';
@@ -33,6 +34,59 @@ List<String> _tags(InlineSpan span) {
 }
 
 void main() {
+  testWidgets(
+    'a reassigned handle opens only the bound member and never a replacement',
+    (t) async {
+      int? opened;
+      Future<void> show(Object? data, {bool removed = false}) async {
+        await t.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: GroupMentions(
+                handles: {'@ama': DateTime.utc(2024)},
+                people: const {'@ama': (name: 'Replacement', photo: null)},
+                bindings: groupMentionBindings(data),
+                byId: {
+                  if (!removed) 2: (name: 'My sister', photo: null),
+                  9: (name: 'Replacement', photo: null),
+                },
+                sentAt: DateTime.utc(2026),
+                onOpen: (id, _) => opened = id,
+                child: const ChatLinkText(
+                  'Hello @ama!',
+                  style: TextStyle(color: Colors.black),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      const target = {'userId': 2, 'handle': 'ama'};
+      const bound = {
+        'mentionsV1': [target],
+      };
+      await show(bound);
+      expect(find.text('Replacement'), findsNothing);
+      await t.tap(find.text('My sister'));
+      expect(opened, 2);
+      opened = null;
+      await show(bound, removed: true);
+      expect(find.byType(MentionPill), findsNothing);
+      for (final invalid in [
+        [],
+        [target, target],
+        ['bad'],
+        null,
+      ]) {
+        await show({'mentionsV1': invalid});
+        expect(find.byType(MentionPill), findsNothing);
+      }
+      await show(null);
+      await t.tap(find.byType(MentionPill));
+      expect(opened, isNull);
+    },
+  );
   TextEditingValue typing(String text) => TextEditingValue(
     text: text.replaceFirst('|', ''),
     selection: TextSelection.collapsed(offset: text.indexOf('|')),

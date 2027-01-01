@@ -23,6 +23,7 @@ import 'package:azaman/widgets/premium_chat_input.dart';
 import 'package:azaman/services/chat_files.dart';
 import 'package:azaman/providers/premium_chat_provider.dart';
 import 'package:azaman/models/chat_message.dart';
+import 'package:azaman/models/group_mention_bindings.dart';
 import 'package:azaman/safety/blocked_people.dart';
 import 'package:azaman/safety/safety_service.dart';
 import 'package:azaman/safety/safety_sheets.dart';
@@ -486,6 +487,25 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
           );
     MentionPerson? profile(GroupMember m) =>
         people[PersonName.handle(m.username).toLowerCase()];
+    final byId = <int, MentionPerson>{
+      if (group != null && people.isNotEmpty)
+        for (final member in group.activeMembers)
+          if (profile(member) case final person?) member.userId: person,
+    };
+    void openMention(int id, String name) {
+      if (!mounted ||
+          currentMember == null ||
+          id.toString() == currentMember ||
+          currentMember != ref.read(authProvider).user?.id ||
+          ref.read(premiumChatProvider(params)).noLongerMember ||
+          !byId.containsKey(id)) {
+        return;
+      }
+      final contacts = ref.read(mentionContactsProvider);
+      if (contacts.containsKey(id) && contacts[id] == null) return;
+      openPerson(context, userId: id, name: name);
+    }
+
     final reactionNames = <int, String>{
       if (currentMember != null &&
           currentMember == _myUserId &&
@@ -778,12 +798,18 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                       canBlock: _canBlock,
                                       child: GroupMentions(
                                         people: people,
-                                        handles:
-                                            msg.forwardedFromUser == null &&
-                                                !msg.isDeleted &&
-                                                !msg.isEncrypted
-                                            ? handles
-                                            : const {},
+                                        handles: handles,
+                                        byId: byId,
+                                        onOpen: openMention,
+                                        bindings:
+                                            msg.forwardedFromUser != null ||
+                                                msg.isDeleted ||
+                                                msg.isEncrypted ||
+                                                msg.isExpired
+                                            ? const <String, int>{}
+                                            : groupMentionBindings(
+                                                msg.metadata,
+                                              ),
                                         sentAt: msg.timestamp,
                                         child: PremiumMessageBubble(
                                           mediaThread: params,

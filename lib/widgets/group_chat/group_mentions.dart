@@ -1,4 +1,5 @@
 import 'package:azaman/providers/group_chat_provider.dart';
+import 'package:azaman/models/group_mention_bindings.dart';
 import 'package:azaman/utils/person_name.dart';
 import 'package:azaman/widgets/chat/chat_emoji.dart';
 import 'package:flutter/widgets.dart';
@@ -86,20 +87,25 @@ class MentionPill extends StatelessWidget {
   );
 }
 
-/// A handle can change hands. Until messages carry immutable mention IDs,
-/// emphasise active handles but never navigate to a profile from old text.
+/// A handle can change hands. Only navigate on a server-bound user ID.
 class GroupMentions extends InheritedWidget {
   const GroupMentions({
     super.key,
     required this.handles,
     required this.sentAt,
     this.people = const {},
+    this.bindings,
+    this.byId = const {},
+    this.onOpen,
     required super.child,
   });
 
   final Map<String, DateTime> handles;
   final DateTime sentAt;
   final Map<String, MentionPerson> people;
+  final Map<String, int>? bindings;
+  final Map<int, MentionPerson> byId;
+  final void Function(int, String)? onOpen;
 
   static Map<String, MentionPerson> profiles(
     Iterable<GroupMember> members,
@@ -144,11 +150,6 @@ class GroupMentions extends InheritedWidget {
     return handles;
   }
 
-  static const _before = r'''(^|[\s(\[{"'])''';
-  static const _after = r'''(?=$|[\s,!?;:)"'}\]]|\.(?=\s|$))''';
-  static final _tag = RegExp('$_before@([A-Za-z0-9_]{3,30})$_after');
-  static final _draft = RegExp('$_before@([A-Za-z0-9_]{0,30})$_after');
-
   /// The picker and the rendered message agree on token boundaries. Only
   /// inspect the neighbourhood of the caret, even for a long pasted message.
   static TextRange? editing(TextEditingValue value) {
@@ -161,7 +162,7 @@ class GroupMentions extends InheritedWidget {
     }
     final caret = selection.end;
     final start = caret > 32 ? caret - 32 : 0;
-    for (final match in _draft.allMatches(value.text, start)) {
+    for (final match in groupDraftToken.allMatches(value.text, start)) {
       if (match.start >= caret) break;
       final at = match.start + match[1]!.length;
       if (at < caret && caret <= match.end) {
@@ -188,27 +189,46 @@ class GroupMentions extends InheritedWidget {
 
   /// Only the plain ranges outside the link recognizers enter this method.
   TextSpan span(String source, Color ink) {
-    if (handles.isEmpty || !source.contains('@')) return chatGlyphs(source);
+    if ((bindings ?? handles).isEmpty || !source.contains('@')) {
+      return chatGlyphs(source);
+    }
     final spans = <InlineSpan>[];
     var offset = 0;
-    for (final match in _tag.allMatches(source)) {
+    for (final match in groupMentionToken.allMatches(source)) {
       final start = match.start + match[1]!.length;
       final token = source.substring(start, match.end);
-      final joined = handles[token.toLowerCase()];
-      if (joined == null || joined.isAfter(sentAt)) continue;
+      final key = token.toLowerCase();
+      final userId = bindings?[key];
+      final joined = handles[key];
+      if (bindings == null && (joined == null || joined.isAfter(sentAt))) {
+        continue;
+      }
+      final person = bindings == null ? people[key] : byId[userId];
+      if (bindings != null && person == null) continue;
       if (offset < start) {
         spans.add(chatGlyphs(source.substring(offset, start)));
       }
-      final person = people[token.toLowerCase()];
+      Widget? pill;
+      if (person != null) {
+        pill = MentionPill(person: person, token: token, ink: ink);
+        if (userId != null && onOpen != null) {
+          pill = Semantics(
+            link: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onOpen!(userId, person.name),
+              child: pill,
+            ),
+          );
+        }
+      }
       spans.add(
-        person != null
+        pill != null
             ? WidgetSpan(
                 alignment: PlaceholderAlignment.middle,
                 // WidgetSpan scales its entire child with the paragraph.
                 // Applying it again inside the name would scale text twice.
-                child: MediaQuery.withNoTextScaling(
-                  child: MentionPill(person: person, token: token, ink: ink),
-                ),
+                child: MediaQuery.withNoTextScaling(child: pill),
               )
             : TextSpan(
                 text: token,
@@ -227,6 +247,9 @@ class GroupMentions extends InheritedWidget {
 
   @override
   bool updateShouldNotify(GroupMentions oldWidget) =>
+      bindings != oldWidget.bindings ||
+      byId != oldWidget.byId ||
+      onOpen != oldWidget.onOpen ||
       people != oldWidget.people ||
       handles != oldWidget.handles ||
       sentAt != oldWidget.sentAt;
