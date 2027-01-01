@@ -39,12 +39,24 @@ class RecentChats {
   static const page = 50;
 
   final _chats = <Object, KeptChat>{};
+  final _revoked = <Object>{};
+
+  // A route closing after a confirmed removal may still try to restore its
+  // last page from dispose. Only a confirmed active row permits keeping it.
+  void setRevoked(Object chat, bool revoked) {
+    if (revoked) {
+      _revoked.add(chat);
+      forget(chat);
+    } else {
+      _revoked.remove(chat);
+    }
+  }
 
   KeptChat? of(Object chat) => _chats[chat];
 
   void keep(Object chat, KeptChat kept) {
     _chats.remove(chat);
-    if (kept.messages.isEmpty) return;
+    if (kept.messages.isEmpty || _revoked.contains(chat)) return;
     _chats[chat] = kept;
     if (_chats.length > most) _chats.remove(_chats.keys.first);
   }

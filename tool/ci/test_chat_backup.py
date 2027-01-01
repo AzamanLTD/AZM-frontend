@@ -14,6 +14,13 @@ DOMAINS = {
 
 
 class ChatBackup(unittest.TestCase):
+    def test_history_channel_uses_a_fixed_directory_outside_backups(self):
+        source = (MAIN / "kotlin/com/azaman/app/MainActivity.kt").read_text(encoding="utf-8")
+        self.assertIn('"chatHistoryDirectory" -> chatHistoryDirectory(result)', source)
+        self.assertIn("val root = app.noBackupFilesDir.canonicalFile", source)
+        self.assertIn('val folder = File(root, "chat_history")', source)
+        self.assertIn("folder.canonicalFile == folder", source)
+
     def test_app_disables_backup_and_points_to_the_rules(self):
         app = ET.parse(MAIN / "AndroidManifest.xml").find("application")
         self.assertEqual(app.get(ANDROID + "allowBackup"), "false")

@@ -41,6 +41,27 @@ class _People extends FriendProvider {
   };
 
   bool failing = false;
+  bool _read = false;
+  List<Map<String, dynamic>> _saved = const [];
+
+  @override
+  bool get friendsRead => _read;
+
+  @override
+  List<Map<String, dynamic>> get offlineFriends => _saved;
+
+  void showSaved() {
+    _saved = friends;
+    friends = [];
+    friendsFailed = true;
+    notifyListeners();
+  }
+
+  void confirmEmpty() {
+    _read = true;
+    friendsFailed = false;
+    notifyListeners();
+  }
 
   @override
   Future<void> refreshAll() async {}
@@ -156,6 +177,53 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
   }
+
+  testWidgets(
+    'saved friends support Archive and open without payment or swipe actions',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await openHub(tester);
+      people.showSaved();
+      await settle(tester);
+      final saved = find.byKey(const ValueKey('inbox_offline_friend_f1'));
+      expect(saved, findsOneWidget);
+      expect(find.byKey(const ValueKey('inbox_swipe_friend_f1')), findsNothing);
+      expect(find.text('Kofi Mensah'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('inbox_archived_row')));
+      await settle(tester);
+      expect(saved, findsNothing);
+      expect(
+        find.byKey(const ValueKey('inbox_offline_friend_f2')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('inbox_swipe_friend_f2')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('inbox_archive_back')));
+      await settle(tester);
+      await tester.tap(saved);
+      await settle(tester);
+      final page = tester.widget<FriendChatScreen>(
+        find.byType(FriendChatScreen),
+      );
+      expect(page.friendshipId, 'f1');
+      expect(page.startAction, isNull);
+      await end(tester);
+    },
+  );
+
+  testWidgets('a confirmed empty list replaces the saved personal rows', (
+    tester,
+  ) async {
+    await openHub(tester);
+    people.showSaved();
+    await settle(tester);
+    expect(find.text('Big Sis'), findsOneWidget);
+    people.confirmEmpty();
+    await settle(tester);
+    expect(find.text('Big Sis'), findsNothing);
+    expect(find.byKey(const ValueKey('inbox_archived_row')), findsNothing);
+    expect(find.text('Amanfro hikers'), findsOneWidget);
+    await end(tester);
+  });
 
   testWidgets('Hidden Archive stays reachable after reopening Chats', (
     tester,

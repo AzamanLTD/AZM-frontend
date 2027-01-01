@@ -154,7 +154,9 @@ class FriendService {
   /// Remove a friend
   Future<bool> removeFriend(String id, String token) async {
     final response = await _api.delete('/friends/$id');
-    return response.statusCode == 200;
+    if (response.statusCode != 200) return false;
+    final body = jsonDecode(response.body);
+    return body is Map && body['success'] == true;
   }
 
   // ===========================================================================

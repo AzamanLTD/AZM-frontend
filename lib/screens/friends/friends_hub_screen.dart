@@ -509,6 +509,7 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
         _entries(
           provider,
           ref.watch(groupListProvider).valueOrNull ?? const [],
+          offline: _offlineRows(provider),
         ).any((e) => e.archived);
     final hideArchive = ref.watch(hideArchiveProvider) != false;
     final colors = tone.upper;
@@ -907,7 +908,16 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     );
   }
 
-  Widget _row(InboxEntry e) {
+  Widget _row(InboxEntry e, {required bool offline}) {
+    if (offline && e.kind == InboxKind.friend) {
+      // A copy on this phone is enough to revisit a conversation. Only
+      // current friendships can expose the swipe actions or start a payment.
+      return InboxRow(
+        key: ValueKey('inbox_offline_friend_${e.id}'),
+        entry: e,
+        onTap: () => _openEntry(e),
+      );
+    }
     return InboxSwipeRow(
       key: ValueKey('inbox_swipe_${e.kind.name}_${e.id}'),
       rowId: '${e.kind.name}:${e.id}',
@@ -1087,16 +1097,25 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   // (snap physics: deliberate band resistance, casual flicks spring back);
   // returning to the top stops at CLOSED (offset 0) — no automatic reopen.
 
+  // Keep local rows out of people searches, recipients and other channels.
+  // A confirmed empty inbox also supersedes what the phone held.
+  List<Map<String, dynamic>> _offlineRows(FriendProvider provider) =>
+      _channel == 0 && provider.friends.isEmpty && !provider.friendsRead
+      ? provider.offlineFriends
+      : const [];
+
   Widget _buildInbox(InboxTone tone, FriendProvider provider) {
     final travel = AzMotion.of(context).travel;
     final groupsAsync = ref.watch(groupListProvider);
     final groups = groupsAsync.valueOrNull ?? const <GroupSummary>[];
 
+    final offline = _offlineRows(provider);
     final loading =
         provider.isLoading &&
         provider.friends.isEmpty &&
+        offline.isEmpty &&
         (groupsAsync.isLoading || groups.isEmpty);
-    final entries = _entries(provider, groups);
+    final entries = _entries(provider, groups, offline: offline);
 
     return RefreshIndicator(
       // Personal is kept fresh by its providers.
@@ -1146,7 +1165,13 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
           valueListenable: _pullDistance,
           child: InboxRailViewport(
             controller: _inboxScroll,
-            child: _buildInboxScroll(tone, entries, travel, loading),
+            child: _buildInboxScroll(
+              tone,
+              entries,
+              travel,
+              loading,
+              offline: offline.isNotEmpty,
+            ),
           ),
           builder: (context, p, child) => Stack(
             fit: StackFit.expand,
@@ -1268,8 +1293,9 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
     InboxTone tone,
     List<InboxEntry> entries,
     bool travel,
-    bool loading,
-  ) {
+    bool loading, {
+    required bool offline,
+  }) {
     final active = [
       for (final e in entries)
         if (e.archived == _showArchived) e,
@@ -1358,7 +1384,8 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
                     // No dividers: even spacing carries the rhythm.
                     SliverList.builder(
                       itemCount: active.length,
-                      itemBuilder: (context, i) => _row(active[i]),
+                      itemBuilder: (context, i) =>
+                          _row(active[i], offline: offline),
                     ),
                 ],
                 // Live band clearance — the shell publishes the exact
@@ -1414,13 +1441,14 @@ class _FriendsHubScreenState extends ConsumerState<FriendsHubScreen>
   /// `_ChatListEntry` produced.
   List<InboxEntry> _entries(
     FriendProvider provider,
-    List<GroupSummary> groups,
-  ) {
+    List<GroupSummary> groups, {
+    List<Map<String, dynamic>> offline = const [],
+  }) {
     final member = ref.read(authProvider).user;
     final currentUsername = member?.username ?? '';
     final currentId = int.tryParse(member?.id ?? '');
     final list = <InboxEntry>[
-      for (final f in provider.friends)
+      for (final f in offline.isEmpty ? provider.friends : offline)
         InboxEntry.fromFriend(f, currentUsername: currentUsername),
       for (final g in groups)
         InboxEntry.fromGroup(

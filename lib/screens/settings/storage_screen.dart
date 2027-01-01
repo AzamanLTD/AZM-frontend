@@ -23,6 +23,7 @@ import 'package:azaman/services/chat_picture_index.dart';
 import 'package:azaman/services/chat_picture_removal.dart';
 import 'package:azaman/services/chat_document_download.dart';
 import 'package:azaman/widgets/azaman_confirm_sheet.dart';
+import 'package:azaman/services/direct_history.dart';
 import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/screens/friends/friend_chat_screen.dart';
 import 'package:azaman/screens/group_chat/group_chat_screen.dart';
@@ -37,6 +38,14 @@ import 'package:azaman/services/sticker_delivery.dart';
 import 'package:azaman/services/picture_cache.dart';
 import 'package:azaman/utils/plain_error.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
+
+typedef _HistorySize = ({int chats, int messages, int bytes});
+
+final _historySize = FutureProvider.autoDispose<_HistorySize?>((ref) async {
+  final owner = ref.watch(phoneStorageOwnerProvider);
+  if (owner == null) return null;
+  return ref.watch(directHistoryProvider).deviceUsage(owner);
+});
 
 class StorageScreen extends ConsumerStatefulWidget {
   const StorageScreen({super.key}) : _browser = kIsWeb;
@@ -53,7 +62,53 @@ class StorageScreen extends ConsumerStatefulWidget {
 class _StorageScreenState extends ConsumerState<StorageScreen> {
   bool _clearing = false;
   bool _manageStickers = false;
+  bool _clearingHistory = false;
   int _session = 0;
+
+  Future<void> _clearHistory(String owner, int session) async {
+    bool current() =>
+        mounted &&
+        session == _session &&
+        ref.read(phoneStorageOwnerProvider) == owner;
+    if (_clearingHistory || !current()) return;
+    setState(() => _clearingHistory = true);
+    try {
+      final confirmed = await AzamanConfirmSheet.show(
+        context,
+        title: 'Clear offline messages?',
+        message:
+            'Remove saved personal chat texts for this account from this phone? '
+            'Original messages, media and transaction records stay. '
+            'Available messages may download again when you open a chat.',
+        confirmLabel: 'Clear offline copies',
+        destructive: true,
+      );
+      if (confirmed != true || !current()) return;
+      var cleared = false;
+      try {
+        cleared = await ref
+            .read(directHistoryProvider)
+            .clearDeviceHistory(owner);
+        if (cleared && current() && ref.exists(friendProvider)) {
+          ref.read(friendProvider).discardOfflineList();
+        }
+      } catch (_) {
+        // A storage failure can leave part of the history on this phone.
+      }
+      if (!mounted || !current()) return;
+      ref.invalidate(_historySize);
+      ref.invalidate(phoneStorageProvider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        azMessage(
+          cleared
+              ? 'Offline copies cleared.'
+              : 'Could not clear all offline copies. Try again.',
+        ),
+      );
+    } finally {
+      if (current()) setState(() => _clearingHistory = false);
+    }
+  }
 
   Future<void> _clear(int session) async {
     if (_clearing || session != _session) return;
@@ -95,9 +150,16 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     ref.listen(phoneStorageOwnerProvider, (_, _) {
       _session++;
       _manageStickers = false;
+      _clearingHistory = false;
     });
-    final canManageStickers =
-        !AppConfig.demoMode && ref.watch(phoneStorageOwnerProvider) != null;
+    final owner = AppConfig.demoMode
+        ? null
+        : ref.watch(phoneStorageOwnerProvider);
+    final canManageStickers = owner != null;
+    // Suppress stale measurements during an account change or a fresh read.
+    final history = owner == null
+        ? null
+        : ref.watch(_historySize).unwrapPrevious().valueOrNull;
     if (canManageStickers && _manageStickers) {
       ref.listen(stickerStorageInfoProvider, (before, after) {
         // The header includes these files in the phone's cache directory.
@@ -185,6 +247,36 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                     ),
                   ),
                   if (_manageStickers) const StickerStorage(inline: true),
+                ],
+              ),
+            ],
+            if (owner != null && history != null) ...[
+              const SizedBox(height: 12),
+              SettingsCard(
+                tone: tone,
+                children: [
+                  SettingsRow(
+                    look: look,
+                    icon: HugeIconsStroke.message01,
+                    title: 'Offline messages',
+                    subtitle: history.messages == 0
+                        ? 'No personal chat texts saved on this phone.'
+                        : '${history.messages} ${history.messages == 1 ? 'message' : 'messages'} '
+                              'in ${history.chats} personal ${history.chats == 1 ? 'chat' : 'chats'}',
+                    value: sizeWords(history.bytes),
+                  ),
+                  if (history.messages > 0)
+                    SettingsRow(
+                      look: look,
+                      icon: HugeIconsStroke.clean,
+                      title: _clearingHistory
+                          ? 'Checking offline copies…'
+                          : 'Clear offline messages',
+                      subtitle: 'Keep original chats, media and transactions.',
+                      onTap: _clearingHistory
+                          ? null
+                          : () => _clearHistory(owner, session),
+                    ),
                 ],
               ),
             ],

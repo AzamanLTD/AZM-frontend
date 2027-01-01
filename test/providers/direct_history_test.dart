@@ -454,6 +454,29 @@ void main() {
   });
 
   testWidgets(
+    'scrolls past 50 saved texts while offline without moving the server cursor',
+    (t) async {
+      final gate = Completer<void>();
+      server.holdHistoryResponse = gate.future;
+      server.messages.clear();
+      final history = _PagedHistory([for (var i = 75; i > 0; i--) message(i)]);
+      final app = session(history: history);
+      await settle(t);
+      final chat = premiumChatProvider(params);
+      expect(app.read(chat).messages, hasLength(50));
+      expect(app.read(chat).hasMore, isFalse);
+      await app.read(chat.notifier).loadMessages(loadMore: true);
+      expect(history.seen, ['m26']);
+      expect(app.read(chat).messages, hasLength(75));
+      expect(receipts(), isEmpty);
+      gate.complete();
+      await settle(t);
+      expect(app.read(chat).messages, isEmpty);
+      app.dispose();
+    },
+  );
+
+  testWidgets(
     'a cold chat shows stored rows while the network is pending, then reconciles an empty page',
     (tester) async {
       final warm = session();
@@ -642,5 +665,27 @@ class _DelayedHistory extends DirectHistory {
   Future<List<ChatMessage>> restore(String user, String thread, String peer) {
     started = true;
     return page.future;
+  }
+}
+
+class _PagedHistory extends DirectHistory {
+  _PagedHistory(this.rows);
+  final List<ChatMessage> rows;
+  final seen = <String>[];
+  @override
+  Future<List<ChatMessage>> restore(
+    String user,
+    String thread,
+    String peer,
+  ) async => rows.take(50).toList();
+  @override
+  Future<List<ChatMessage>> older(
+    String user,
+    String thread,
+    String peer,
+    String beforeId,
+  ) async {
+    seen.add(beforeId);
+    return rows.skip(50).toList();
   }
 }

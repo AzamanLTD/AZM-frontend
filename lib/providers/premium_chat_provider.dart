@@ -855,6 +855,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   bool _denied = false;
   int _changes = 0;
   String? _verifiedPeer;
+  String? _localBefore;
+  bool _readingLocal = false;
 
   // A cached account id alone is not proof of a current friendship.
   String? _knownPeer() {
@@ -867,6 +869,21 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       final person = row['friend'];
       final id = (person is Map ? person['id'] : row['friendId'])?.toString();
       return id != null && id.isNotEmpty && id != _myUserId ? id : null;
+    }
+    return null;
+  }
+
+  // Only first paint and local scrolling can use a saved contact. Sending,
+  // receipts and encryption approval still require the live friendship.
+  String? _displayPeer() {
+    final confirmed = _knownPeer();
+    if (confirmed != null || !_direct || !_ref.exists(friendProvider)) {
+      return confirmed;
+    }
+    for (final row in _ref.read(friendProvider).offlineFriends) {
+      if (row['friendshipId'] == _params.contextId && row['friend'] is Map) {
+        return row['friend']['id']?.toString();
+      }
     }
     return null;
   }
@@ -885,6 +902,7 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   }
 
   void _forgetDirect() {
+    _localBefore = null;
     if (!_direct) return;
     if (_verifiedPeer != null && _pilot && !kIsWeb && _sameSession) {
       final peer = int.tryParse(_verifiedPeer!);
@@ -921,12 +939,39 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
   void _rememberDirect(
     Map<String, dynamic> body,
     List<ChatMessage> page,
-    int changes,
-  ) {
+    int changes, {
+    bool older = false,
+  }) {
     if (!_direct || !_sameSession || changes != _changes) return;
     _denied = false;
     final peer = _knownPeer();
     final friend = body['friend'];
+    // A valid server page can beat the friend list on a cold open. A list
+    // still in flight is not a reason to erase the previous phone history.
+    if (peer == null &&
+        _displayPeer() != null &&
+        friend is Map &&
+        friend['id']?.toString() == _displayPeer() &&
+        body['disappearAfterSeconds'] == null &&
+        !_privateOnly &&
+        !_privatePending &&
+        body['success'] != false) {
+      if ((body['messages'] ?? body['data']) is List) {
+        unawaited(
+          _ref
+              .read(directHistoryProvider)
+              .save(
+                _myUserId,
+                _params.contextId,
+                _displayPeer()!,
+                page,
+                older: older,
+                hasMore: body['hasMore'] == true,
+              ),
+        );
+      }
+      return;
+    }
     if (peer == null ||
         friend is! Map ||
         friend['id']?.toString() != peer ||
@@ -936,14 +981,36 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       return;
     }
     _verifiedPeer = peer;
-    _storeDirect(peer, page);
+    if (_privateOnly || _privatePending) {
+      unawaited(
+        _ref.read(directHistoryProvider).forget(_myUserId, _params.contextId),
+      );
+      return;
+    }
+    if ((body['messages'] ?? body['data']) is! List) return;
+    _storeDirect(peer, page, older: older, hasMore: body['hasMore'] == true);
+    if (!older) {
+      final label = _ref
+          .read(friendProvider)
+          .friends
+          .where(
+            (row) =>
+                (row['friendshipId'] ?? row['id'])?.toString() ==
+                _params.contextId,
+          )
+          .toList();
+      _ref.read(directHistoryProvider).refreshLabels(_myUserId, label);
+    }
   }
 
   void _storeDirect(
     String peer,
     List<ChatMessage> page, {
     bool prepend = false,
+    bool older = false,
+    bool hasMore = false,
   }) {
+    if (_privateOnly || _privatePending || _knownPeer() != peer) return;
     final socket = SocketService.instance.rawSocket;
     final changes = _changes;
     unawaited(
@@ -955,6 +1022,8 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             peer,
             page,
             prepend: prepend,
+            older: older,
+            hasMore: hasMore,
             onStored: (ids) {
               // Never buffer a private receipt across sign-out or socket
               // replacement. A reconnect saves the confirmed page again.
@@ -994,12 +1063,13 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         _ref.read(authProvider).user?.id.toString() == _myUserId &&
         !state.messages.any((m) => m.id.isNotEmpty);
     if (!eligible()) return;
-    final peer = _knownPeer();
+    final peer = _displayPeer();
     if (peer == null) return;
     final rows = await _ref
         .read(directHistoryProvider)
         .restore(_myUserId, _params.contextId, peer);
-    if (rows.isEmpty || !eligible() || _knownPeer() != peer) return;
+    if (rows.isEmpty || !eligible() || _displayPeer() != peer) return;
+    _localBefore = rows.length == DirectHistory.pageSize ? rows.last.id : null;
     _fromLastVisit = {for (final m in rows) m.id};
     final ids = {for (final m in state.messages) m.id};
     state = state.copyWith(
@@ -1011,6 +1081,52 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
         rows.where((m) => !ids.contains(m.id)).toList(),
       ),
     );
+  }
+
+  // The phone cursor belongs only to this offline view. It must never move
+  // the network page number or imply that a message was just read.
+  Future<void> _showOlderLocal(String cursor) async {
+    if (_readingLocal ||
+        _privateOnly ||
+        _privatePending ||
+        _denied ||
+        !_sameSession) {
+      return;
+    }
+    final peer = _displayPeer();
+    if (peer == null) return;
+    final epoch = _historyEpoch;
+    final changes = _changes;
+    _readingLocal = true;
+    try {
+      final rows = await _ref
+          .read(directHistoryProvider)
+          .older(_myUserId, _params.contextId, peer, cursor);
+      if (!mounted ||
+          !_sameSession ||
+          _localBefore != cursor ||
+          _syncedTo != null ||
+          _privateOnly ||
+          _privatePending ||
+          _denied ||
+          state.noLongerMember ||
+          _historyEpoch != epoch ||
+          _changes != changes ||
+          _displayPeer() != peer ||
+          _ref.read(authProvider).user?.id.toString() != _myUserId) {
+        return;
+      }
+      _localBefore = rows.length == DirectHistory.pageSize
+          ? rows.last.id
+          : null;
+      if (rows.isEmpty) return;
+      final held = {for (final m in state.messages) m.id};
+      final more = rows.where((m) => !held.contains(m.id)).toList();
+      _fromLastVisit = {..._fromLastVisit, for (final m in more) m.id};
+      state = state.copyWith(messages: _joined(state.messages, more));
+    } finally {
+      _readingLocal = false;
+    }
   }
 
   void _showLastVisit() {
@@ -1187,6 +1303,9 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
     bool loadMore = false,
     ({FriendDevice device, String id, String localId, String text})? sent,
   }) async {
+    if (loadMore && _direct && _localBefore != null && _syncedTo == null) {
+      return _showOlderLocal(_localBefore!);
+    }
     if (state.isLoading) return;
     if (loadMore && !state.hasMore) return;
     state = state.copyWith(isLoading: true, clearError: true);
@@ -1234,9 +1353,10 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       _groupCursor = body['nextCursor']?.toString();
       _olderUnread = false;
       if (!loadMore) {
+        _localBefore = null;
         _syncedThrough(loaded);
-        _rememberDirect(body, loaded.reversed.toList(), changes);
       }
+      _rememberDirect(body, loaded.reversed.toList(), changes, older: loadMore);
       state = state.copyWith(
         messages: merged,
         hasMore: _params.context == ChatContext.group
@@ -1361,7 +1481,12 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
             (body['messages'] ?? body['data']) is List) {
           _confirmMode(body);
         }
-        if (page == 1) _rememberDirect(body, loaded.reversed.toList(), changes);
+        _rememberDirect(
+          body,
+          loaded.reversed.toList(),
+          changes,
+          older: page > 1,
+        );
         if (encryptionRequired) {
           rawRows.addAll(
             (body['messages'] ?? body['data'] ?? const []) as List,

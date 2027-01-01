@@ -28,7 +28,34 @@ import 'package:azaman/providers/premium_chat_provider.dart';
 
 class FriendProvider with ChangeNotifier {
   final Ref _ref;
-  final FriendService _service = FriendService();
+  final FriendService _service;
+  int _listVersion = 0;
+  List<Map<String, dynamic>> _saved = const [];
+  List<Map<String, dynamic>> get offlineFriends =>
+      _listRead || friends.isNotEmpty ? const [] : _saved;
+
+  void discardOfflineList() {
+    _saved = const [];
+    _offlineVersion++;
+    notifyListeners();
+  }
+
+  int _offlineVersion = 0;
+  Future<void> _readSaved(String owner) async {
+    final version = ++_offlineVersion;
+    final list = await _ref
+        .read(directHistoryProvider)
+        .savedConversations(owner);
+    if (_isDisposed ||
+        _listRead ||
+        version != _offlineVersion ||
+        owner != _userId) {
+      return;
+    }
+    _saved = list;
+    notifyListeners();
+  }
+
   bool _isDisposed = false;
 
   // ── State ─────────────────────────────────────────────────────────────────
@@ -65,7 +92,8 @@ class FriendProvider with ChangeNotifier {
   // this provider is a SHARED listener, it must never deafen the app.
   final List<Function> _socketUnsubscribers = [];
 
-  FriendProvider(this._ref) {
+  FriendProvider(this._ref, {FriendService? service})
+    : _service = service ?? FriendService() {
     SocketService.instance.socketChanges.addListener(_rebindSocket);
     _initSocket();
   }
@@ -346,15 +374,59 @@ class FriendProvider with ChangeNotifier {
   // DATA FETCHING
   // ===========================================================================
 
+  void _threadAccess(String id, {required bool revoked}) {
+    if (id.isEmpty) return;
+    final chat = ChatContextParams(context: ChatContext.friend, contextId: id);
+    _ref.read(recentChatsProvider).setRevoked(chat, revoked);
+    if (revoked) _ref.read(chatDraftsProvider).forgetRoom(id, group: false);
+  }
+
+  /// Only an explicit acknowledgement ends the friendship. A chat missing
+  /// from a paginated or failed response says nothing about its membership.
+  Future<bool> removeFriend(String id) async {
+    final token = _token;
+    if (id.isEmpty || token == null) return false;
+    final owner = _userId;
+    if (owner == null) return false;
+    final removed = await _service.removeFriend(id, token);
+    if (!removed || _isDisposed || _userId != owner) return false;
+    _listVersion++;
+    discardOfflineList();
+    friends = [
+      for (final row in friends)
+        if ((row['friendshipId'] ?? row['id'])?.toString() != id) row,
+    ];
+    _threadAccess(id, revoked: true);
+    final cleared = _ref.read(directHistoryProvider).forget(owner, id);
+    notifyListeners();
+    await cleared;
+    return true;
+  }
+
   Future<void> fetchFriends() async {
     final token = _token;
     if (token == null) return;
     _initSocket();
-
+    final version = ++_listVersion;
+    final owner = _userId;
+    if (!_listRead && owner != null && _saved.isEmpty) _readSaved(owner);
     try {
-      friends = (await _service.getFriends(
-        token,
-      )).map(InboxPreview.friendRow).toList();
+      final rows = await _service.getFriends(token);
+      if (_isDisposed || version != _listVersion || _userId != owner) return;
+      friends = rows.map(InboxPreview.friendRow).toList();
+      for (final row in friends) {
+        final id = (row['friendshipId'] ?? row['id'])?.toString();
+        final blocked = row['blockedByMe'];
+        if (id == null || id.isEmpty || blocked is! bool) continue;
+        _threadAccess(id, revoked: blocked);
+        if (blocked && owner != null) {
+          _ref.read(directHistoryProvider).forget(owner, id);
+        }
+      }
+      _saved = const [];
+      if (owner != null && friends.isNotEmpty) {
+        _ref.read(directHistoryProvider).refreshLabels(owner, friends);
+      }
       _listRead = true;
       friendsFailed = false;
       // The BE already returns rows ordered by Friendship.updatedAt DESC
@@ -381,7 +453,7 @@ class FriendProvider with ChangeNotifier {
       notifyListeners();
     } catch (e) {
       debugPrint('FriendProvider.fetchFriends error: $e');
-      if (!_isDisposed) {
+      if (!_isDisposed && version == _listVersion) {
         friendsFailed = true;
         notifyListeners();
       }
@@ -426,6 +498,20 @@ class FriendProvider with ChangeNotifier {
       if (res.statusCode != 200) {
         throw Exception('Chat preference refused (${res.statusCode})');
       }
+      if (!_isDisposed && _userId != null) {
+        _ref
+            .read(directHistoryProvider)
+            .refreshLabels(
+              _userId!,
+              friends
+                  .where(
+                    (row) =>
+                        (row['friendshipId'] ?? row['id'])?.toString() ==
+                        friendshipId,
+                  )
+                  .toList(),
+            );
+      }
     } catch (e) {
       final j = friends.indexWhere(
         (f) => (f['friendshipId'] ?? f['id'])?.toString() == friendshipId,
@@ -464,7 +550,10 @@ class FriendProvider with ChangeNotifier {
   /// The server confirmed a block or an unblock: the row says so at once, and
   /// the list is read again behind it.
   void markBlocked(int userId, bool blocked) {
-    if (blocked && !_isDisposed) {
+    if (_isDisposed) return;
+    _listVersion++;
+    discardOfflineList();
+    if (blocked) {
       final user = _userId;
       if (user != null) {
         _ref.read(directHistoryProvider).forgetPeer(user, '$userId');
@@ -474,6 +563,8 @@ class FriendProvider with ChangeNotifier {
     }
     final i = friends.indexWhere((row) => _personIdOf(row) == userId);
     if (i < 0) return;
+    final thread = (friends[i]['friendshipId'] ?? friends[i]['id'])?.toString();
+    if (thread != null) _threadAccess(thread, revoked: blocked);
     friends[i] = {...friends[i], 'blockedByMe': blocked};
     notifyListeners();
     fetchFriends();
