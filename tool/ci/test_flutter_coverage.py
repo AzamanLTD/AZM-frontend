@@ -110,6 +110,36 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(seen, [files, ["second"], ["first", "last"]])
         self.assertCountEqual(self.output.read_text().splitlines(), files)
 
+    def test_distinct_shutdown_crashes_keep_each_successful_report_once(self):
+        seen = []
+
+        def collect(batch, report):
+            seen.append(batch)
+            self.assertFalse(report.exists())
+            if len(seen) in (1, 3):
+                report.write_text("partial")
+                return ("teardown", batch[-1])
+            report.write_text("\n".join(batch))
+            return "passed"
+
+        with patch.object(runner, "attempt", side_effect=collect), patch("builtins.print"):
+            runner.run(["a", "b", "c"], self.output)
+        self.assertEqual(seen, [["a", "b", "c"], ["c"], ["a", "b"], ["b"], ["a"]])
+        self.assertCountEqual(self.output.read_text().splitlines(), ["a", "b", "c"])
+
+    def test_repeated_crash_third_crash_and_real_failures_stop_collection(self):
+        first = ("teardown", "a")
+        second = ("teardown", "b")
+        for outcomes in ([first, first], [first, "passed", "failed"],
+                         [first, "passed", second, "failed"],
+                         [first, "passed", second, "passed", ("teardown", "c")]):
+            with self.subTest(outcomes=outcomes), patch.object(
+                    runner, "attempt", side_effect=outcomes) as attempt, patch("builtins.print"):
+                with self.assertRaises(SystemExit):
+                    runner.run(["a", "b", "c"], self.output)
+                self.assertEqual(attempt.call_count, len(outcomes))
+                self.assertFalse(self.output.exists())
+
     def test_assertion_on_isolated_retry_fails_the_entire_run(self):
         with patch.object(runner, "attempt", side_effect=[("teardown", "a"), "failed"]) as attempt, patch("builtins.print"):
             with self.assertRaises(SystemExit):

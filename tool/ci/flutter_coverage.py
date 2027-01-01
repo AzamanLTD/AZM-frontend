@@ -79,18 +79,29 @@ def run(files, output):
             report = Path(folder) / f"{start}.info"
             outcome = attempt(batch, report)
             if isinstance(outcome, tuple) and outcome[0] == "teardown":
-                # Rerun every test exactly once. A fresh process for the
-                # affected file avoids recreating the same teardown order.
-                print("::warning::Native tester failed after completion. Repeating all affected tests in fresh processes.")
-                failed = outcome[1]
-                report.unlink(missing_ok=True)
-                for index, group in enumerate(([failed], [f for f in batch if f != failed])):
-                    if not group:
-                        continue
-                    retry = Path(folder) / f"{start}-retry-{index}.info"
-                    if attempt(group, retry) != "passed":
+                # A second distinct suite can crash on shutdown in the remainder.
+                # Each isolated retry must pass. Never retry a test failure.
+                for index in range(2):
+                    failed = outcome[1]
+                    if failed not in batch:
+                        raise SystemExit("Unknown suite in native teardown report")
+                    print(f"::warning::Native tester failed after completion. Isolating {failed} and repeating the remaining suites.")
+                    report.unlink(missing_ok=True)
+                    retry = Path(folder) / f"{start}-isolated-{index}.info"
+                    if attempt([failed], retry) != "passed":
                         raise SystemExit("Flutter tests or coverage collection failed on retry")
                     reports.append(retry)
+                    batch = [path for path in batch if path != failed]
+                    if not batch:
+                        break
+                    outcome = attempt(batch, report)
+                    if outcome == "passed":
+                        reports.append(report)
+                        break
+                    if not isinstance(outcome, tuple) or outcome[0] != "teardown":
+                        raise SystemExit("Flutter tests or coverage collection failed on retry")
+                else:
+                    raise SystemExit("Too many native teardown failures in one batch")
                 continue
             if outcome == "teardown":
                 print("::warning::Native tester failed after completion. Repeating this complete coverage batch once.")
