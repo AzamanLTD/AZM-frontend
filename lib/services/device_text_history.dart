@@ -40,7 +40,11 @@ class _DeviceTextHistory {
     await db.execute(
       'CREATE TABLE IF NOT EXISTS labels (thread TEXT PRIMARY KEY, peer TEXT NOT NULL, payload BLOB NOT NULL)',
     );
+    await db.execute(_customerTable);
     await db.execute(_groupTable);
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS group_by_message ON group_texts(mid)',
+    );
     await db.execute(_groupLabelsTable);
     return _database = db;
   }
@@ -56,6 +60,7 @@ class _DeviceTextHistory {
       // An old database without its device-only key is not recoverable.
       await db.delete('labels');
       await db.delete('texts');
+      await db.delete('customer_texts');
       await db.delete('group_labels');
       await db.delete('group_texts');
       record = {
@@ -88,6 +93,7 @@ class _DeviceTextHistory {
       final db = await _open();
       await db?.delete('labels');
       await db?.delete('texts');
+      await db?.delete('customer_texts');
       await db?.delete('group_labels');
       await db?.delete('group_texts');
     }

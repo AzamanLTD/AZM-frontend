@@ -4,6 +4,8 @@ import 'dart:async';
 import 'package:azaman/business_chats/customer_chats_data.dart';
 import 'package:azaman/business_kit/business_api.dart';
 import 'package:azaman/business_people/people_data.dart';
+import 'package:azaman/providers/auth_provider.dart';
+import 'package:azaman/services/api_client.dart' show ApiException;
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
 import 'package:azaman/visual/az_light.dart' show azClockProvider;
@@ -133,14 +135,20 @@ class CartQuestionLink extends ConsumerWidget {
         look: look,
         label: 'View cart · ${cedis(cart.offered ?? cart.total)}',
         onTap: () {
+          final member = ref.read(authProvider).user?.id;
+          if (member == null) return;
           reloadCartQuestions(ref, thread);
           showModalBottomSheet<void>(
             context: context,
             isScrollControlled: true,
             useSafeArea: true,
             backgroundColor: tone.lowerCard,
-            builder: (_) =>
-                _CartReview(thread: thread, reviewed: cart, look: look),
+            builder: (_) => _CartReview(
+              thread: thread,
+              reviewed: cart,
+              look: look,
+              member: member,
+            ),
           );
         },
       ),
@@ -150,11 +158,13 @@ class CartQuestionLink extends ConsumerWidget {
 
 class _CartReview extends ConsumerStatefulWidget {
   const _CartReview({
+    required this.member,
     required this.thread,
     required this.reviewed,
     required this.look,
   });
   final CartThread thread;
+  final String member;
   final _Cart reviewed;
   final SettingsLook look;
 
@@ -169,10 +179,29 @@ class _CartReviewState extends ConsumerState<_CartReview>
   String _price = '';
   String? _confirmed;
   Timer? _expiry;
+  bool _ended = false;
+  bool get _active => mounted && !_ended;
+  bool _refused(Object? error) =>
+      error is ApiException && const {401, 403, 404}.contains(error.statusCode);
+
+  void _endReview() {
+    if (!_active) return;
+    _expiry?.cancel();
+    setState(() {
+      _ended = true;
+      _confirmed = null;
+      _price = '';
+      _busy = _uncertain = false;
+    });
+  }
 
   @override
   void initState() {
     super.initState();
+    _ended = ref.read(authProvider).user?.id != widget.member;
+    ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
+      _endReview();
+    });
     WidgetsBinding.instance.addObserver(this);
     final until = widget.reviewed.until;
     final now = ref.read(azClockProvider)();
@@ -185,7 +214,7 @@ class _CartReviewState extends ConsumerState<_CartReview>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
+    if (_active && state == AppLifecycleState.resumed) {
       ref.invalidate(handsProvider(widget.thread.store));
       reloadCartQuestions(ref, widget.thread);
     }
@@ -212,14 +241,14 @@ class _CartReviewState extends ConsumerState<_CartReview>
       cart.until?.isAfter(ref.read(azClockProvider)()) == true;
 
   Future<void> _check() async {
-    if (_busy || !_uncertain) return;
+    if (!_active || _busy || !_uncertain) return;
     final thread = widget.thread;
     final provider = _reviews(thread);
     setState(() => _busy = true);
     try {
       ref.invalidate(handsProvider(thread.store));
       final fresh = await ref.refresh(provider.future);
-      if (!mounted || !identical(ref.read(provider).asData?.value, fresh)) {
+      if (!_active || !identical(ref.read(provider).asData?.value, fresh)) {
         return;
       }
       final cart = fresh?.carts[widget.reviewed.message];
@@ -233,11 +262,12 @@ class _CartReviewState extends ConsumerState<_CartReview>
     } catch (_) {
       // Keep the write locked. The user can retry the check after reconnecting.
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (_active) setState(() => _busy = false);
     }
   }
 
   Future<void> _send() async {
+    if (!_active) return;
     final thread = widget.thread;
     final review = ref.read(_reviews(thread)).asData?.value;
     final cart = review?.carts[widget.reviewed.message];
@@ -275,11 +305,15 @@ class _CartReviewState extends ConsumerState<_CartReview>
           saved['offeredTotalGhs'] != offer) {
         throw const FormatException('Offer not confirmed.');
       }
-      if (mounted) setState(() => _confirmed = offer);
-    } catch (_) {
-      if (mounted) setState(() => _uncertain = true);
+      if (_active) setState(() => _confirmed = offer);
+    } catch (e) {
+      if (_refused(e)) {
+        _endReview();
+      } else if (_active) {
+        setState(() => _uncertain = true);
+      }
     } finally {
-      if (mounted) {
+      if (_active) {
         setState(() => _busy = false);
         reloadCartQuestions(ref, thread);
       }
@@ -289,6 +323,27 @@ class _CartReviewState extends ConsumerState<_CartReview>
   @override
   Widget build(BuildContext context) {
     final look = widget.look;
+    if (_ended) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: SettingsButton(
+            look: look,
+            label: 'Close',
+            onTap: () => Navigator.pop(context),
+          ),
+        ),
+      );
+    }
+    ref.listen(customerChatsProvider(widget.thread.store), (_, value) {
+      if (_refused(value.error)) _endReview();
+    });
+    ref.listen(handsProvider(widget.thread.store), (_, value) {
+      if (_refused(value.error) ||
+          value.asData?.value.can('customers.messages') == false) {
+        _endReview();
+      }
+    });
     final query = ref.watch(_reviews(widget.thread));
     final review = query.asData?.value;
     final cart = review?.carts[widget.reviewed.message];

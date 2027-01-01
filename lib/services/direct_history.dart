@@ -15,6 +15,7 @@ import 'package:azaman/services/chat_device_storage.dart';
 
 part 'device_text_history.dart';
 part 'group_history.dart';
+part 'customer_history.dart';
 
 final directHistoryProvider = Provider<DirectHistory>((ref) => DirectHistory());
 
@@ -33,6 +34,7 @@ class _PendingPage {
 /// Native encrypted history, with a bounded legacy fallback. No attachments,
 /// reply previews, payment metadata or pending sends enter this record.
 class DirectHistory {
+  final _customerReads = <_PendingCustomerRead>{};
   final _groupReads = <_PendingGroupRead>{};
   static const pageSize = 50;
   DirectHistory({Database? database}) : _disk = _DeviceTextHistory(database);
@@ -74,6 +76,7 @@ class DirectHistory {
       if (db == null) return;
       final totals = await db.rawQuery(
         'SELECT COUNT(DISTINCT thread) AS chats, COUNT(*) AS messages, COALESCE(SUM(length(payload)),0) AS bytes FROM texts '
+        'UNION ALL SELECT COUNT(DISTINCT thread), COUNT(*), COALESCE(SUM(length(payload)),0) FROM customer_texts '
         'UNION ALL SELECT COUNT(DISTINCT thread), COUNT(*), COALESCE(SUM(length(payload)),0) FROM group_texts',
       );
       int total(String key) =>

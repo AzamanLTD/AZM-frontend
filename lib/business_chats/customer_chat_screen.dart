@@ -23,6 +23,8 @@ import 'package:uuid/uuid.dart';
 import 'package:azaman/business_chats/customer_chats_data.dart';
 import 'package:azaman/business_chats/cart_questions.dart';
 import 'package:azaman/business_people/people_bits.dart' show PersonPicture;
+import 'package:azaman/business_people/people_data.dart' show handsProvider;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/screens/settings/settings_kit.dart';
 import 'package:azaman/screens/settings/settings_look.dart';
@@ -77,6 +79,43 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   bool _loadingOlder = false;
   bool _asking = false;
   Object? _problem;
+  int _access = 0;
+  bool _denied = false;
+
+  bool _current(int access) =>
+      mounted && cueMemberUnchanged && access == _access && !_denied;
+
+  bool _refused(Object? error) =>
+      error is ApiException && const {401, 403, 404}.contains(error.statusCode);
+
+  // All requests and drafts belong to this particular access window.
+  // A later successful retry cannot make an old receipt valid again.
+  void _revoke(Object reason) {
+    if (!mounted || _denied) return;
+    _access++;
+    takeCueRefresh();
+    _text.clear();
+    setState(() {
+      _denied = true;
+      _lines = null;
+      _going.clear();
+      _problem = reason;
+      _more = _loadingOlder = _asking = false;
+    });
+  }
+
+  void _retry() {
+    if (!cueMemberUnchanged) return;
+    ref.invalidate(handsProvider(widget.businessId));
+    if (_denied) {
+      ref.invalidate(customerChatsProvider(widget.businessId));
+      setState(() {
+        _denied = false;
+        _problem = null;
+      });
+    }
+    unawaited(_load());
+  }
 
   CustomerChatsApi get _api =>
       ref.read(customerChatsApiProvider(widget.businessId));
@@ -86,6 +125,11 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   @override
   void initState() {
     super.initState();
+    ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
+      _signals?.cancel();
+      _timer?.cancel();
+      _revoke(StateError('Your account changed.'));
+    });
     WidgetsBinding.instance.addObserver(this);
     _signals = ref
         .read(customerChatSignalsProvider)
@@ -104,7 +148,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && _current(_access)) {
+      ref.invalidate(handsProvider(widget.businessId));
       reloadCartQuestions(ref, _cartThread);
       _load();
     }
@@ -134,7 +179,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   }
 
   Future<void> _load({bool live = false}) async {
-    if (!mounted) return;
+    final access = _access;
+    if (!_current(access)) return;
     if (_asking) {
       queueCueRefresh(live: live && _lines != null && _problem == null);
       return;
@@ -142,8 +188,14 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
     _asking = true;
     final window = cueWindow;
     try {
+      final hands = await ref.read(handsProvider(widget.businessId).future);
+      if (!_current(access)) return;
+      if (!hands.can('customers.messages')) {
+        _revoke(ApiException(statusCode: 403, message: 'Chat access ended.'));
+        return;
+      }
       final part = await _api.lines(widget.customerId);
-      if (!mounted) return;
+      if (!_current(access)) return;
       cueHistory(
         window,
         part.lines.map((l) => (id: l.id, mine: l.ours, at: l.at)),
@@ -169,38 +221,38 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
         _problem = null;
       });
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _problem = e;
-          // Somebody who may not read this any more keeps nothing of it.
-          if (e is ApiException &&
-              (e.statusCode == 401 || e.statusCode == 403)) {
-            _lines = null;
-          }
-        });
+      if (!_current(access)) return;
+      if (_refused(e)) {
+        _revoke(e);
+      } else {
+        setState(() => _problem = e);
       }
     } finally {
-      _asking = false;
-      final queued = takeCueRefresh();
-      if (queued != null) unawaited(_load(live: queued));
+      if (_current(access)) {
+        _asking = false;
+        final queued = takeCueRefresh();
+        if (queued != null) unawaited(_load(live: queued));
+      }
     }
   }
 
   Future<void> _older() async {
+    final access = _access;
+    if (!_current(access)) return;
     final lines = _lines;
     if (!_more || _loadingOlder || lines == null || lines.isEmpty) return;
     setState(() => _loadingOlder = true);
     try {
       final part = await _api.lines(widget.customerId, before: lines.first.at);
-      if (!mounted || _lines == null) return;
+      if (!_current(access) || _lines == null) return;
       setState(() {
         _lines = _joined(part.lines);
         _more = part.more;
       });
-    } catch (_) {
-      // Scrolling again asks again.
+    } catch (e) {
+      if (_current(access) && _refused(e)) _revoke(e);
     } finally {
-      if (mounted) setState(() => _loadingOlder = false);
+      if (_current(access)) setState(() => _loadingOlder = false);
     }
   }
 
@@ -216,6 +268,8 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   }
 
   Future<void> _send(_Draft draft) async {
+    final access = _access;
+    if (!_current(access) || !_going.contains(draft)) return;
     final window = cueWindow;
     final firstTry = draft.problem == null;
     // A poll can see our saved reply before its receipt reaches this phone.
@@ -231,7 +285,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
         draft.text,
         draft.localId,
       );
-      if (!mounted) return;
+      if (!_current(access)) return;
       if (_lines != null) confirmedId = '';
       if (firstTry &&
           _lines != null &&
@@ -247,7 +301,12 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
         if (_lines != null) _lines = _joined([line]);
       });
     } catch (e) {
-      if (mounted) setState(() => draft.problem = plainError(e));
+      if (!_current(access)) return;
+      if (_refused(e)) {
+        _revoke(e);
+      } else {
+        setState(() => draft.problem = plainError(e));
+      }
     } finally {
       finishSendCue(window, attempt, confirmedId);
     }
@@ -257,11 +316,26 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   Widget build(BuildContext context) {
     final tone = AzTwoTone.of(ref.watch(themeProvider));
     final look = SettingsLook.of(tone);
-    final chat = ref
-        .watch(customerChatsProvider(widget.businessId))
-        .valueOrNull
-        ?.where((c) => c.customerId == widget.customerId)
-        .firstOrNull;
+    final inbox = customerChatsProvider(widget.businessId);
+    if (_current(_access)) {
+      ref.listen(handsProvider(widget.businessId), (_, next) {
+        if (_refused(next.error)) {
+          _revoke(next.error!);
+        } else if (next.asData?.value.can('customers.messages') == false) {
+          _revoke(ApiException(statusCode: 403, message: 'Chat access ended.'));
+        }
+      });
+      ref.listen(inbox, (_, next) {
+        if (_refused(next.error)) _revoke(next.error!);
+      });
+    }
+    final chat = _lines == null
+        ? null
+        : ref
+              .watch(inbox)
+              .valueOrNull
+              ?.where((c) => c.customerId == widget.customerId)
+              .firstOrNull;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value:
           (tone.upper.isDark
@@ -285,6 +359,11 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
   }
 
   Widget _body(AzTwoTone tone, SettingsLook look) {
+    if (!cueMemberUnchanged) {
+      return Center(
+        child: SettingsNote('Reopen this chat from Work.', look: look),
+      );
+    }
     final lines = _lines;
     if (lines == null) {
       return _problem == null
@@ -295,7 +374,7 @@ class _CustomerChatScreenState extends ConsumerState<CustomerChatScreen>
                 SettingsProblem(
                   tone: tone,
                   text: plainError(_problem!),
-                  onRetry: _load,
+                  onRetry: _retry,
                 ),
               ],
             );

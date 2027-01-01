@@ -20,6 +20,11 @@ import '../support/business_page_harness.dart';
 final _now = DateTime(2026, 12, 25, 12);
 
 class _Staff extends AuthProvider {
+  void switchAccount() {
+    user = User.fromJson({'id': 'other', 'username': 'other', 'role': 'USER'});
+    notifyListeners();
+  }
+
   @override
   User? user = User.fromJson({
     'id': 'staff',
@@ -44,6 +49,7 @@ Json _line(
 };
 
 class _Server extends BusinessServer {
+  _Server({super.owner, super.rights});
   bool mayOffer = true;
   int? purchases = 4;
   bool wrongReceipt = false;
@@ -165,6 +171,16 @@ class _DelayedApi extends CustomerChatsApi {
 
   Completer<void>? holdRead;
   Completer<void>? holdSend;
+  Completer<void>? holdOffer;
+
+  @override
+  Future<Json> post(String path, [Json body = const {}, String? once]) async {
+    final gate = holdOffer;
+    holdOffer = null;
+    final saved = await super.post(path, body, once);
+    if (gate != null) await gate.future;
+    return saved;
+  }
 
   @override
   Future<ChatLine> send(String customer, String text, String localId) async {
@@ -192,6 +208,7 @@ Future<void> _open(
   _Server server,
   Widget page, {
   _DelayedApi? delayed,
+  _Staff? staff,
   double text = 1,
   Size size = const Size(390, 844),
 }) async {
@@ -204,7 +221,7 @@ Future<void> _open(
     text: text,
     size: size,
     more: [
-      authProvider.overrideWith((_) => _Staff()),
+      authProvider.overrideWith((_) => staff ?? _Staff()),
       if (delayed != null)
         customerChatsApiProvider('b1').overrideWith((ref) => delayed),
       azClockProvider.overrideWithValue(() => _now),
@@ -301,6 +318,8 @@ void main() {
     WidgetTester tester, {
     bool grant = true,
     bool wrong = false,
+    _Staff? staff,
+    Completer<void>? holdOffer,
   }) async {
     final server = _Server()
       ..mayOffer = grant
@@ -320,12 +339,57 @@ void main() {
           },
         ],
       };
-    await _open(tester, server, _chat);
+    await _open(
+      tester,
+      server,
+      _chat,
+      staff: staff,
+      delayed: holdOffer == null
+          ? null
+          : (_DelayedApi(server)..holdOffer = holdOffer),
+    );
     await tapKey(tester, 'review-cart-m3');
     expect(find.textContaining('2 × Cotton shirt · XL'), findsOneWidget);
     expect(find.textContaining('Delivery is separate'), findsOneWidget);
     return server;
   }
+
+  testWidgets(
+    'a pending offer cannot display or refresh a cart across accounts',
+    (tester) async {
+      final staff = _Staff();
+      final gate = Completer<void>();
+      final server = await openCart(tester, staff: staff, holdOffer: gate);
+      await typeIn(tester, 'cart-offer-total', '450');
+      await tapKey(tester, 'send-cart-offer');
+      expect(server.said, hasLength(1));
+      expect(find.textContaining('Offer sent'), findsNothing);
+      staff.switchAccount();
+      await settle(tester);
+      expect(byKey('cart-offer-total'), findsNothing);
+      expect(find.textContaining('2 × Cotton shirt'), findsNothing);
+      expect(find.textContaining('Completed purchases'), findsNothing);
+      gate.complete();
+      await settle(tester);
+      expect(find.textContaining('Offer sent'), findsNothing);
+      expect(byKey('send-cart-offer'), findsNothing);
+      expect(find.text('Close'), findsOneWidget);
+      expect(server.said, hasLength(1));
+    },
+  );
+
+  testWidgets('the cart sheet hides customer details on access denial', (
+    tester,
+  ) async {
+    final server = await openCart(tester);
+    server.status = 403;
+    _signals.add(null);
+    await settle(tester);
+    expect(byKey('cart-offer-total'), findsNothing);
+    expect(find.textContaining('2 × Cotton shirt'), findsNothing);
+    expect(find.textContaining('Completed purchases'), findsNothing);
+    expect(find.text('Close'), findsOneWidget);
+  });
 
   testWidgets(
     'a reviewed cart can receive one lower price with the same customer and store',
@@ -437,6 +501,44 @@ void main() {
       }
     });
   }
+
+  testWidgets('a rejected inbox refresh never reveals stale rows', (
+    tester,
+  ) async {
+    final server = _Server();
+    await _open(tester, server, const CustomerChatsScreen(businessId: 'b1'));
+    expect(byKey('chat-c1'), findsOneWidget);
+    server.status = 403;
+    _signals.add(null);
+    await settle(tester);
+    expect(byKey('chat-c1'), findsNothing);
+    expect(find.text('Is it open?'), findsNothing);
+    expect(find.text('We could not load this'), findsOneWidget);
+    server.status = 200;
+    server.chats.removeAt(0);
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(byKey('chat-c1'), findsNothing);
+    expect(byKey('chat-c2'), findsOneWidget);
+  });
+
+  testWidgets('a previous account cannot reopen the customer list', (
+    tester,
+  ) async {
+    final staff = _Staff();
+    await _open(
+      tester,
+      _Server(),
+      const CustomerChatsScreen(businessId: 'b1'),
+      staff: staff,
+    );
+    expect(byKey('chat-c1'), findsOneWidget);
+    staff.switchAccount();
+    _signals.add(null);
+    await settle(tester);
+    expect(byKey('chat-c1'), findsNothing);
+    expect(find.text('Reopen customer chats from Work.'), findsOneWidget);
+  });
 
   testWidgets('who waits stands first, and one answer settles it', (
     tester,
@@ -619,6 +721,111 @@ void main() {
     _signals.add(null);
     await settle(tester);
     expect(find.text('Is it open?'), findsNothing);
+    expect(byKey('chat-text'), findsNothing);
+    expect(find.text('We could not load this'), findsOneWidget);
+  });
+
+  testWidgets('changing account retires the writer and a pending refresh', (
+    tester,
+  ) async {
+    final staff = _Staff();
+    final server = _Server();
+    final api = _DelayedApi(server);
+    await _open(tester, server, _chat, delayed: api, staff: staff);
+    await typeIn(tester, 'chat-text', 'Private draft');
+    final gate = Completer<void>();
+    api.holdRead = gate;
+    _signals.add(null);
+    await settle(tester);
+    expect(api.holdRead, isNull);
+    staff.switchAccount();
+    await settle(tester);
+    expect(find.text('Private draft'), findsNothing);
+    expect(find.text('Is it open?'), findsNothing);
+    expect(find.text('Abena'), findsNothing);
+    expect(byKey('chat-text'), findsNothing);
+    gate.complete();
+    _signals.add(null);
+    await settle(tester);
+    expect(server.asked, hasLength(2));
+    expect(find.text('Hello'), findsNothing);
+    expect(find.text('Reopen this chat from Work.'), findsOneWidget);
+    expect(cues, isEmpty);
+  });
+
+  testWidgets('a permission change ends a delayed read and clears drafts', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final rights = ['customers.messages'];
+    final server = _Server(owner: false, rights: rights);
+    final api = _DelayedApi(server);
+    await _open(tester, server, _chat, delayed: api);
+    await typeIn(tester, 'chat-text', 'Never carry this over');
+    final gate = Completer<void>();
+    api.holdRead = gate;
+    _signals.add(null);
+    await settle(tester);
+    expect(api.holdRead, isNull);
+    rights.clear();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await settle(tester);
+    expect(find.text('Is it open?'), findsNothing);
+    expect(byKey('chat-text'), findsNothing);
+    rights.add('customers.messages');
+    server.lines = [_line('new', 'Fresh', _now)];
+    await tester.tap(find.text('Try again'));
+    await settle(tester);
+    expect(find.text('Fresh'), findsOneWidget);
+    gate.complete();
+    await settle(tester);
+    expect(find.text('Is it open?'), findsNothing);
+    expect(find.text('Never carry this over'), findsNothing);
+    expect(find.text('Fresh'), findsOneWidget);
+    expect(cues, isEmpty);
+  });
+
+  for (final code in [403, 404]) {
+    testWidgets(
+      'a refused send removes staff text and pending drafts ($code)',
+      (tester) async {
+        final server = _Server()..refuse = (500, 'OOPS', 'Try later.');
+        await _open(tester, server, _chat);
+        await typeIn(tester, 'chat-text', 'Failed earlier');
+        await tapKey(tester, 'chat-send');
+        expect(find.textContaining('Not sent.'), findsOneWidget);
+        server.refuse = (code, 'DENIED', 'No access.');
+        await typeIn(tester, 'chat-text', 'Rejected');
+        await tapKey(tester, 'chat-send');
+        expect(find.text('Is it open?'), findsNothing);
+        expect(find.text('Abena'), findsNothing);
+        expect(byKey('chat-text'), findsNothing);
+        await tester.tap(find.text('Try again'));
+        await settle(tester);
+        expect(find.text('Is it open?'), findsOneWidget);
+        expect(find.text('Failed earlier'), findsNothing);
+        expect(find.text('Rejected'), findsNothing);
+        expect(server.said, hasLength(2));
+      },
+    );
+  }
+
+  testWidgets('an older page denial clears the visible customer conversation', (
+    tester,
+  ) async {
+    final server = _Server()
+      ..lines = [
+        for (var i = 0; i < 90; i++)
+          _line('m$i', 'Line $i', _now.subtract(Duration(minutes: 90 - i))),
+      ];
+    await _open(tester, server, _chat);
+    expect(find.text('Line 89'), findsOneWidget);
+    server.status = 403;
+    for (var i = 0; i < 10 && byKey('chat-text').evaluate().isNotEmpty; i++) {
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await settle(tester);
+    }
     expect(byKey('chat-text'), findsNothing);
     expect(find.text('We could not load this'), findsOneWidget);
   });

@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:azaman/business_chats/customer_chat_screen.dart';
 import 'package:azaman/business_chats/customer_chats_data.dart';
 import 'package:azaman/business_people/people_bits.dart' show PersonPicture;
+import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/screens/notifications/notification_row.dart'
     show notificationTimeLabel;
 import 'package:azaman/screens/settings/settings_kit.dart';
@@ -42,10 +43,15 @@ class CustomerChatsScreen extends ConsumerStatefulWidget {
 
 class _CustomerChatsScreenState extends ConsumerState<CustomerChatsScreen> {
   String get _id => widget.businessId;
+  bool _ended = false;
 
   @override
   void initState() {
     super.initState();
+    _ended = ref.read(authProvider).user == null;
+    ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
+      if (mounted) setState(() => _ended = true);
+    });
     if (widget.customerId case final customer?) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _open(customer);
@@ -54,6 +60,7 @@ class _CustomerChatsScreenState extends ConsumerState<CustomerChatsScreen> {
   }
 
   Future<void> _refresh() async {
+    if (_ended) return;
     ref.invalidate(customerChatsProvider(_id));
     try {
       await ref.read(customerChatsProvider(_id).future);
@@ -63,15 +70,23 @@ class _CustomerChatsScreenState extends ConsumerState<CustomerChatsScreen> {
   }
 
   Future<void> _open(String customer) async {
+    if (_ended) return;
     await pushWithHorizontalTransition<void>(
       context,
       CustomerChatScreen(businessId: _id, customerId: customer),
     );
-    if (mounted) ref.invalidate(customerChatsProvider(_id));
+    if (mounted && !_ended) ref.invalidate(customerChatsProvider(_id));
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_ended) {
+      return SettingsPage(
+        title: 'Customer chats',
+        lower: (_, _, look) =>
+            SettingsNote('Reopen customer chats from Work.', look: look),
+      );
+    }
     final chats = ref.watch(customerChatsProvider(_id));
     final now = ref.watch(azClockProvider)().toLocal();
     return SettingsPage(
@@ -79,8 +94,10 @@ class _CustomerChatsScreenState extends ConsumerState<CustomerChatsScreen> {
       scrollKey: const PageStorageKey('business-chats'),
       onRefresh: _refresh,
       lower: (context, tone, look) => chats.when(
-        skipLoadingOnRefresh: true,
-        skipError: true,
+        // Riverpod retains previous rows on failed refreshes. A retry after
+        // access denial must not reveal those names while it is loading.
+        skipLoadingOnRefresh: !chats.hasError,
+        skipError: false,
         loading: () => const Padding(
           padding: EdgeInsets.symmetric(vertical: 60),
           child: Center(child: AzTurning(size: 26)),

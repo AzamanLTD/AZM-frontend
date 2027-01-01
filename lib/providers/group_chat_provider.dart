@@ -17,6 +17,7 @@ import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/widgets/inbox/inbox_preview.dart';
 import 'package:azaman/services/chat_drafts.dart';
 import 'package:azaman/services/direct_history.dart';
+import 'package:azaman/services/recent_chats.dart';
 import 'package:azaman/services/api_client.dart';
 import 'package:azaman/services/open_conversations.dart';
 import 'package:azaman/services/socket_service.dart';
@@ -527,6 +528,18 @@ class GroupListNotifier extends AsyncNotifier<List<GroupSummary>> {
       for (final event in ['message_deleted', 'message_edited'])
         socket.on(event, (data) {
           if (data is! Map || data['context'] != 'group') return;
+          final id = data['messageId']?.toString();
+          final owner = _ownerId;
+          if (id != null &&
+              id.isNotEmpty &&
+              owner != null &&
+              owner == ref.read(authProvider).user?.id) {
+            ref.read(recentChatsProvider).forgetMessage(id);
+            unawaited(
+              ref.read(directHistoryProvider).forgetGroupEvent(owner, id),
+            );
+            ref.invalidate(_groupDirectoryVersion);
+          }
           if (state.hasValue) unawaited(catchUp());
         }),
     ];

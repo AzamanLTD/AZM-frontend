@@ -138,6 +138,24 @@ void main() {
     },
   );
 
+  for (final event in ['message_deleted', 'message_edited']) {
+    test(
+      'a closed group drops stale text after $event without a room ID',
+      () async {
+        answer = (_) async => response({
+          'groups': [_group('one'), _group('two')],
+        });
+        await container.read(groupListProvider.future);
+        socket.receive(event, {'context': 'direct', 'messageId': 'message'});
+        expect(await read('one'), hasLength(1));
+        final pending = read('one');
+        socket.receive(event, {'context': 'group', 'messageId': 'message'});
+        expect(await pending, isEmpty);
+        expect(await read('one'), isEmpty);
+      },
+    );
+  }
+
   test('membership uses a real join instant, even on a reused record', () {
     String? token(Map<String, dynamic> group) => GroupSummary.fromJson(
       group,

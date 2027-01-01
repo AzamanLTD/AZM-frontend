@@ -20,6 +20,7 @@ import 'package:azaman/utils/az_money.dart';
 import 'package:uuid/uuid.dart';
 import 'package:azaman/providers/theme_provider.dart';
 import 'package:azaman/services/api_client.dart';
+import 'package:azaman/services/direct_history.dart';
 import 'package:azaman/widgets/chat/conversation_cues.dart';
 import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
@@ -33,6 +34,17 @@ import 'package:azaman/widgets/az_loading.dart';
 final shopReplyEventsProvider = Provider<Stream<void>>(
   (ref) => ref.watch(socketServiceProvider).supportUpdates,
 );
+
+// Only expose the customer projection to this screen. Staff conversations
+// and membership information never pass through this boundary.
+final shopTextHistoryProvider = Provider((ref) {
+  final history = ref.watch(directHistoryProvider);
+  return (
+    read: history.restoreCustomerTexts,
+    save: history.saveCustomerTexts,
+    forget: history.forgetCustomerTexts,
+  );
+});
 
 typedef CartQuestion = ({BasketAsk ask, String total, String summary});
 
@@ -172,6 +184,92 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
   static Object? _owner;
   final _routeToken = Object();
   List<_Message>? _history;
+  // Saved words never drive the composer, read marks, order actions or cues.
+  List<_Message>? _saved;
+  int _diskEpoch = 0;
+  String? get _account => ref.read(authProvider).user?.id;
+
+  bool _readingOlder = false;
+  bool _hasOlder = false;
+
+  Future<void> _olderSaved() async {
+    final saved = _saved;
+    if (!_active ||
+        saved == null ||
+        !_hasOlder ||
+        _readingOlder ||
+        !_scroll.hasClients ||
+        _scroll.position.extentAfter > 240) {
+      return;
+    }
+    _readingOlder = true;
+    try {
+      await _restoreText(before: saved.first.id);
+    } finally {
+      _readingOlder = false;
+    }
+  }
+
+  Future<void> _restoreText({String? before}) async {
+    final owner = _account;
+    if (owner == null ||
+        owner.isEmpty ||
+        _isTrip ||
+        widget.orderId != null ||
+        widget.cart != null ||
+        !widget.canReply) {
+      return;
+    }
+    final shop = _businessId;
+    final epoch = _diskEpoch;
+    final rows = await ref
+        .read(shopTextHistoryProvider)
+        .read(owner, shop, before: before);
+    if (!_active ||
+        _account != owner ||
+        _businessId != shop ||
+        epoch != _diskEpoch ||
+        _history != null ||
+        (before != null && _saved?.first.id != before)) {
+      return;
+    }
+    _hasOlder = rows.length == DirectHistory.pageSize;
+    if (rows.isEmpty) return;
+    setState(() {
+      _saved = [
+        for (final m in rows)
+          (
+            id: m.id,
+            text: m.text,
+            mine: m.mine,
+            at: m.at.toLocal(),
+            order: null,
+          ),
+        ...?_saved,
+      ];
+    });
+  }
+
+  void _rememberText(Iterable<_Message> messages, {bool append = false}) {
+    _diskEpoch++;
+    _saved = null;
+    final owner = _account;
+    if (owner == null ||
+        owner.isEmpty ||
+        _isTrip ||
+        widget.orderId != null ||
+        widget.cart != null ||
+        !widget.canReply) {
+      return;
+    }
+    unawaited(
+      ref.read(shopTextHistoryProvider).save(owner, _businessId, [
+        for (final m in messages)
+          if (m.order == null) (id: m.id, text: m.text, mine: m.mine, at: m.at),
+      ], append: append),
+    );
+  }
+
   StreamSubscription<void>? _updates;
   bool _busy = false;
   bool _check = false;
@@ -343,6 +441,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
 
   void _checkVisible() {
     if (!_active ||
+        _history == null ||
         _owner != _routeToken ||
         _checkingFrame ||
         AppConfig.demoMode) {
@@ -352,6 +451,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _checkingFrame = false;
       if (!_active ||
+          _history == null ||
           _owner != _routeToken ||
           ModalRoute.of(context)?.isCurrent == false) {
         return;
@@ -402,10 +502,12 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     WidgetsBinding.instance.addObserver(this);
     _draft.text = widget.feeReviewDraft ?? '';
     _scroll.addListener(_checkVisible);
+    _scroll.addListener(_olderSaved);
     ref.listenManual(authProvider.select((auth) => auth.user?.id), (_, _) {
       if (!_active) return;
       // The route and any unsent text belong to the account that opened it.
       _expired = true;
+      _saved = null;
       _uncertainDraft = null;
       _release();
       _updates?.cancel();
@@ -413,6 +515,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
       setState(() => _history = null);
     });
     if (!AppConfig.demoMode) {
+      unawaited(_restoreText());
       _updates = ref.read(shopReplyEventsProvider).listen((_) {
         if (!_active || _check) return;
         if (_busy) {
@@ -537,11 +640,15 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         _tripNamed = true;
         _orderNamed = true;
         if (question != null) _cartNamed = true;
-        if (fresh) _history = [..._history!, message];
+        if (fresh) {
+          _history = [..._history!, message];
+          _rememberText([message], append: true);
+        }
         _draft.clear();
         if (_scroll.hasClients) _scroll.jumpTo(0);
       } else {
         _history = (body['messages'] as List).map(_read).toList();
+        _rememberText(_history!);
         cueHistory(
           window,
           _history!.map((m) => (id: m.id, mine: m.mine, at: m.at)),
@@ -562,7 +669,18 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
     } catch (e) {
       if (!_active) return;
       final code = e is ApiException ? e.statusCode : 0;
-      if (widget.orderId != null && const {401, 403, 404, 410}.contains(code)) {
+      if (code == 401 ||
+          code == 403 ||
+          e is ApiException && e.code == kCannotContactCode ||
+          (!send || widget.orderId != null) && (code == 404 || code == 410)) {
+        _diskEpoch++;
+        _saved = null;
+        final owner = _account;
+        if (owner != null && owner.isNotEmpty) {
+          unawaited(
+            ref.read(shopTextHistoryProvider).forget(owner, _businessId),
+          );
+        }
         _history = null;
       }
       if (send && (code < 400 || code >= 500 || code == 408)) {
@@ -644,7 +762,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
         ),
       );
     }
-    final history = _history;
+    final history = _history ?? _saved;
     final canOpenPurchase =
         _stopped == null &&
         ref.watch(
@@ -829,7 +947,8 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                   ],
                 ),
               ),
-            if (orderState == null &&
+            if (_saved == null &&
+                orderState == null &&
                 widget.cart == null &&
                 !_isTrip &&
                 widget.canReply &&
@@ -1102,7 +1221,12 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                       padding: EdgeInsets.all(16),
                       child: Text('Replies are unavailable for this business.'),
                     )
-                  else if (history != null)
+                  else if (_history == null && _saved != null)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text('Saved on this phone · Reconnect to reply'),
+                    )
+                  else if (_history != null)
                     Padding(
                       padding: const EdgeInsets.all(10),
                       child: Row(

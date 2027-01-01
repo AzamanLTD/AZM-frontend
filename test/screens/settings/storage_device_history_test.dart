@@ -92,10 +92,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Offline copies cleared.'), findsOneWidget);
     expect(find.text('Clear offline messages'), findsNothing);
-    expect(
-      find.text('No personal or group texts saved on this phone.'),
-      findsOneWidget,
-    );
+    expect(find.text('No chat texts saved on this phone.'), findsOneWidget);
   });
 
   testWidgets('changing accounts invalidates an open clear confirmation', (

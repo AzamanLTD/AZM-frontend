@@ -77,7 +77,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
         context,
         title: 'Clear offline messages?',
         message:
-            'Remove saved personal or group texts for this account from this phone? '
+            'Remove saved chat texts for this account from this phone? '
             'Original messages, media and transaction records stay. '
             'Available messages may download again when you open a chat.',
         confirmLabel: 'Clear offline copies',
@@ -261,7 +261,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
                     icon: HugeIconsStroke.message01,
                     title: 'Offline messages',
                     subtitle: history.messages == 0
-                        ? 'No personal or group texts saved on this phone.'
+                        ? 'No chat texts saved on this phone.'
                         : '${history.messages} ${history.messages == 1 ? 'message' : 'messages'} '
                               'in ${history.chats} ${history.chats == 1 ? 'chat' : 'chats'}',
                     value: sizeWords(history.bytes),

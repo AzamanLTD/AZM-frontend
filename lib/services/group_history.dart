@@ -434,6 +434,40 @@ extension GroupHistory on DirectHistory {
     }
   }
 
+  // Edit and delete broadcasts identify the message, but not its group.
+  // Drop only that row, even when its room is closed on this phone.
+  Future<void> forgetGroupEvent(String user, String messageId) {
+    if (user.isEmpty || messageId.trim().isEmpty) return Future.value();
+    final generation = _generation;
+    for (final pending in _groupReads) {
+      if (pending.user != user) continue;
+      if (pending.thread == null) {
+        pending.revoked = true;
+      } else {
+        pending.removed.add(messageId);
+      }
+    }
+    return _run(() async {
+      if (generation != _generation) return;
+      final db = await _open(user);
+      if (db == null) return;
+      final id = _disk._token('group-mid', messageId);
+      final rows = await db.query(
+        'group_texts',
+        columns: ['thread'],
+        where: 'mid=?',
+        whereArgs: [id],
+      );
+      if (rows.isEmpty) return;
+      final batch = db.batch();
+      batch.delete('group_texts', where: 'mid=?', whereArgs: [id]);
+      for (final row in rows) {
+        batch.rawDelete(_deleteUnusedLabel, [row['thread']]);
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
   Future<void> forgetGroup(String user, String thread) =>
       _removeGroupRows(user, thread, null);
 
