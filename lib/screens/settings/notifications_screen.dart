@@ -32,6 +32,17 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
     with WidgetsBindingObserver {
   /// The phone's settings did not open when asked.
   bool _didNotOpen = false;
+  bool _alertFailed = false;
+  Future<void> _testAlert() async {
+    final posted = await tryBackgroundAlert();
+    if (!mounted) return;
+    ref.invalidate(backgroundToneProvider);
+    setState(() => _alertFailed = !posted);
+  }
+
+  Future<void> _openAlert() async {
+    if (!await openAlertChannel() && mounted) await _openPhoneSettings();
+  }
 
   /// The person went to the phone's settings, or was asked, from here.
   bool _sentAway = false;
@@ -58,6 +69,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   }
 
   Future<void> _lookAgain() async {
+    ref.invalidate(backgroundToneProvider);
     ref.invalidate(phoneTimeZoneProvider);
     ref.invalidate(phoneNoticesProvider);
     final now = await ref.read(phoneNoticesProvider.future);
@@ -105,6 +117,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
   @override
   Widget build(BuildContext context) {
     final phone = ref.watch(phoneNoticesProvider);
+    final toneLabel = phone.valueOrNull == PhoneNotices.allowed
+        ? ref.watch(backgroundToneProvider).valueOrNull
+        : null;
     final state = ref.watch(notificationChoicesProvider);
     final online = ref.watch(isOnlineProvider);
     final choices = state.value;
@@ -138,6 +153,31 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
             const SizedBox(height: 12),
           ] else if (state.loading)
             SettingsNote('Reading your choices…', look: look),
+          if (toneLabel != null) ...[
+            SettingsGroupTitle('On this phone', look: look),
+            SettingsCard(
+              tone: tone,
+              children: [
+                SettingsRow(
+                  look: look,
+                  icon: HugeIconsStroke.volumeHigh,
+                  title: 'Notification sound',
+                  subtitle: toneLabel,
+                  onTap: _openAlert,
+                ),
+                SettingsRow(
+                  look: look,
+                  icon: HugeIconsStroke.notification01,
+                  title: 'Test notification',
+                  subtitle: _alertFailed
+                      ? 'Could not post. Check Notification sound above.'
+                      : 'Uses the same channel as background alerts',
+                  onTap: _testAlert,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
           _muted(tone, look),
         ],
       ),

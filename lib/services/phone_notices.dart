@@ -88,6 +88,44 @@ final startNoticesProvider = Provider<Future<void> Function()>(
   },
 );
 
+/// The phone may allow notifications but silence just this channel.
+final backgroundToneProvider = FutureProvider.autoDispose<String?>((ref) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
+  try {
+    return backgroundToneLabel(
+      await _phone.invokeMethod<String>('backgroundAlertHint'),
+    );
+  } on Exception {
+    return null;
+  }
+});
+
+String? backgroundToneLabel(String? status) => switch (status) {
+  'disabled' => 'Phone notifications are off',
+  'blocked' => 'This notification channel is blocked',
+  'quiet' => 'This notification channel is silent',
+  'silent' => 'Your phone is in silent mode',
+  'vibrate' => 'Your phone is on vibrate',
+  'muted' => 'Notification volume is muted',
+  'interruptions' => 'Do Not Disturb may silence notifications',
+  'chosen' => 'Your phone’s chosen notification sound',
+  'incoming' => 'Azaman incoming message tone',
+  'unreadable' => 'Select a sound again in phone settings',
+  'missing' => 'This phone has no notification channel yet',
+  _ => null,
+};
+
+Future<bool> tryBackgroundAlert() => _callAlert('testBackgroundAlert');
+Future<bool> openAlertChannel() => _callAlert('openAlertSettings');
+Future<bool> _callAlert(String method) async {
+  if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+  try {
+    return await _phone.invokeMethod<bool>(method) == true;
+  } on Exception {
+    return false;
+  }
+}
+
 const _phone = MethodChannel('azaman/phone');
 
 /// The phone's time zone, such as "Africa/Accra". Null when it does not say.

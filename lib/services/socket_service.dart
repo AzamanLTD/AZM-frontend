@@ -8,6 +8,7 @@
 
 import 'dart:async';
 import 'dart:io' show Platform;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart'
     show AppLifecycleListener, AppLifecycleState, WidgetsBinding;
@@ -46,6 +47,28 @@ Map<String, dynamic> liveConnectionOptions(String token) => io.OptionBuilder()
     .setReconnectionDelay(AppConfig.socketReconnectDelayMs)
     .setAuth({'token': token})
     .build();
+
+/// A foreground socket suppresses an extra phone notification only while
+/// renewals are reaching the server. Android can suspend a process before
+/// its final lifecycle event leaves the socket.
+class ForegroundLease {
+  Timer? _renewal;
+
+  void report(bool visible, void Function(String, bool) emit) {
+    stop();
+    emit('app_on_screen', visible);
+    if (!visible) return;
+    emit('app_screen_lease', true);
+    _renewal = Timer.periodic(const Duration(seconds: 25), (_) {
+      emit('app_screen_lease', true);
+    });
+  }
+
+  void stop() {
+    _renewal?.cancel();
+    _renewal = null;
+  }
+}
 
 class SocketService {
   SocketService._internal();
@@ -518,7 +541,8 @@ class SocketService {
   }
 
   AppLifecycleListener? _screen;
-  bool _onScreen = true;
+  bool _onScreen = false;
+  final _foreground = ForegroundLease();
 
   /// Tells the server whether the app is in front of the person. While it is,
   /// the app shows what comes in itself and the phone does not ring; once it is
@@ -526,15 +550,21 @@ class SocketService {
   void _tellScreen(bool onScreen) {
     _onScreen = onScreen;
     final socket = _socket;
-    if (socket != null && socket.connected) {
-      socket.emit('app_on_screen', onScreen);
+    if (socket == null || !socket.connected) {
+      _foreground.stop();
+      return;
     }
+    _foreground.report(onScreen, (event, value) {
+      if (identical(_socket, socket) && socket.connected) {
+        socket.emit(event, value);
+      }
+    });
   }
 
   void _followScreen() {
     if (_screen != null) return;
     final now = WidgetsBinding.instance.lifecycleState;
-    _onScreen = now == null || onScreenIn(now) != false;
+    _onScreen = now == AppLifecycleState.resumed;
     _screen = AppLifecycleListener(
       onStateChange: (state) {
         final onScreen = onScreenIn(state);
@@ -608,8 +638,9 @@ class SocketService {
   void _attachListeners(io.Socket socket) {
     _followScreen();
     socket.onConnect((_) {
+      if (!identical(_socket, socket)) return;
       _authBlocked = false;
-      socket.emit('app_on_screen', _onScreen);
+      _tellScreen(_onScreen);
       if (AppConfig.enableNetworkLogs) {
         debugPrint('[SocketService] connected id=${socket.id}');
       }
@@ -618,6 +649,8 @@ class SocketService {
     });
 
     socket.onDisconnect((reason) {
+      if (!identical(_socket, socket)) return;
+      _foreground.stop();
       _losses.add(null);
       if (AppConfig.enableNetworkLogs) {
         debugPrint('[SocketService] disconnected: $reason');
@@ -1068,6 +1101,7 @@ class SocketService {
   }
 
   Future<void> forceReconnect() async {
+    _foreground.stop();
     final socket = _socket;
     if (socket != null) {
       socket.offAny();
@@ -1081,6 +1115,9 @@ class SocketService {
   }
 
   void disconnect() {
+    _foreground.stop();
+    _screen?.dispose();
+    _screen = null;
     _connectionGeneration++;
     _socket?.disconnect();
     _socket?.dispose();
