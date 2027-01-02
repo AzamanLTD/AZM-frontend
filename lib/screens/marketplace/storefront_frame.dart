@@ -331,6 +331,23 @@ class StorefrontFrame extends ConsumerWidget {
     );
   }
 
+  /// Keep the profile joystick and its measured landing point when the
+  /// restaurant supplies its own compact menu header.
+  Widget menuMark(BuildContext context, WidgetRef ref) {
+    final tones = StorefrontTones.of(ref.watch(themeProvider));
+    return SizedBox.square(
+      dimension: 48,
+      child: _Header(
+        frame: this,
+        tones: tones,
+        onOpenInfo: () => _openInfo(context, ref, tones),
+      )._logo(context, ref, 42),
+    );
+  }
+
+  void showStoreInfo(BuildContext context, WidgetRef ref) =>
+      _openInfo(context, ref, StorefrontTones.of(ref.read(themeProvider)));
+
   void _openInfo(BuildContext context, WidgetRef ref, StorefrontTones tones) {
     AzamanHaptics.nav();
     AzamanSheet.showPanel<void>(

@@ -227,6 +227,7 @@ Future<ProviderContainer> _pump(
   Map<String, String> ghsById = const {},
   Map<String, String?>? menuGhs,
   void Function(_Client client)? onClient,
+  bool legacyRestaurant = false,
   Map<String, dynamic>? experience,
 }) async {
   SharedPreferences.setMockInitialValues({});
@@ -236,7 +237,14 @@ Future<ProviderContainer> _pump(
     menu: menu ?? [_product('p1', 'Jollof rice', 6.5)],
     ghsById: ghsById,
     menuGhs: menuGhs,
-    experience: experience,
+    // The paused experience keeps the original restaurant shell available
+    // for its printed menu, service recovery and Studio regression tests.
+    // The live welcome and searchable menu are covered in business_welcome_entry_test.
+    experience: legacyRestaurant && category == 'FOOD_BEVERAGE'
+        ? const {
+            'options': {'pausedByOwner': true},
+          }
+        : experience,
   );
   onClient?.call(client);
   await tester.pumpWidget(
@@ -275,6 +283,7 @@ void main() {
       late _Client api;
       await _pump(
         tester,
+        legacyRestaurant: true,
         category: 'FOOD_BEVERAGE',
         selfServiceDineIn: true,
         menuGhs: {'p1': '35.00'},
@@ -312,6 +321,7 @@ void main() {
       (tester) async {
         final container = await _pump(
           tester,
+          legacyRestaurant: true,
           category: 'FOOD_BEVERAGE',
           selfServiceDineIn: true,
           menuGhs: {'p1': '35.00'},
@@ -352,6 +362,7 @@ void main() {
       late _Client api;
       final container = await _pump(
         tester,
+        legacyRestaurant: true,
         category: 'FOOD_BEVERAGE',
         selfServiceDineIn: true,
         sharedProduct: 'p1',
@@ -436,6 +447,7 @@ void main() {
         }, category)!;
         final scope = await _pump(
           tester,
+          legacyRestaurant: true,
           category: category,
           publishedDesign: design,
           ghsById: const {'p1': '42.00'},
@@ -495,6 +507,7 @@ void main() {
         };
         await _pump(
           tester,
+          legacyRestaurant: true,
           category: category,
           publishedDesign: StorePresentation.fromExperience(
             experience,
@@ -593,7 +606,7 @@ void main() {
 
   group('the store page', () {
     testWidgets('a restaurant opens into its menu, not a list', (tester) async {
-      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await _pump(tester, legacyRestaurant: true, category: 'FOOD_BEVERAGE');
       expect(find.byKey(const Key('storefront-header')), findsOneWidget);
       expect(find.byKey(const Key('eat-section-rail')), findsOneWidget);
       expect(find.byType(BusinessBookTab), findsNothing);
@@ -621,6 +634,7 @@ void main() {
         (tester) async {
           final scope = await _pump(
             tester,
+            legacyRestaurant: true,
             category: 'FOOD_BEVERAGE',
             publishedDesign: published
                 ? StorePresentation.fromExperience({
@@ -672,7 +686,7 @@ void main() {
     }
 
     testWidgets('the menu book opens from the section rail', (tester) async {
-      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await _pump(tester, legacyRestaurant: true, category: 'FOOD_BEVERAGE');
       await tester.tap(find.byKey(const Key('eat-open-menu-book')));
       for (var i = 0; i < 12; i++) {
         await tester.pump(const Duration(milliseconds: 60));
@@ -687,7 +701,7 @@ void main() {
     testWidgets('the logo has a hairline cut-out, no frame, no shadow', (
       tester,
     ) async {
-      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await _pump(tester, legacyRestaurant: true, category: 'FOOD_BEVERAGE');
       final logo = find.byWidgetPredicate(
         (w) => w is Hero && w.tag == storefrontLogoHeroTag('biz-1'),
       );
@@ -715,7 +729,11 @@ void main() {
     });
 
     testWidgets('the tray subtotal uses normal tracking', (tester) async {
-      final container = await _pump(tester, category: 'FOOD_BEVERAGE');
+      final container = await _pump(
+        tester,
+        legacyRestaurant: true,
+        category: 'FOOD_BEVERAGE',
+      );
       container
           .read(cartProvider.notifier)
           .addItem(
@@ -1118,7 +1136,11 @@ void main() {
     testWidgets('the tray floats only for this store\'s cart lines', (
       tester,
     ) async {
-      final container = await _pump(tester, category: 'FOOD_BEVERAGE');
+      final container = await _pump(
+        tester,
+        legacyRestaurant: true,
+        category: 'FOOD_BEVERAGE',
+      );
       expect(find.byKey(const Key('storefront-tray')), findsNothing);
 
       final cart = container.read(cartProvider.notifier);
@@ -1196,7 +1218,7 @@ void main() {
     });
 
     testWidgets('Info opens the store information sheet', (tester) async {
-      await _pump(tester, category: 'FOOD_BEVERAGE');
+      await _pump(tester, legacyRestaurant: true, category: 'FOOD_BEVERAGE');
       await tester.tap(find.byKey(const Key('storefront-action-Info')));
       for (var i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 60));
