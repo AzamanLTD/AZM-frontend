@@ -53,10 +53,12 @@ class EatVisit extends ConsumerStatefulWidget {
     required this.page,
     required this.mode,
     this.locationId,
+    this.onBill,
   });
   final EatPageConfig page;
   final RestaurantOrderMode mode;
   final String? locationId;
+  final ValueChanged<DineInTab>? onBill;
   @override
   ConsumerState<EatVisit> createState() => _VisitState();
 }
@@ -96,8 +98,11 @@ class _VisitState extends ConsumerState<EatVisit> {
   bool get verified =>
       presence != null &&
       eatPresenceMatches(presence!, widget.page.business.id, widget.locationId);
-  bool get ready =>
-      verified && tab != null && visitTableMatches(tab!, presence!);
+  bool practice = false;
+  String? practiceTable;
+  bool get ready => practice
+      ? practiceTable != null
+      : verified && tab != null && visitTableMatches(tab!, presence!);
   @override
   void dispose() {
     flash?.cancel();
@@ -297,6 +302,39 @@ class _VisitState extends ConsumerState<EatVisit> {
         ),
       );
   Widget seat() {
+    if (practice) {
+      return Column(
+        children: [
+          heading('Practice visit'),
+          const Text(
+            'Simulated Presence. This visit stays on your phone and cannot send an order.',
+          ),
+          if (practiceTable != null)
+            Text('Practice table $practiceTable')
+          else ...[
+            TextField(
+              controller: number,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'Practice table number',
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                final n = int.tryParse(number.text.trim());
+                if (n == null || n < 1) {
+                  report('Enter a positive table number.');
+                  return;
+                }
+                setState(() => practiceTable = n.toString());
+                reward('Practice table selected');
+              },
+              child: const Text('Use practice table'),
+            ),
+          ],
+        ],
+      );
+    }
     if (!verified) {
       return Column(
         children: [
@@ -329,6 +367,11 @@ class _VisitState extends ConsumerState<EatVisit> {
               AzamanHaptics.confirm();
             },
           ),
+          if (widget.page.business.isTesting)
+            TextButton(
+              onPressed: () => setState(() => practice = true),
+              child: const Text('Simulate Presence · test only'),
+            ),
         ],
       );
     }
@@ -435,6 +478,14 @@ class _VisitState extends ConsumerState<EatVisit> {
   );
   Widget party() => Column(
     children: [
+      if (!dine && widget.onBill != null)
+        EatModeSwitch(
+          mode: widget.mode,
+          colors: widget.page.ordering.colors,
+          pickup: widget.page.pickup,
+          delivery: widget.page.delivery,
+          onChanged: widget.page.onMode,
+        ),
       heading(dine ? 'How many at the table?' : 'How many are eating?'),
       const Text(
         'Include yourself. You can divide each dish into portions.',
@@ -537,7 +588,18 @@ class _VisitState extends ConsumerState<EatVisit> {
     );
   }
 
+  void openBill() {
+    final bill = tab;
+    if (!current || bill == null || practice) return;
+    if (widget.onBill != null) {
+      widget.onBill!(bill);
+    } else {
+      Navigator.pop(context, bill);
+    }
+  }
+
   Future<void> send() async {
+    if (practice) return;
     if (!current || busy || uncertain || lines.isEmpty) return;
     if (!ready) {
       resetSeat();
@@ -580,7 +642,7 @@ class _VisitState extends ConsumerState<EatVisit> {
       }
       if (mounted && current) {
         AzamanHaptics.confirm();
-        Navigator.pop(context, tab);
+        openBill();
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -822,7 +884,7 @@ class _VisitState extends ConsumerState<EatVisit> {
           ? 'Send to kitchen'
           : 'Review tray';
       next = uncertain
-          ? () => Navigator.pop(context, tab)
+          ? openBill
           : !hasItems
           ? toggleMenu
           : dine
@@ -834,9 +896,18 @@ class _VisitState extends ConsumerState<EatVisit> {
           : 'Continue to ${labels[index + 1]}';
       next = () => go(index + 1);
     }
+    if (practice && index == review && !menu && hasItems) {
+      action = 'End practice visit';
+      next = () => Navigator.maybePop(context);
+    }
     final atSeat = dine && index == 0;
-    return PopScope<DineInTab>(
-      canPop: !busy && !menu && (index == 0 || uncertain),
+    return PopScope<Object?>(
+      canPop:
+          !busy &&
+          !menu &&
+          (index == 0 ||
+              uncertain ||
+              (practice && index == review && hasItems)),
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) previous();
       },
@@ -845,7 +916,9 @@ class _VisitState extends ConsumerState<EatVisit> {
         step: index,
         duration: duration,
         subtitle: [
-          if (tab?.tableLabel != null)
+          if (practice)
+            'Practice'
+          else if (tab?.tableLabel != null)
             'Table ${tab!.tableLabel!}'
           else
             widget.mode.label,
@@ -891,19 +964,7 @@ class _VisitState extends ConsumerState<EatVisit> {
                               ],
                             )
                           : atSeat
-                          ? Column(
-                              children: [
-                                seat(),
-                                if (!ready && !manual) ...[
-                                  const SizedBox(height: 25),
-                                  visitAction(
-                                    'Browse the menu',
-                                    HugeIconsStroke.menuRestaurant,
-                                    busy ? null : toggleMenu,
-                                  ),
-                                ],
-                              ],
-                            )
+                          ? seat()
                           : index == first - 1
                           ? party()
                           : currentSection != null
@@ -950,6 +1011,12 @@ class _VisitState extends ConsumerState<EatVisit> {
                         ),
                       ),
 
+                    if (atSeat && !ready && !menu)
+                      visitAction(
+                        'Browse the menu',
+                        HugeIconsStroke.menuRestaurant,
+                        busy ? null : toggleMenu,
+                      ),
                     if (!atSeat || ready || menu)
                       visitAction(
                         busy ? 'Checking…' : action,

@@ -310,6 +310,7 @@ void main() {
       WidgetTester tester, {
       RestaurantOrderMode? guided,
       bool nearby = false,
+      bool testing = false,
     }) async {
       final container = ProviderContainer(
         overrides: [
@@ -359,7 +360,15 @@ void main() {
               body: Consumer(
                 builder: (context, ref, _) {
                   final config = EatPageConfig(
-                    business: business,
+                    business: testing
+                        ? BusinessProfile.fromJson({
+                            'id': 'biz-1',
+                            'bizId': 'BIZ-1',
+                            'businessName': 'Kitchen',
+                            'category': 'FOOD_BEVERAGE',
+                            'isTesting': true,
+                          })
+                        : business,
                     data: data,
                     serving: EatServingState.of(
                       menu: MenuDocument.build(
@@ -459,11 +468,31 @@ void main() {
         expect(find.text('Continue'), findsNothing);
       },
     );
+    testWidgets('practice is local and requires a test restaurant and table', (
+      t,
+    ) async {
+      await pump(t, guided: RestaurantOrderMode.dineIn, testing: true);
+      await t.pumpAndSettle();
+      final simulate = find.textContaining('Simulate Presence');
+      await t.ensureVisible(simulate);
+      await t.pumpAndSettle();
+      await t.tap(simulate);
+      await t.pumpAndSettle();
+      expect(find.text('Continue'), findsNothing);
+      await t.enterText(find.byType(TextField), '7');
+      await t.tap(find.text('Use practice table'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Continue'));
+      await t.pumpAndSettle();
+      expect(find.text('How many at the table?'), findsOneWidget);
+      expect(find.text('Azaman Presence detected'), findsNothing);
+    });
     testWidgets('dine in cannot skip the branch check from the menu', (
       tester,
     ) async {
       await pump(tester, guided: RestaurantOrderMode.dineIn);
       await tester.pumpAndSettle();
+      expect(find.textContaining('Simulate Presence'), findsNothing);
       await tester.ensureVisible(find.text('Browse the menu'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Browse the menu'));

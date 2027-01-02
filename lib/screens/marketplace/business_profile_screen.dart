@@ -78,8 +78,6 @@ import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.
     show RestaurantDish;
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
 import 'package:azaman/marketplace/menu/menu_document.dart';
-import 'package:azaman/models/marketplace_extensions_models.dart'
-    show DineInTab;
 import 'package:azaman/providers/marketplace_extensions_provider.dart';
 import 'package:azaman/providers/story_provider.dart' show storyFeedProvider;
 import 'package:azaman/storefront/providers/storefront_provider.dart';
@@ -276,6 +274,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     return welcome;
   }
 
+  RestaurantOrderMode? _visitMode;
   bool _arrivalBrowseOnly = false;
 
   void _enter(BusinessProfile b, ArrivalAction action) {
@@ -285,6 +284,15 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       _arrival = null;
       _arrived = true;
       _eventsFirst = action == ArrivalAction.events;
+      if (!widget.asPreview && _experience == StorefrontExperience.restaurant) {
+        _visitMode = switch (action) {
+          ArrivalAction.dineIn when b.selfServiceDineIn =>
+            RestaurantOrderMode.dineIn,
+          ArrivalAction.pickup => RestaurantOrderMode.takeaway,
+          ArrivalAction.delivery => RestaurantOrderMode.delivery,
+          _ => null,
+        };
+      }
     });
     final enteredAs = ref.read(authProvider).user?.id;
     void continueService() {
@@ -296,18 +304,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       }
       switch (action) {
         case ArrivalAction.dineIn:
-          if (b.selfServiceDineIn) unawaited(_scanTable());
         case ArrivalAction.pickup:
         case ArrivalAction.delivery:
-          if (dining != 'RETAIL') {
-            unawaited(
-              _guidedVisit(
-                action == ArrivalAction.pickup
-                    ? RestaurantOrderMode.takeaway
-                    : RestaurantOrderMode.delivery,
-              ),
-            );
-          }
+          // The guided visit owns this route. Back returns to the directory.
+          break;
         case ArrivalAction.seats:
         case ArrivalAction.parcel:
           pushWithHorizontalTransition<void>(
@@ -1188,7 +1188,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     if (!widget.asPreview && choice != null) {
       ref.read(cartProvider.notifier).chooseFulfilment(id, choice);
     }
-    setState(() => _eatMode = mode);
+    setState(() {
+      _eatMode = mode;
+      if (_visitMode != null) _visitMode = mode;
+    });
   }
 
   EatPageConfig _eatConfig(AzamanColors colors) {
@@ -1300,40 +1303,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
     );
   }
 
-  Future<void> _scanTable() => _guidedVisit(RestaurantOrderMode.dineIn);
-
-  bool _visitOpen = false;
-  Future<void> _guidedVisit(RestaurantOrderMode mode) async {
-    final page = _eatPage;
-    if (_visitOpen ||
-        widget.asPreview ||
-        page == null ||
-        page.business.id != _business?.id ||
-        _experience != StorefrontExperience.restaurant) {
-      return;
-    }
-    final owner = ref.read(authProvider).user?.id;
-    _visitOpen = true;
-    try {
-      final tab = await Navigator.of(context).push<DineInTab>(
-        MaterialPageRoute(
-          builder: (_) => EatVisit(
-            page: page,
-            mode: mode,
-            locationId: _locations.length == 1 ? _locations.single.id : null,
-          ),
-        ),
-      );
-      if (!mounted ||
-          ref.read(authProvider).user?.id != owner ||
-          page.business.id != _business?.id ||
-          tab == null) {
-        return;
-      }
-      setState(() => _eatMode = RestaurantOrderMode.dineIn);
-      page.onOpenTab?.call(tab);
-    } finally {
-      _visitOpen = false;
+  Future<void> _scanTable() async {
+    if (!widget.asPreview &&
+        _experience == StorefrontExperience.restaurant &&
+        _business?.selfServiceDineIn == true) {
+      setState(() => _visitMode = RestaurantOrderMode.dineIn);
     }
   }
 
@@ -2399,6 +2373,26 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
     final experience = _experience;
+    final visit = _visitMode;
+    if (visit != null &&
+        experience == StorefrontExperience.restaurant &&
+        !business.isSuspended &&
+        !widget.asPreview) {
+      if (_menuLoading && !_hasCatalog) return const OpeningStore();
+      if (!_menuFailed || _hasCatalog) {
+        return EatVisit(
+          key: ValueKey((business.id, visit)),
+          page: _eatConfig(colors),
+          mode: visit,
+          locationId: _locations.length == 1 ? _locations.single.id : null,
+          onBill: (tab) {
+            if (mounted && _business?.id == business.id) {
+              context.pushReplacement('/business-market/dine-in/${tab.id}');
+            }
+          },
+        );
+      }
+    }
     final loyalty = _loyaltyCard;
     final isEat = experience == StorefrontExperience.restaurant;
     if (isEat && route != null && !_business!.isSuspended) {
