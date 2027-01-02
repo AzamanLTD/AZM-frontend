@@ -70,6 +70,11 @@ import 'package:azaman/widgets/marketplace/hotel_building_picker.dart'
     show HotelFloor, hotelFloors;
 import 'package:azaman/widgets/az_message.dart';
 
+import 'package:azaman/launch/money_phase.dart';
+import 'package:azaman/widgets/two_tone/tone_tide.dart';
+import 'stay_needs.dart';
+
+part 'stay_guide.dart';
 part 'stay_presentation.dart';
 
 // ── How the property is walked ─────────────────────────────────────────────
@@ -2308,9 +2313,11 @@ class _PlaceEnter extends StatelessWidget {
 /// The photos the hotel put on this room. Swipe, or use the buttons.
 class _RoomPhotos extends StatefulWidget {
   const _RoomPhotos({
+    super.key,
     required this.photos,
     required this.room,
     required this.named,
+    this.shore,
     required this.tier,
     required this.colors,
   });
@@ -2320,6 +2327,7 @@ class _RoomPhotos extends StatefulWidget {
 
   /// The room's name inside a sentence.
   final String named;
+  final Widget? shore;
   final AzTier tier;
   final AzamanColors colors;
 
@@ -2359,22 +2367,36 @@ class _RoomPhotosState extends State<_RoomPhotos> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ClipRRect(
-          borderRadius: AzRadius.brXl,
+          borderRadius: widget.shore == null
+              ? AzRadius.brXl
+              : BorderRadius.zero,
           child: AspectRatio(
             aspectRatio: 4 / 3,
-            child: PageView.builder(
-              controller: _page,
-              itemCount: n,
-              onPageChanged: (i) => setState(() => _i = i),
-              itemBuilder: (_, i) => AzamanNetworkImage(
-                imageUrl: photos[i],
-                fit: BoxFit.cover,
-                semanticLabel:
-                    '${isArtUrl(photos[i]) ? 'Illustration' : 'Photo'} '
-                    '${i + 1} of $n of ${widget.named}',
-                errorWidget: (_, __, ___) =>
-                    _PhotoFailed(room: widget.room, colors: colors),
-              ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                PageView.builder(
+                  controller: _page,
+                  itemCount: n,
+                  onPageChanged: (i) => setState(() => _i = i),
+                  itemBuilder: (_, i) => AzamanNetworkImage(
+                    imageUrl: photos[i],
+                    fit: BoxFit.cover,
+                    semanticLabel:
+                        '${isArtUrl(photos[i]) ? 'Illustration' : 'Photo'} '
+                        '${i + 1} of $n of ${widget.named}',
+                    errorWidget: (_, __, ___) =>
+                        _PhotoFailed(room: widget.room, colors: colors),
+                  ),
+                ),
+                if (widget.shore != null)
+                  Positioned(
+                    bottom: 0,
+                    left: 0,
+                    right: 0,
+                    child: IgnorePointer(child: widget.shore),
+                  ),
+              ],
             ),
           ),
         ),

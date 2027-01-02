@@ -1,5 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:azaman/models/hotel_models.dart';
+import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart'
+    show storefrontHotelRoomsProvider;
+import 'package:azaman/marketplace/experiences/hotel/stay_room_explorer.dart'
+    show StayGuide;
 import 'package:azaman/storefront/widgets/business_tide.dart';
 import 'package:azaman/storefront/widgets/store_entry.dart';
 import 'package:azaman/widgets/two_tone/tone_tide.dart';
@@ -177,6 +182,7 @@ Future<ValueNotifier<int>> _open(
   String? vertical,
   String? productId,
   String? stationId,
+  List<HotelRoom>? availableRooms,
   List<BusinessLocation> stations = const [],
 }) async {
   tester.view
@@ -191,6 +197,10 @@ Future<ValueNotifier<int>> _open(
     ProviderScope(
       overrides: [
         fixedTier(tier),
+        if (availableRooms != null)
+          storefrontHotelRoomsProvider.overrideWith(
+            (ref, id) async => availableRooms,
+          ),
         apiClientProvider.overrideWithValue(client),
         storefrontServiceProvider.overrideWithValue(
           StorefrontService(apiClient: client),
@@ -247,6 +257,35 @@ Future<ValueNotifier<int>> _open(
 }
 
 void main() {
+  testWidgets('Find a room enters the guide directly from the hotel welcome', (
+    tester,
+  ) async {
+    await _open(
+      tester,
+      category: 'HOSPITALITY',
+      published: false,
+      availableRooms: const [
+        HotelRoom(
+          id: 'r',
+          roomNumber: '6',
+          businessProfileId: 'b',
+          roomType: 'DELUXE',
+          capacity: 2,
+          status: 'AVAILABLE',
+          basePriceUsdc: 0,
+          priceGhs: '120',
+          amenities: ['Balcony'],
+          imageUrls: [],
+        ),
+      ],
+    );
+    await tester.tap(find.text('Find a room'));
+    await _frames(tester);
+    expect(find.byType(StayGuide), findsOneWidget);
+    expect(find.text('When are you staying?'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final tier in [AzTier.full, AzTier.lite]) {
     testWidgets('visible services respond before route completion in $tier', (
       tester,
