@@ -74,6 +74,9 @@ import 'package:azaman/marketplace/experiences/restaurant/eat_menu_controller.da
 import 'package:azaman/marketplace/experiences/restaurant/eat_ordering.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_serving_state.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_visit.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_full_menu.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_item_sheet.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart'
     show RestaurantDish;
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
@@ -280,12 +283,19 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   }
 
   RestaurantOrderMode? _visitMode;
+  final _shortlist = <String, EatDishDraft>{};
+  bool _browseMenu = false;
+  StoreWelcome? _eatWelcome;
   bool _arrivalBrowseOnly = false;
 
   void _enter(BusinessProfile b, ArrivalAction action) {
     if (_arrived || !mounted || _arrival == null) return;
     final dining = _experienceBusiness.category.toUpperCase();
     setState(() {
+      if (_experience == StorefrontExperience.restaurant) {
+        _eatWelcome = _arrival;
+        _browseMenu = action == ArrivalAction.browse;
+      }
       _arrival = null;
       _arrived = true;
       _eventsFirst = action == ArrivalAction.events;
@@ -473,6 +483,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         _arrival = null;
         _arrived = true;
         _firstBasketMode = null;
+        _shortlist.clear();
         _resetBills(reload: false);
         _followRevision++;
         setState(() {
@@ -2000,7 +2011,11 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   void _openCatalogView() {
     if (_business == null) return;
     if (_experience == StorefrontExperience.restaurant) {
-      _openMenuBook();
+      if (widget.asPreview || _storeExperience?.pausedByOwner == true) {
+        _openMenuBook();
+      } else {
+        setState(() => _browseMenu = true);
+      }
       return;
     }
     final business = _experienceBusiness;
@@ -2420,6 +2435,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
         return EatVisit(
           key: ValueKey((business.id, visit)),
           page: _eatConfig(colors),
+          saved: _shortlist,
           mode: visit,
           locationId: _locations.length == 1 ? _locations.single.id : null,
           onBill: (tab) {
@@ -2861,7 +2877,97 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       onOpenLocations: _locations.length > 1 ? _openLocations : null,
       onLaunch: _launch,
     );
+    // Published Studio menus retain their own layout and service controls.
+    if (isEat &&
+        design == null &&
+        _browseMenu &&
+        !widget.asPreview &&
+        !business.isSuspended &&
+        (!_menuFailed || _hasCatalog)) {
+      final config = eatConfig(eatTones.lower);
+      final canStart =
+          !_arrivalBrowseOnly &&
+          _storeExperience?.pausedByOwner == false &&
+          !_menuFailed &&
+          !serviceFailed &&
+          !config.data.isEmpty;
+      return EatFullMenu(
+        key: ValueKey((business.id, _browseAccount)),
+        page: config,
+        warning: _menuFailed || serviceFailed ? retryMenu() : null,
+        saved: _shortlist,
+        mark: frame.menuMark(context, ref),
+        logoLeft: _logoLeft,
+        onBack: () => Navigator.maybePop(context),
+        onInfo: () => _menuActions(frame, config),
+        onStart: !canStart
+            ? null
+            : () {
+                setState(() {
+                  _arrival = _eatWelcome ?? StoreWelcome.standard;
+                  _arrived = false;
+                });
+              },
+      );
+    }
     return frame;
+  }
+
+  Future<void> _menuActions(StorefrontFrame frame, EatPageConfig page) async {
+    final actions = <StorefrontAction>[
+      StorefrontAction(
+        label: 'Restaurant information',
+        icon: HugeIconsStroke.informationCircle,
+        onTap: () => frame.showStoreInfo(context, ref),
+      ),
+      ..._headerActions(frame.business),
+      if (page.canBookTable && page.onBookTable != null)
+        StorefrontAction(
+          label: 'Book a table',
+          icon: HugeIconsStroke.restaurantTable,
+          onTap: page.onBookTable!,
+        ),
+      if (frame.onOpenCart != null)
+        StorefrontAction(
+          label: 'Order tray',
+          icon: HugeIconsStroke.shoppingBag01,
+          onTap: frame.onOpenCart!,
+        ),
+      if (frame.onToggleFollow != null)
+        StorefrontAction(
+          label: frame.isFollowing ? 'Unfollow' : 'Follow',
+          icon: HugeIconsStroke.userGroup,
+          onTap: frame.onToggleFollow!,
+        ),
+      if (frame.onShare != null)
+        StorefrontAction(
+          label: 'Share',
+          icon: HugeIconsStroke.share01,
+          onTap: frame.onShare!,
+        ),
+      if (frame.onOpenLocations != null)
+        StorefrontAction(
+          label: 'Locations',
+          icon: HugeIconsStroke.location01,
+          onTap: frame.onOpenLocations!,
+        ),
+    ];
+    final action = await AzamanSheet.showPanel<StorefrontAction>(
+      context,
+      builder: (sheet, controller) => ListView(
+        controller: controller,
+        children: [
+          if (frame.loyalty case final loyalty?) loyalty,
+          for (final action in actions)
+            ListTile(
+              title: Text(action.label),
+              leading: Icon(action.icon),
+              onTap: () => Navigator.pop(sheet, action),
+            ),
+        ],
+      ),
+    );
+    if (mounted && _business?.id == frame.business.id) action?.onTap();
   }
 }
 

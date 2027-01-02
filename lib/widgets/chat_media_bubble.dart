@@ -151,7 +151,10 @@ class ChatMediaBubble extends ConsumerWidget {
   /// its list tile may still be mounted after a permission change.
   final bool Function()? canOpenDocument;
 
+  final Widget? listingFooter;
+
   const ChatMediaBubble({
+    this.listingFooter,
     this.canOpenDocument,
     this.ink,
     this.sending,
@@ -225,7 +228,12 @@ class ChatMediaBubble extends ConsumerWidget {
           sending: sending,
         );
       case 'LINK':
-        return _LinkBubble(payload: payload, colors: colors, isMe: isMe);
+        return _LinkBubble(
+          payload: payload,
+          colors: colors,
+          isMe: isMe,
+          footer: listingFooter,
+        );
       default:
         return const SizedBox.shrink();
     }
@@ -1131,8 +1139,15 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
         dur != null && !_loading && !_seeking && widget.sending == null;
     const step = Duration(seconds: 5);
 
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    final durationLabel = Text(
+      label,
+      style: TextStyle(
+        color: accent.withValues(alpha: 0.85),
+        fontSize: 11,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      ),
+    );
+    return ConstrainedBox(
       constraints: const BoxConstraints(minWidth: 220, maxWidth: 280),
       child: Row(
         children: [
@@ -1237,7 +1252,7 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
                         height: 48,
                         child: Center(
                           child: SizedBox(
-                            height: 28,
+                            height: 32,
                             child: _Waveform(
                               peaks: widget.payload.waveformPeaks,
                               color: accent,
@@ -1253,21 +1268,12 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
             ),
           ),
           const SizedBox(width: 4),
-          SizedBox(
-            width: 48,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                style: TextStyle(
-                  color: accent.withValues(alpha: 0.85),
-                  fontSize: 11,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-            ),
-          ),
-          if (widget.sending == null)
+          if (widget.sending != null)
+            SizedBox(
+              width: 48,
+              child: FittedBox(fit: BoxFit.scaleDown, child: durationLabel),
+            )
+          else
             IconButton(
               tooltip: 'Playback speed',
               onPressed: _loading ? null : _cycleSpeed,
@@ -1275,23 +1281,31 @@ class _AudioBubbleState extends ConsumerState<_AudioBubble>
               padding: const EdgeInsets.all(2),
               icon: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 5,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: accent.withValues(alpha: 0.12),
-                  ),
-                  child: Text(
-                    '${_speed}x',
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: accent,
-                      fontWeight: FontWeight.w700,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        color: accent.withValues(alpha: 0.12),
+                      ),
+                      child: Text(
+                        '${_speed}x',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
-                  ),
+
+                    const SizedBox(height: 2),
+                    durationLabel,
+                  ],
                 ),
               ),
             ),
@@ -1328,19 +1342,25 @@ class _Waveform extends StatelessWidget {
         : List<int>.filled(40, 6);
     return LayoutBuilder(
       builder: (_, c) {
-        final count = c.maxWidth.floor().clamp(0, samples.length);
-        if (count == 0) return const SizedBox.shrink();
-        final barWidth = (c.maxWidth / count).clamp(1.0, 4.0);
+        if (c.maxWidth <= 0) return const SizedBox.shrink();
+        // Leave air between bars, even when the original has all 50 peaks.
+        final count = (c.maxWidth / 6).floor().clamp(1, samples.length);
+        final barWidth = (c.maxWidth / count).clamp(0.0, 3.0);
         final filledIndex = (count * progress).floor();
         return Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: List.generate(count, (i) {
-            final v = samples[i * samples.length ~/ count];
+            // Preserve short speech peaks and the last sample when downsampling.
+            final end = (i + 1) * samples.length ~/ count;
+            var v = 0;
+            for (var j = i * samples.length ~/ count; j < end; j++) {
+              if (samples[j] > v) v = samples[j];
+            }
             final filled = i < filledIndex;
             return Container(
               width: barWidth,
-              height: (v.clamp(2, 100) / 100.0) * c.maxHeight,
+              height: (v.clamp(10, 100) / 100.0) * c.maxHeight,
               decoration: BoxDecoration(
                 color: filled ? color : color.withValues(alpha: 0.4),
                 borderRadius: BorderRadius.circular(barWidth / 2),
@@ -1823,7 +1843,9 @@ class _LinkBubble extends ConsumerWidget {
   final ChatMediaPayload payload;
   final AzamanColors colors;
   final bool isMe;
+  final Widget? footer;
   const _LinkBubble({
+    required this.footer,
     required this.payload,
     required this.colors,
     required this.isMe,
@@ -1910,6 +1932,7 @@ class _LinkBubble extends ConsumerWidget {
         onTap: open,
         child: ListingActions(
           listing,
+          footer: footer,
           preview: preview,
           isMe: isMe,
           photo: saved != null

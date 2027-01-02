@@ -27,11 +27,22 @@ void main() {
     );
     AzLogoMark mark() => t.widget<AzLogoMark>(find.byType(AzLogoMark));
     await show(false);
+    void centered() {
+      final logo = t.getCenter(find.byType(AzLogoMark));
+      expect(logo, t.getCenter(find.byType(EatBeaconPlate)));
+      expect(
+        logo,
+        t.getCenter(find.byKey(const ValueKey('eat_presence_scan'))),
+      );
+    }
+
+    centered();
     expect(mark().fill1, 1);
     await t.tap(find.byType(AzLogoMark));
     expect(scans, 1);
     await show(true);
     await t.pump(const Duration(milliseconds: 330));
+    centered();
     expect(mark().fill1, greaterThan(mark().fill2));
     expect(mark().fill2, greaterThan(mark().fill3));
     await t.tap(find.byType(AzLogoMark));

@@ -203,6 +203,69 @@ void main() {
     expect(find.byType(StickerSheet), findsNothing);
   });
 
+  testWidgets('a slow returning keyboard never drops the composer', (t) async {
+    addTearDown(t.view.resetViewInsets);
+    await t.pumpWidget(_composer(onSendSticker: (_) {}));
+    void keyboard(double height) {
+      t.view.viewInsets = FakeViewPadding(
+        bottom: height * t.view.devicePixelRatio,
+      );
+    }
+
+    keyboard(270);
+    await _settle(t);
+    final baseline = t.getCenter(_button).dy;
+    await t.tap(_button);
+    await t.pump();
+    keyboard(0);
+    await _settle(t);
+    await t.tap(find.byTooltip('Emoji'));
+    await t.pump();
+    await t.tap(find.byTooltip('Keyboard'));
+    await t.pump();
+    for (final height in [25.0, 90.0, 135.0, 221.0, 270.0]) {
+      keyboard(height);
+      await t.pump(const Duration(milliseconds: 210));
+      expect(t.getCenter(_button).dy, closeTo(baseline, 1));
+    }
+    expect(find.byType(StickerSheet), findsNothing);
+    expect(
+      t.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus,
+      isTrue,
+    );
+  });
+
+  testWidgets('history comes first and only a few docked stickers animate', (
+    t,
+  ) async {
+    await t.pumpWidget(_composer(onSendSticker: (_) {}));
+    await _settle(t);
+    await t.tap(_button);
+    await _settle(t);
+    final favourites = find.byTooltip('Favourites');
+    final recent = find.byTooltip('Recent');
+    expect(t.getCenter(favourites).dx, lessThan(t.getCenter(recent).dx));
+    expect(
+      t.getCenter(recent).dx,
+      lessThan(t.getCenter(find.text('Boys Club')).dx),
+    );
+    final tiles = t.widgetList<PersonalSticker>(find.byType(PersonalSticker));
+    expect(tiles.length, greaterThan(4));
+    expect(tiles.where((tile) => !tile.previewOnly), hasLength(4));
+    // A static thumbnail must still support the full long-press preview.
+    await t.longPress(find.byTooltip('Send Having a drink sticker'));
+    await t.pump();
+    expect(find.byTooltip('Add to favourites'), findsOneWidget);
+    await t.tap(find.byTooltip('Close preview'));
+    await _settle(t);
+    await t.tap(favourites);
+    await _settle(t);
+    expect(
+      find.text('Hold a sticker to add it to favourites.'),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('sending a sticker leaves a draft alone', (tester) async {
     final sent = <String>[];
     await tester.pumpWidget(_composer(onSendSticker: sent.add));

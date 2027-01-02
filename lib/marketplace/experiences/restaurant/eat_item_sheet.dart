@@ -21,6 +21,11 @@ import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:hugeicons_pro/hugeicons.dart';
 
 import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart'
+    show EatSection;
+import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/theme/az_sheet.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_portions.dart';
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_experience.dart';
 import 'package:azaman/marketplace/store_price.dart';
@@ -122,6 +127,88 @@ String? eatDeltaLabel({
   return '+${usdcDelta.toStringAsFixed(2)}';
 }
 
+/// A shortlist is local to one restaurant visit. It never enters the basket
+/// or kitchen until the customer reviews the current menu and presses Add.
+enum EatDishAction { shortlist, remove, startOrder, add }
+
+typedef EatDishResult = ({EatDishAction action, EatDishDraft draft});
+
+class EatDishDraft {
+  EatDishDraft._({
+    required this.businessId,
+    required this.productId,
+    required this.quantity,
+    required this.note,
+    required this.total,
+    required this.variantId,
+    required Map<String, String> selections,
+    required Map<String, Set<String>> options,
+  }) : selections = Map.unmodifiable(selections),
+       options = Map.unmodifiable({
+         for (final group in options.entries)
+           if (group.value.isNotEmpty)
+             group.key: Set<String>.unmodifiable(group.value),
+       });
+
+  final String businessId;
+  final String productId;
+  final int quantity;
+  final String? note;
+  final String total;
+  final String? variantId;
+  final Map<String, String> selections;
+  final Map<String, Set<String>> options;
+}
+
+Future<EatDishResult?> showEatDishDetail(
+  BuildContext context, {
+  required MenuItemView item,
+  required EatSection section,
+  required AzamanColors colors,
+  EatDishDraft? saved,
+  int guests = 1,
+  bool guided = false,
+  bool canStartOrder = true,
+  String? unavailableReason,
+}) {
+  final product = item.product;
+  final dish = item.dish;
+  final missing =
+      product.hasOptions &&
+      (dish == null || (dish.variants.isEmpty && dish.optionGroups.isEmpty));
+  final reason =
+      section.unavailableReason(item) ??
+      unavailableReason ??
+      (!product.orderable || dish?.available == false
+          ? 'Not available'
+          : missing || (dish != null && dish.id != product.id)
+          ? 'Dish choices are unavailable. Reopen the menu and try again.'
+          : null);
+  return AzamanSheet.showPanel<EatDishResult>(
+    context,
+    initialFraction: AzSheetGeometry.panelExtendedFraction,
+    builder: (_, controller) => EatItemSheet(
+      product: product,
+      dish: dish,
+      icon: section.icon,
+      colors: colors,
+      scrollController: controller,
+      unavailableReason: reason,
+      guests: guided ? guests : 1,
+      detailStyle: 'editorial',
+      sectionTitle: section.title,
+      guided: guided,
+      canStartOrder: canStartOrder,
+      saved:
+          saved?.productId == product.id &&
+              saved?.businessId == product.businessProfileId
+          ? saved
+          : null,
+      onAdd: null,
+    ),
+  );
+}
+
 class EatItemSheet extends StatefulWidget {
   const EatItemSheet({
     super.key,
@@ -134,11 +221,19 @@ class EatItemSheet extends StatefulWidget {
     this.unavailableReason,
     this.unavailableTag,
     this.atTable = false,
+    this.guided = false,
+    this.canStartOrder = true,
+    this.saved,
+    this.sectionTitle,
     this.guests = 1,
     this.detailStyle,
     this.showCalories = false,
   });
 
+  final bool guided;
+  final bool canStartOrder;
+  final String? sectionTitle;
+  final EatDishDraft? saved;
   final String? detailStyle;
   final bool showCalories;
   final BusinessProduct product;
@@ -153,7 +248,7 @@ class EatItemSheet extends StatefulWidget {
     Map<String, String> selections,
     int quantity,
     String? note,
-  )
+  )?
   onAdd;
 
   /// Why the dish cannot be ordered now, in the customer's words; null when
@@ -172,11 +267,68 @@ class EatItemSheet extends StatefulWidget {
 }
 
 class _EatItemSheetState extends State<EatItemSheet> {
+  bool _returning = false;
   String? _size;
   final Map<String, Set<String>> _options = {};
   int _quantity = 1;
   final _note = TextEditingController();
   List<int>? _split;
+
+  int get _limit =>
+      (widget.product.stock.left ?? eatMaxQuantity).clamp(1, eatMaxQuantity);
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = widget.saved;
+    if (saved == null) return;
+    _quantity = saved.quantity.clamp(1, _limit);
+    _note.text = saved.note ?? '';
+    // Resolve against today's item by identifier. Never send the old names,
+    // totals or options that have since been removed from the menu.
+    final dish = widget.dish;
+    if (dish == null) return;
+    for (final variant in dish.variants) {
+      if (variant.id == saved.variantId) _size = variant.name;
+    }
+    for (final group in dish.optionGroups) {
+      final selected = saved.options[group.id];
+      if (selected == null) continue;
+      final valid = group.options
+          .map((o) => o.id)
+          .where(selected.contains)
+          .toSet();
+      if (valid.length <= group.maxSelection) _options[group.id] = valid;
+    }
+  }
+
+  void _returnDraft(EatDishAction action, EatItemQuote quote) {
+    if (_returning || ModalRoute.of(context)?.isCurrent == false) return;
+    if (action == EatDishAction.remove) {
+      _returning = true;
+      Navigator.of(
+        context,
+      ).pop<EatDishResult>((action: action, draft: widget.saved!));
+      return;
+    }
+    final note = _kitchenNote;
+    if (note == null || note.length > 200) return;
+    final draft = EatDishDraft._(
+      productId: widget.product.id,
+      businessId: widget.product.businessProfileId,
+      variantId: _dish?.variants.where((v) => v.name == _size).firstOrNull?.id,
+      options: _options,
+      selections: _selections,
+      quantity: _quantity,
+      note: note.isEmpty ? null : note,
+      total:
+          quote.unitGhs == null || !eatChoicesComplete(_dish, _size, _options)
+          ? '—'
+          : quote.total(_quantity),
+    );
+    _returning = true;
+    Navigator.of(context).pop<EatDishResult>((action: action, draft: draft));
+  }
 
   String? get _kitchenNote {
     final text = _note.text.trim();
@@ -217,7 +369,7 @@ class _EatItemSheetState extends State<EatItemSheet> {
   bool get _cedi => AzMoney.ghsExact(widget.product.priceGhs) != null;
 
   void _setQuantity(int q) {
-    if (q < 1 || q > eatMaxQuantity) {
+    if (q < 1 || q > _limit) {
       AzamanHaptics.warn();
       return;
     }
@@ -243,7 +395,14 @@ class _EatItemSheetState extends State<EatItemSheet> {
         : combined.length > 200
         ? 'Shorten your note by ${combined.length - 200} characters.'
         : null;
-    final canAdd = reason == null && complete && quote.known && error == null;
+    final detail = widget.onAdd == null;
+    final browsing = detail && !widget.guided;
+    final canAdd =
+        reason == null &&
+        complete &&
+        quote.known &&
+        error == null &&
+        (!detail || quote.unitGhs != null);
     final description = product.description?.trim();
     final facts = [
       if (widget.showCalories && product.calorieCount != null)
@@ -270,6 +429,13 @@ class _EatItemSheetState extends State<EatItemSheet> {
                 AzSpace.lg,
               ),
               children: [
+                if (widget.sectionTitle case final title?) ...[
+                  Text(
+                    title,
+                    style: AzText.label.copyWith(color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 AspectRatio(
                   aspectRatio: 16 / 10,
                   child: LayoutBuilder(
@@ -348,10 +514,35 @@ class _EatItemSheetState extends State<EatItemSheet> {
                     ],
                   ),
                 ],
+                if (detail) ...[
+                  const SizedBox(height: AzSpace.md),
+                  Text(
+                    'Ask the restaurant about allergies before ordering.',
+                    style: AzText.body.copyWith(color: c.textSecondary),
+                  ),
+                ],
                 if (reason == null && dish != null) ...[
                   if (dish.variants.isNotEmpty) _sizeGroup(dish, c),
                   for (final g in dish.optionGroups) _optionGroup(g, c),
                 ],
+                if (browsing && reason == null)
+                  Row(
+                    children: [
+                      ..._quantityControls(c),
+                      Expanded(
+                        child: Text(
+                          !complete
+                              ? 'Choose required options'
+                              : quote.unitGhs == null
+                              ? 'Price unavailable'
+                              : quote.total(_quantity),
+                          key: const Key('eat-preview-total'),
+                          style: AzText.label.copyWith(color: c.textPrimary),
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                    ],
+                  ),
                 if (reason == null) ...[
                   const SizedBox(height: AzSpace.lg),
                   if (widget.guests > 1) ...[
@@ -401,7 +592,10 @@ class _EatItemSheetState extends State<EatItemSheet> {
               ],
             ),
           ),
-          if (reason == null) _actionBar(c, quote, canAdd, complete),
+          if (browsing && (reason == null || widget.saved != null))
+            _shortlistBar(c, quote, error == null)
+          else if (reason == null)
+            _actionBar(c, quote, canAdd, complete),
         ],
       ),
     );
@@ -483,13 +677,105 @@ class _EatItemSheetState extends State<EatItemSheet> {
     );
   }
 
+  List<Widget> _quantityControls(AzamanColors c) => [
+    _StepButton(
+      key: const Key('eat-qty-minus'),
+      icon: HugeIconsStroke.minusSign,
+      tooltip: 'One fewer',
+      colors: c,
+      onTap: _quantity > 1 ? () => _setQuantity(_quantity - 1) : null,
+    ),
+    SizedBox(
+      width: 40,
+      child: Semantics(
+        liveRegion: true,
+        label: 'Quantity $_quantity',
+        child: Text(
+          '$_quantity',
+          key: const Key('eat-qty'),
+          textAlign: TextAlign.center,
+          style: AzText.label.copyWith(
+            color: c.textPrimary,
+            fontWeight: FontWeight.w900,
+          ),
+        ),
+      ),
+    ),
+    _StepButton(
+      key: const Key('eat-qty-plus'),
+      icon: HugeIconsStroke.plusSign,
+      tooltip: 'One more',
+      colors: c,
+      onTap: _quantity < _limit ? () => _setQuantity(_quantity + 1) : null,
+    ),
+  ];
+
+  Widget _shortlistBar(AzamanColors c, EatItemQuote quote, bool canSave) {
+    final saved = widget.saved != null;
+    final disabled = widget.unavailableReason != null;
+    final canConfigure = !disabled && canSave;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AzSpace.lg, 8, AzSpace.lg, 12),
+        child: Row(
+          children: [
+            if (saved)
+              IconButton(
+                key: const Key('eat-remove-dish'),
+                tooltip: 'Remove from shortlist',
+                constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+                icon: Icon(
+                  HugeIconsStroke.minusSignCircle,
+                  color: c.textPrimary,
+                ),
+                onPressed: () => _returnDraft(EatDishAction.remove, quote),
+              ),
+            if (!disabled) ...[
+              Expanded(
+                child: TextButton(
+                  key: const Key('eat-save-dish'),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    foregroundColor: c.textPrimary,
+                  ),
+                  onPressed: canConfigure
+                      ? () => _returnDraft(EatDishAction.shortlist, quote)
+                      : null,
+                  child: Text(saved ? 'Update' : 'Shortlist'),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: FilledButton(
+                  key: const Key('eat-start-order'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(48, 48),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    backgroundColor: c.textPrimary,
+                    foregroundColor: c.background,
+                  ),
+                  onPressed: canConfigure && widget.canStartOrder
+                      ? () => _returnDraft(EatDishAction.startOrder, quote)
+                      : null,
+                  child: const Text('Start order', textAlign: TextAlign.center),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _actionBar(
     AzamanColors c,
     EatItemQuote quote,
     bool canAdd,
     bool complete,
   ) {
-    final label = !quote.known
+    final label =
+        !quote.known || (widget.onAdd == null && quote.unitGhs == null)
         ? 'Price unavailable'
         : !complete
         ? 'Choose what is required'
@@ -507,38 +793,7 @@ class _EatItemSheetState extends State<EatItemSheet> {
         ),
         child: Row(
           children: [
-            _StepButton(
-              key: const Key('eat-qty-minus'),
-              icon: HugeIconsStroke.minusSign,
-              tooltip: 'One fewer',
-              colors: c,
-              onTap: _quantity > 1 ? () => _setQuantity(_quantity - 1) : null,
-            ),
-            SizedBox(
-              width: 40,
-              child: Semantics(
-                liveRegion: true,
-                label: 'Quantity $_quantity',
-                child: Text(
-                  '$_quantity',
-                  key: const Key('eat-qty'),
-                  textAlign: TextAlign.center,
-                  style: AzText.label.copyWith(
-                    color: c.textPrimary,
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-              ),
-            ),
-            _StepButton(
-              key: const Key('eat-qty-plus'),
-              icon: HugeIconsStroke.plusSign,
-              tooltip: 'One more',
-              colors: c,
-              onTap: _quantity < eatMaxQuantity
-                  ? () => _setQuantity(_quantity + 1)
-                  : null,
-            ),
+            ..._quantityControls(c),
             const SizedBox(width: AzSpace.md),
             Expanded(
               child: FilledButton(
@@ -555,7 +810,13 @@ class _EatItemSheetState extends State<EatItemSheet> {
                     ? () {
                         final note = _kitchenNote;
                         if (note == null || note.length > 200) return;
-                        widget.onAdd(
+                        if (widget.onAdd == null) {
+                          _returnDraft(EatDishAction.add, quote);
+                          return;
+                        }
+                        if (_returning) return;
+                        _returning = true;
+                        widget.onAdd!(
                           _selections,
                           _quantity,
                           note.isEmpty ? null : note,

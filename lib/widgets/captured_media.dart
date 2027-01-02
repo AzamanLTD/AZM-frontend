@@ -1,10 +1,12 @@
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:video_player/video_player.dart';
 import 'package:http_parser/http_parser.dart';
 import 'package:azaman/widgets/az_loading.dart';
+import 'package:azaman/widgets/chat/chat_photo_edit.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
 MediaType? captureType(XFile file) {
@@ -44,8 +46,12 @@ class CapturedMedia extends StatefulWidget {
     required this.video,
     required this.onReady,
     this.fit = BoxFit.contain,
+    this.onPlayer,
+    this.playRange,
   });
   final XFile file;
+  final ValueChanged<VideoPlayerController>? onPlayer;
+  final RangeValues? playRange;
   final bool video;
   final VoidCallback onReady;
 
@@ -77,6 +83,7 @@ class _CapturedMediaState extends State<CapturedMedia> {
         if (player.value.duration > const Duration(minutes: 2)) {
           throw const FormatException();
         }
+        widget.onPlayer?.call(player);
         _notify();
       } else {
         _bytes = await widget.file.readAsBytes();
@@ -129,13 +136,22 @@ class _CapturedMediaState extends State<CapturedMedia> {
                       if (v.isPlaying) {
                         await player.pause();
                       } else {
-                        if (v.position >= v.duration) {
-                          await player.seekTo(Duration.zero);
+                        final range = widget.playRange;
+                        final start = range?.start.round() ?? 0;
+                        final end =
+                            range?.end.round() ?? v.duration.inMilliseconds;
+                        if (v.position.inMilliseconds < start ||
+                            v.position.inMilliseconds >= end) {
+                          await player.seekTo(Duration(milliseconds: start));
                         }
                         if (mounted) await player.play();
                       }
                     },
-                    icon: Icon(v.isPlaying ? HugeIconsStroke.pause : HugeIconsStroke.play),
+                    icon: Icon(
+                      v.isPlaying
+                          ? HugeIconsStroke.pause
+                          : HugeIconsStroke.play,
+                    ),
                   ),
                 ),
               ),
@@ -158,53 +174,249 @@ class _CapturedMediaState extends State<CapturedMedia> {
   }
 }
 
-Future<bool?> confirmChatCapture(BuildContext context, XFile file, bool clip) =>
-    showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheet) {
-        var ready = false;
-        return StatefulBuilder(
-          builder: (_, update) => SafeArea(
-            child: SizedBox(
-              height: MediaQuery.sizeOf(sheet).height * .7,
-              child: Column(
-                children: [
-                  Expanded(
-                    child: ColoredBox(
-                      color: Colors.black,
-                      child: SizedBox.expand(
-                        child: CapturedMedia(
-                          file: file,
-                          video: clip,
-                          onReady: () => update(() => ready = true),
-                        ),
-                      ),
+Future<bool?> confirmChatCapture(
+  BuildContext context,
+  XFile file,
+  bool clip, {
+  ValueChanged<XFile>? onEdited,
+}) => showModalBottomSheet<bool>(
+  context: context,
+  isScrollControlled: true,
+  enableDrag: clip || onEdited == null || captureType(file)?.subtype == 'gif',
+  useSafeArea: true,
+  builder: (sheet) {
+    if (clip && onEdited != null && !kIsWeb && Platform.isAndroid) {
+      return _ClipSheet(file: file, onEdited: onEdited);
+    }
+    if (!clip && onEdited != null && captureType(file)?.subtype != 'gif') {
+      return ChatPhotoEdit(file: file, onEdited: onEdited);
+    }
+    var ready = false;
+    return StatefulBuilder(
+      builder: (_, update) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheet).height * .7,
+          child: Column(
+            children: [
+              Expanded(
+                child: ColoredBox(
+                  color: Colors.black,
+                  child: SizedBox.expand(
+                    child: CapturedMedia(
+                      file: file,
+                      video: clip,
+                      onReady: () => update(() => ready = true),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(sheet, false),
-                          child: const Text('Cancel'),
-                        ),
-                        FilledButton(
-                          onPressed: ready
-                              ? () => Navigator.pop(sheet, true)
-                              : null,
-                          child: Text(clip ? 'Send video' : 'Send photo'),
-                        ),
-                      ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(sheet, false),
+                      child: const Text('Cancel'),
                     ),
+                    FilledButton(
+                      onPressed: ready
+                          ? () => Navigator.pop(sheet, true)
+                          : null,
+                      child: Text(clip ? 'Send video' : 'Send photo'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  },
+);
+
+/// The Android exporter only receives local picker files and explicit bounds.
+Future<XFile> editChatClip(
+  XFile file,
+  int start,
+  int end,
+  int duration,
+  bool mute,
+) async {
+  if (start < 0 || end <= start || end > duration || duration > 120000) {
+    throw const FormatException();
+  }
+  if (!mute && start == 0 && end == duration) return file;
+  final path = await const MethodChannel('azaman/chat_clip')
+      .invokeMethod<String>('edit', {
+        'path': file.path,
+        'start': start,
+        'end': end,
+        'mute': mute,
+      });
+  if (path == null || path.isEmpty || path == file.path) {
+    throw const FormatException();
+  }
+  return XFile(path, mimeType: 'video/mp4');
+}
+
+class _ClipSheet extends StatefulWidget {
+  const _ClipSheet({required this.file, required this.onEdited});
+  final XFile file;
+  final ValueChanged<XFile> onEdited;
+  @override
+  State<_ClipSheet> createState() => _ClipSheetState();
+}
+
+class _ClipSheetState extends State<_ClipSheet> {
+  VideoPlayerController? player;
+  RangeValues range = const RangeValues(0, 1);
+  bool mute = false, busy = false, failed = false, resetting = false;
+
+  void ready(VideoPlayerController controller) {
+    if (!mounted || controller.value.duration.inMilliseconds <= 0) return;
+    setState(() {
+      player = controller;
+      range = RangeValues(
+        0,
+        controller.value.duration.inMilliseconds.toDouble(),
+      );
+    });
+    controller.addListener(checkEnd);
+  }
+
+  Future<void> checkEnd() async {
+    final p = player;
+    if (resetting ||
+        p == null ||
+        !p.value.isPlaying ||
+        p.value.position.inMilliseconds < range.end.round()) {
+      return;
+    }
+    resetting = true;
+    try {
+      await p.pause();
+      if (mounted) await p.seekTo(Duration(milliseconds: range.start.round()));
+    } finally {
+      resetting = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    player?.removeListener(checkEnd);
+    super.dispose();
+  }
+
+  Future<void> send() async {
+    final p = player;
+    if (p == null || busy) return;
+    setState(() {
+      busy = true;
+      failed = false;
+    });
+    try {
+      await p.pause();
+      if (!mounted) return;
+      final original = widget.file;
+      final result = await editChatClip(
+        original,
+        range.start.round(),
+        range.end.round(),
+        p.value.duration.inMilliseconds,
+        mute,
+      );
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+        if (result.path != original.path) await File(result.path).delete();
+        if (mounted) setState(() => busy = false);
+        return;
+      }
+      widget.onEdited(result);
+      Navigator.pop(context, true);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          failed = true;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = player;
+    String stamp(double ms) => (ms / 1000).toStringAsFixed(1);
+    return SafeArea(
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * .76,
+        child: Column(
+          children: [
+            Expanded(
+              child: AbsorbPointer(
+                absorbing: busy,
+                child: CapturedMedia(
+                  file: widget.file,
+                  video: true,
+                  onReady: () {},
+                  onPlayer: ready,
+                  playRange: range,
+                ),
+              ),
+            ),
+            if (p != null) ...[
+              Text('${stamp(range.start)}s – ${stamp(range.end)}s'),
+              RangeSlider(
+                values: range,
+                max: p.value.duration.inMilliseconds.toDouble(),
+                semanticFormatterCallback: (v) => '${stamp(v)} seconds',
+                onChangeStart: (_) => p.pause(),
+                onChanged: busy
+                    ? null
+                    : (r) {
+                        if (r.end - r.start >= 250) setState(() => range = r);
+                      },
+                onChangeEnd: (_) =>
+                    p.seekTo(Duration(milliseconds: range.start.round())),
+              ),
+            ],
+            if (failed)
+              const Text('Could not save this edit. Nothing was sent.'),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Wrap(
+                spacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Cancel'),
+                  ),
+                  IconButton(
+                    tooltip: mute ? 'Restore sound' : 'Mute video',
+                    icon: Icon(
+                      mute
+                          ? HugeIconsStroke.volumeOff
+                          : HugeIconsStroke.volumeHigh,
+                    ),
+                    onPressed: p == null || busy
+                        ? null
+                        : () {
+                            setState(() => mute = !mute);
+                            p.setVolume(mute ? 0 : 1);
+                          },
+                  ),
+                  FilledButton(
+                    onPressed: p == null || busy ? null : send,
+                    child: busy ? const AzTurning() : const Text('Send video'),
                   ),
                 ],
               ),
             ),
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
+  }
+}

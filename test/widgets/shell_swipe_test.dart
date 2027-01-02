@@ -26,12 +26,15 @@
 
 import '../support/money_access_test_support.dart';
 import '../support/nav_support.dart';
+
 import 'dart:io';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import 'dart:typed_data' show ByteData, Uint8List;
+
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -164,12 +167,10 @@ Future<void> _pumpShell(
 
 /// A deliberate committed swipe on the shell's page surface (the body
 /// area, clear of the bottom nav and the header chrome).
-Future<void> _swipe(
-  WidgetTester tester,
-  double dx, {
-  Offset from = const Offset(200, 400),
-}) async {
-  final gesture = await tester.startGesture(from);
+Future<void> _swipe(WidgetTester tester, double dx, {Offset? from}) async {
+  final gesture = await tester.startGesture(
+    from ?? tester.getCenter(find.byType(PremiumBottomNav)),
+  );
   // Cross the slop in steps so the horizontal recognizer accepts
   // deliberately, not by fluke of a single synthetic jump.
   await gesture.moveBy(Offset(dx * 0.4, 0));
@@ -268,7 +269,9 @@ void main() {
   ) async {
     await _pumpShell(tester);
 
-    final gesture = await tester.startGesture(const Offset(200, 400));
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.byType(PremiumBottomNav)),
+    );
     await gesture.moveBy(const Offset(-40, 0)); // over slop, under 56
     await gesture.moveBy(const Offset(12, 0)); // wander back
     await gesture.up();
@@ -293,12 +296,16 @@ void main() {
     // with explicit event timestamps.
     final pointer = TestPointer(5, PointerDeviceKind.touch);
     var t = 0;
-    await tester.sendEventToBinding(pointer.down(const Offset(200, 400)));
+    await tester.sendEventToBinding(
+      pointer.down(tester.getCenter(find.byType(PremiumBottomNav))),
+    );
     for (var i = 1; i <= 5; i++) {
       t += 8;
       await tester.sendEventToBinding(
         pointer.move(
-          Offset(200 - 9.0 * i, 400),
+          tester
+              .getCenter(find.byType(PremiumBottomNav))
+              .translate(-9.0 * i, 0),
           timeStamp: Duration(milliseconds: t),
         ),
       );
@@ -429,7 +436,9 @@ void main() {
     (tester) async {
       await _pumpShell(tester);
 
-      final gesture = await tester.startGesture(const Offset(200, 400));
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(PremiumBottomNav)),
+      );
       await gesture.moveBy(const Offset(-120, 0)); // deliberate-looking…
       await gesture.cancel(); // …then the system takes it away
       await tester.pump(const Duration(milliseconds: 800));
@@ -442,16 +451,20 @@ void main() {
     },
   );
 
-  testWidgets('the shell body is the ShellSwipeDetector (exact wiring)', (
-    tester,
-  ) async {
+  testWidgets('only the bottom bar accepts shell swipes', (tester) async {
     await _pumpShell(tester);
-    // The detector is ANCESTOR of the page stack and descendant of the
-    // Scaffold — the exact wiring PR-B ships.
+    await _swipe(tester, -240, from: const Offset(200, 400));
+    expect(_selectedIndex(tester), 0);
+    await _swipe(tester, 240, from: const Offset(200, 400));
+    expect(_selectedIndex(tester), 0);
     final detector = find.byType(ShellSwipeDetector);
     expect(detector, findsOneWidget);
     expect(
       find.descendant(of: detector, matching: find.byType(AzamanHomePage)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: detector, matching: find.byType(PremiumBottomNav)),
       findsOneWidget,
     );
     expect(

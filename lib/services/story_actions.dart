@@ -3,6 +3,7 @@
 //
 //   DELETE /api/stories/:id           delete my own
 //   GET    /api/stories/:id/viewers   who has seen my own
+//   GET    /api/stories/:id/reply-context  check the chat without reading it
 //   POST   /api/stories/:id/reply     answer a person's, in words or a reaction
 //   GET    /api/stories/:id/action    what a shop's story leads to
 //   PUT    /api/stories/from/:id/mute keep one friend's stories quiet
@@ -110,7 +111,7 @@ class StoryActions {
   }
 
   static const _checkReply = StoryActionFailure(
-    'Could not verify this chat. Check your connection and try again here.',
+    'Chat verification is incomplete. Your reply was not sent. Try again.',
   );
   static StoryActionFailure _privateReply(String id) => StoryActionFailure(
     'Open your private conversation to reply.',
@@ -121,11 +122,43 @@ class StoryActions {
   // accepted relationship and the sender's current mode without including
   // any of the reply in either request. Never open or mark a thread read.
   Future<String> _replyChat(
+    String storyId,
+    String senderId,
     int authorId,
     bool Function(String? friendship) allowed,
   ) async {
     if (authorId <= 0 || !allowed(null)) throw _checkReply;
     try {
+      try {
+        final response = await _api.get(
+          '/stories/${Uri.encodeComponent(storyId)}/reply-context',
+        );
+        final body = jsonDecode(utf8.decode(response.bodyBytes));
+        final proof = body is Map ? body['context'] : null;
+        if (!allowed(null) ||
+            response.statusCode != 200 ||
+            body is! Map ||
+            body['success'] != true ||
+            proof is! Map ||
+            proof['storyId'] is! int ||
+            proof['storyId'].toString() != storyId ||
+            proof['senderId'] is! int ||
+            proof['senderId'].toString() != senderId ||
+            proof['authorId'] != authorId) {
+          throw _checkReply;
+        }
+        final id = proof['friendshipId'];
+        if (id is! String || id.trim().isEmpty || !allowed(id)) {
+          throw _checkReply;
+        }
+        if (proof['mode'] == 'PRIVATE') throw _privateReply(id);
+        if (proof['mode'] != 'ORDINARY') throw _checkReply;
+        return id;
+      } on ApiException catch (e) {
+        // Only an older server without this endpoint can fall back. A
+        // refusal, an incomplete answer or a timeout never releases a draft.
+        if (!_routeMissing(e) || !allowed(null)) rethrow;
+      }
       final profile = await _api.get('/friends/profile/$authorId');
       final result = jsonDecode(utf8.decode(profile.bodyBytes));
       if (!allowed(null) ||
@@ -177,6 +210,25 @@ class StoryActions {
       return id;
     } on StoryActionFailure {
       rethrow;
+    } on ApiException catch (e) {
+      if (e.code == 'STORY_GONE') {
+        throw const StoryActionFailure('This story is no longer available.');
+      }
+      if (e.code == 'NOT_FRIENDS') {
+        throw const StoryActionFailure('Only friends can reply to this story.');
+      }
+      throw switch (e.statusCode) {
+        401 => const StoryActionFailure('Sign in again to reply.'),
+        403 || 404 => const StoryActionFailure(
+          'This conversation is no longer available for replies.',
+        ),
+        429 => const StoryActionFailure(
+          'Too many requests. Wait a moment and try again.',
+        ),
+        _ => _checkReply,
+      };
+    } on TimeoutException {
+      throw const StoryActionFailure('Chat verification timed out. Try again.');
     } catch (_) {
       throw _checkReply;
     }
@@ -195,7 +247,7 @@ class StoryActions {
     required bool Function(String? friendship) allowed,
   }) async {
     if (senderId.isEmpty || senderId == '$authorId') throw _checkReply;
-    final chat = await _replyChat(authorId, allowed);
+    final chat = await _replyChat(storyId, senderId, authorId, allowed);
     if (!allowed(chat)) throw _checkReply;
     final localId = localIdForReply();
     try {

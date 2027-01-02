@@ -33,9 +33,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 
-/// A deliberate horizontal swipe across the shell's body.
+/// A deliberate horizontal swipe on the bottom navigation bar.
 ///
-/// Wraps the shell's page stack. [onAdjacentSwipe] receives +1 when the
+/// Wraps the navigation controls. [onAdjacentSwipe] receives +1 when the
 /// user's committed swipe moves content LEFT (reveal the destination to
 /// the right), and −1 for a rightward swipe. Anything below the
 /// deliberate thresholds ([commitDistance] travel, or a real
@@ -46,6 +46,7 @@ class ShellSwipeDetector extends StatefulWidget {
     required this.child,
     required this.onAdjacentSwipe,
     this.enabled = true,
+    this.canStart,
     this.commitDistance = 56.0,
     this.flingVelocity = 350.0,
   });
@@ -59,6 +60,7 @@ class ShellSwipeDetector extends StatefulWidget {
   /// Whether committed swipes dispatch. Suspended while a modal
   /// (the + launcher) owns the shell's screen.
   final bool enabled;
+  final bool Function()? canStart;
 
   /// Minimum horizontal travel (logical px) for a deliberate swipe.
   final double commitDistance;
@@ -74,6 +76,7 @@ class ShellSwipeDetector extends StatefulWidget {
 class _ShellSwipeDetectorState extends State<ShellSwipeDetector> {
   /// Accumulated horizontal travel of the in-flight swipe.
   double _swipeDx = 0.0;
+  bool _blocked = false;
 
   void _onSwipeStart(DragStartDetails _) {
     _swipeDx = 0.0;
@@ -86,7 +89,7 @@ class _ShellSwipeDetectorState extends State<ShellSwipeDetector> {
   void _onSwipeEnd(DragEndDetails details) {
     final dx = _swipeDx;
     _swipeDx = 0.0;
-    if (!widget.enabled) return;
+    if (_blocked || !widget.enabled) return;
     final v = details.primaryVelocity ?? 0.0;
     // Deliberate = far enough, or a real fling in the same direction.
     // Content follows the finger: a LEFT swipe reveals the destination
@@ -104,30 +107,41 @@ class _ShellSwipeDetectorState extends State<ShellSwipeDetector> {
 
   @override
   Widget build(BuildContext context) {
-    return RawGestureDetector(
-      // deferToChild (the default): a pure arena participant — children
-      // are never blocked, they merely win the arena first.
-      gestures: {
-        HorizontalDragGestureRecognizer:
-            GestureRecognizerFactoryWithHandlers<
-              HorizontalDragGestureRecognizer
-            >(
-              () => HorizontalDragGestureRecognizer(
-                debugOwner: this,
-                supportedDevices: const {
-                  PointerDeviceKind.touch,
-                  PointerDeviceKind.stylus,
-                  PointerDeviceKind.invertedStylus,
-                  PointerDeviceKind.trackpad,
-                },
-              ),
-              (HorizontalDragGestureRecognizer recognizer) => recognizer
-                ..onStart = _onSwipeStart
-                ..onUpdate = _onSwipeUpdate
-                ..onEnd = _onSwipeEnd,
-            ),
+    return Listener(
+      onPointerDown: (_) {
+        _blocked = !widget.enabled || widget.canStart?.call() == false;
       },
-      child: widget.child,
+      onPointerPanZoomStart: (_) {
+        _blocked = !widget.enabled || widget.canStart?.call() == false;
+      },
+      onPointerCancel: (_) {
+        _blocked = true;
+      },
+      child: RawGestureDetector(
+        // Keep the gaps between the bar controls swipeable as well.
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          HorizontalDragGestureRecognizer:
+              GestureRecognizerFactoryWithHandlers<
+                HorizontalDragGestureRecognizer
+              >(
+                () => HorizontalDragGestureRecognizer(
+                  debugOwner: this,
+                  supportedDevices: const {
+                    PointerDeviceKind.touch,
+                    PointerDeviceKind.stylus,
+                    PointerDeviceKind.invertedStylus,
+                    PointerDeviceKind.trackpad,
+                  },
+                ),
+                (HorizontalDragGestureRecognizer recognizer) => recognizer
+                  ..onStart = _onSwipeStart
+                  ..onUpdate = _onSwipeUpdate
+                  ..onEnd = _onSwipeEnd,
+              ),
+        },
+        child: widget.child,
+      ),
     );
   }
 }

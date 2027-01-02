@@ -5,6 +5,10 @@
 // and says why.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:azaman/marketplace/menu/menu_document.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart'
+    show EatSection;
 
 import 'package:azaman/marketplace/experiences/restaurant/eat_dish_photo.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_item_sheet.dart';
@@ -80,6 +84,135 @@ RestaurantDish _dish({bool requireSide = true}) => RestaurantDish.fromJson({
 String _g(String v) => AzMoney.ghsExact(v)!;
 
 void main() {
+  testWidgets(
+    'shortlisting preserves choices and checks today’s prices before adding',
+    (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      final colors = ThemeProvider.getColors(AzamanTheme.light);
+      late BuildContext host;
+      await t.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  host = context;
+                  return const SizedBox();
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<EatDishResult?> show({
+        EatDishDraft? saved,
+        bool guided = false,
+        bool available = true,
+        bool canStartOrder = true,
+      }) {
+        final item = MenuItemView(
+          product: _product(priceGhs: guided ? '55.00' : '50.00'),
+          dish: _dish(),
+          availableNow: available,
+        );
+        return showEatDishDetail(
+          host,
+          item: item,
+          section: EatSection(
+            id: 'rice',
+            title: 'Rice',
+            icon: Icons.restaurant_rounded,
+            items: [item],
+          ),
+          colors: colors,
+          guided: guided,
+          canStartOrder: canStartOrder,
+          saved: saved,
+        );
+      }
+
+      Future<void> tap(String key) async {
+        final target = find.byKey(Key(key));
+        await t.scrollUntilVisible(
+          target,
+          120,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await t.ensureVisible(target);
+        await t.pumpAndSettle();
+        await t.tap(target);
+        await t.pumpAndSettle();
+      }
+
+      final readOnly = show(canStartOrder: false);
+      await t.pumpAndSettle();
+      expect(
+        t
+            .widget<FilledButton>(find.byKey(const Key('eat-start-order')))
+            .onPressed,
+        isNull,
+      );
+      expect(
+        t.widget<TextButton>(find.byKey(const Key('eat-save-dish'))).onPressed,
+        isNotNull,
+      );
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
+      expect(await readOnly, isNull);
+
+      final browsing = show();
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('eat-dish-add')), findsNothing);
+      await tap('eat-size-l');
+      await tap('eat-option-side-salad');
+      await tap('eat-option-extras-egg');
+      await tap('eat-qty-plus');
+      final field = find.byKey(const Key('eat-item-note'));
+      await t.scrollUntilVisible(
+        field,
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await t.enterText(field, 'No pepper');
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('eat-save-dish')));
+      await t.pumpAndSettle();
+      final saved = (await browsing)!;
+      expect(saved.action, EatDishAction.shortlist);
+      expect(saved.draft.selections, {
+        'size': 'Large',
+        'Side': 'Salad',
+        'Extras': 'Egg',
+      });
+      expect(saved.draft.quantity, 2);
+      expect(saved.draft.note, 'No pepper');
+      expect(saved.draft.total, _g('140.00'));
+
+      final reviewing = show(saved: saved.draft, guided: true);
+      await t.pumpAndSettle();
+      expect(find.text('Add · ${_g('150.00')}'), findsOneWidget);
+      await t.tap(find.byKey(const Key('eat-dish-add')));
+      await t.pumpAndSettle();
+      final added = (await reviewing)!;
+      expect(added.action, EatDishAction.add);
+      expect(added.draft.selections, saved.draft.selections);
+      expect(added.draft.quantity, 2);
+      expect(added.draft.note, 'No pepper');
+      expect(added.draft.total, _g('150.00'));
+
+      final closed = show(saved: saved.draft, available: false);
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('eat-start-order')), findsNothing);
+      expect(find.byKey(const Key('eat-save-dish')), findsNothing);
+      await t.tap(find.byKey(const Key('eat-remove-dish')));
+      await t.pumpAndSettle();
+      expect((await closed)?.action, EatDishAction.remove);
+      expect(t.takeException(), isNull);
+    },
+  );
+
   group('EatItemQuote', () {
     test('cedi unit plus stored cedi deltas, times quantity, exact', () {
       final q = EatItemQuote.of(

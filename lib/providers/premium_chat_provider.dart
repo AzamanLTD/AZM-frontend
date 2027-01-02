@@ -479,7 +479,11 @@ class PremiumChatNotifier extends StateNotifier<PremiumChatState> {
       return auth.user?.id == _myUserId &&
           auth.isAuthenticated &&
           !auth.sessionUnconfirmed &&
-          _ordinarySearchConfirmed;
+          // A newly created conversation may still be reading its first page.
+          // The story checks a fresh page for this exact peer and both consent
+          // flags before sending. A known incomplete response still vetoes it,
+          // as does a pilot device that may be restoring a local approval.
+          (_ordinarySearchConfirmed || (!_modeKnown && !_pilot));
     }
 
     final allowed = current();

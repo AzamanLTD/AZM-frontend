@@ -54,6 +54,16 @@ class _Api extends ApiClient {
   final sent = <(String, Map<String, dynamic>)>[];
   FutureOr<http.Response> Function() answer = () => _json(_stored);
   final reads = <String>[];
+  final checks = <String>[];
+  final proof = <String, dynamic>{
+    'storyId': 1,
+    'senderId': me,
+    'authorId': friend,
+    'friendshipId': 'friendship',
+    'mode': 'ORDINARY',
+  };
+  bool supportsContext = false;
+  ApiException? contextFailure;
   final profile = <String, dynamic>{
     'success': true,
     'profile': {'id': friend},
@@ -74,6 +84,18 @@ class _Api extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    if (endpoint.endsWith('/reply-context')) {
+      checks.add(endpoint);
+      if (contextFailure case final failure?) throw failure;
+      if (!supportsContext) {
+        throw ApiException(
+          statusCode: 404,
+          code: 'NOT_FOUND',
+          message: 'Unknown route',
+        );
+      }
+      return _json({'success': true, 'context': proof}, status: 200);
+    }
     reads.add(endpoint);
     if (endpoint == '/friends/profile/$friend') {
       return _json(profile, status: 200);
@@ -199,6 +221,67 @@ void main() {
     await tester.enterText(field, words);
     await tester.pump();
   }
+
+  testWidgets('a reply needs no profile, header avatar or message history', (
+    tester,
+  ) async {
+    api.supportsContext = true;
+    api.profile.clear();
+    api.history['friend'] = null;
+    await open(tester, [_story('1')]);
+    await write(tester, 'Good to see you');
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.checks, ['/stories/1/reply-context']);
+    expect(api.reads, isEmpty);
+    expect(api.sent.single.$2['text'], 'Good to see you');
+  });
+
+  for (final invalid in [
+    {'senderId': 999},
+    {'authorId': 999},
+    {'storyId': 999},
+    {'mode': 'UNKNOWN'},
+    {'mode': 'PRIVATE'},
+    {'friendshipId': ''},
+  ]) {
+    testWidgets('a reply proof with $invalid never releases the draft', (
+      tester,
+    ) async {
+      api.supportsContext = true;
+      api.proof.addAll(invalid);
+      await open(tester, [_story('1')]);
+      await write(tester, 'Not yet');
+      await tester.tap(send);
+      await settle(tester);
+      expect(api.reads, isEmpty);
+      expect(api.sent, isEmpty);
+      expect(find.text('Not yet'), findsOneWidget);
+      if (invalid['mode'] == 'PRIVATE') {
+        expect(
+          find.byKey(const ValueKey('story-private-chat')),
+          findsOneWidget,
+        );
+      }
+    });
+  }
+
+  testWidgets('a gone story never falls back to an ordinary chat', (
+    tester,
+  ) async {
+    api.contextFailure = ApiException(
+      statusCode: 410,
+      code: 'STORY_GONE',
+      message: 'Gone',
+    );
+    await open(tester, [_story('1')]);
+    await write(tester, 'Draft');
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.reads, isEmpty);
+    expect(api.sent, isEmpty);
+    expect(find.text('This story is no longer available.'), findsOneWidget);
+  });
 
   testWidgets('a story that takes no reply has no field', (tester) async {
     await open(tester, [_story('1', canReply: false)]);
@@ -328,6 +411,43 @@ void main() {
     expect(find.text('A reply'), findsOneWidget);
   });
 
+  testWidgets('a loading chat still requires fresh consent for story replies', (
+    tester,
+  ) async {
+    prepareChat();
+    final firstPage = Completer<void>();
+    history.holdHistoryResponse = firstPage.future;
+    await open(tester, [_story('1')]);
+    final container = ProviderScope.containerOf(
+      tester.element(field),
+      listen: false,
+    );
+    final thread = premiumChatProvider(
+      const ChatContextParams(
+        context: ChatContext.friend,
+        contextId: 'friendship',
+      ),
+    );
+    final keep = container.listen(thread, (_, _) {});
+    await settle(tester);
+    await write(tester, 'While loading');
+    api.history.remove('encryptionPending');
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.sent, isEmpty);
+    expect(find.text('While loading'), findsOneWidget);
+    api.history['encryptionPending'] = false;
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.reads, hasLength(4));
+    expect(api.sent.single.$2['text'], 'While loading');
+    firstPage.complete();
+    await settle(tester);
+    keep.close();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  });
+
   testWidgets('a story rechecks a disconnected chat without opening it', (
     tester,
   ) async {
@@ -425,7 +545,7 @@ void main() {
               (call.arguments as Map)['key'] != 'auth_token') {
             return null;
           }
-          if (seen.length < 2) return 'old';
+          if (seen.length < 3) return 'old';
           waiting = true;
           return token.future;
         },
@@ -433,6 +553,9 @@ void main() {
       final client = ApiClient(
         client: MockClient((request) async {
           seen.add('${request.method} ${request.url} ${request.body}');
+          if (request.url.path.endsWith('/reply-context')) {
+            return _json({'code': 'NOT_FOUND'}, status: 404);
+          }
           return _json(
             request.url.path.endsWith('/messages') ? api.history : api.profile,
             status: 200,
@@ -451,7 +574,7 @@ void main() {
       member.switchTo('99');
       token.complete('new');
       await settle(tester);
-      expect(seen, hasLength(2));
+      expect(seen, hasLength(3));
       expect(seen, everyElement(startsWith('GET ')));
       expect(seen.join(), isNot(contains('Private draft')));
       expect(container.read(storyDraftsProvider), isEmpty);

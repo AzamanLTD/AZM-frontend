@@ -18,12 +18,12 @@ import 'package:azaman/theme/az_control_motion.dart';
 import 'package:azaman/theme/az_motion.dart';
 import 'package:azaman/utils/az_money.dart';
 import 'package:azaman/utils/azaman_haptics.dart';
-import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/az_category_pill.dart';
 import 'package:azaman/widgets/az_squircle.dart';
 import 'package:azaman/widgets/marketplace/store_bag_route.dart';
 import 'package:azaman/widgets/two_tone/az_two_tone_frame.dart';
 import 'eat_dish_photo.dart';
+import 'eat_full_menu.dart';
 import 'eat_item_sheet.dart';
 import 'eat_menu.dart';
 import 'eat_ordering.dart';
@@ -54,8 +54,10 @@ class EatVisit extends ConsumerStatefulWidget {
     required this.mode,
     this.locationId,
     this.onBill,
+    this.saved,
   });
   final EatPageConfig page;
+  final Map<String, EatDishDraft>? saved;
   final RestaurantOrderMode mode;
   final String? locationId;
   final ValueChanged<DineInTab>? onBill;
@@ -81,6 +83,8 @@ class _VisitState extends ConsumerState<EatVisit> {
   bool resumeVisit = true;
   Timer? expiry;
   DineInTab? tab;
+  late final saved = widget.saved ?? <String, EatDishDraft>{};
+  bool showSaved = false;
   bool manual = false, busy = false, menu = false, uncertain = false;
   int index = 0, furthest = 0, guests = 1;
   String? error, success;
@@ -518,7 +522,11 @@ class _VisitState extends ConsumerState<EatVisit> {
     tab: tab,
     checkServices: true,
   );
-  void choose(EatSection section, MenuItemView item, AzamanColors c) {
+  Future<void> choose(
+    EatSection section,
+    MenuItemView item,
+    AzamanColors c,
+  ) async {
     if (!current || busy) return;
     if (dine && !ready) {
       go(0);
@@ -530,62 +538,79 @@ class _VisitState extends ConsumerState<EatVisit> {
       report('Dish choices are unavailable. Reopen the menu and try again.');
       return;
     }
-    AzamanSheet.showPanel<void>(
+    final result = await showEatDishDetail(
       context,
-      builder: (ctx, controller) => EatItemSheet(
-        guests: guests,
+      item: item,
+      section: section,
+      colors: c,
+      saved: saved[item.id],
+      guests: guests,
+      guided: true,
+      unavailableReason: section.unavailableReason(item) ?? order.serviceIssue,
+    );
+    if (!mounted ||
+        !current ||
+        busy ||
+        result == null ||
+        result.draft.businessId != widget.page.business.id ||
+        result.draft.productId != item.id) {
+      return;
+    }
+    final draft = result.draft;
+    if (result.action != EatDishAction.add) {
+      setState(() {
+        if (result.action == EatDishAction.remove) {
+          saved.remove(item.id);
+        } else {
+          saved[item.id] = draft;
+        }
+      });
+      return;
+    }
+    if (menu) toggleMenu();
+    final choices = draft.selections, qty = draft.quantity, note = draft.note;
+    if (!dine) {
+      unawaited(
+        order.add(
+          context,
+          product,
+          choices,
+          qty,
+          note: note,
+          onAdded: () {
+            if (current) {
+              saved.remove(item.id);
+              reward('${product.name} added');
+            }
+          },
+        ),
+      );
+      return;
+    }
+    if (!ready) {
+      resetSeat();
+      return;
+    }
+    final price = cediPesewas(
+      EatItemQuote.of(
         product: product,
         dish: item.dish,
-        icon: section.icon,
-        colors: c,
-        scrollController: controller,
-        unavailableReason:
-            section.unavailableReason(item) ?? order.serviceIssue,
-        onAdd: (choices, qty, note) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!current || busy) return;
-            if (!dine) {
-              unawaited(
-                order.add(
-                  context,
-                  product,
-                  choices,
-                  qty,
-                  note: note,
-                  onAdded: () {
-                    if (current) reward('${product.name} added');
-                  },
-                ),
-              );
-              return;
-            }
-            if (!ready) {
-              resetSeat();
-              return;
-            }
-            final price = cediPesewas(
-              EatItemQuote.of(
-                product: product,
-                dish: item.dish,
-                selections: choices,
-              ).unitGhs,
-            );
-            if (price == null || price <= 0) {
-              report('A confirmed cedi price is required.');
-              return;
-            }
-            lines.add((
-              item: item,
-              choices: Map<String, String>.of(choices),
-              qty: qty,
-              note: note,
-              price: price * qty,
-            ));
-            reward('${product.name} added');
-          });
-        },
-      ),
+        selections: choices,
+      ).unitGhs,
     );
+    if (price == null || price <= 0) {
+      report('A confirmed cedi price is required.');
+      return;
+    }
+    lines.add((
+      item: item,
+      choices: Map<String, String>.of(choices),
+      qty: qty,
+      note: note,
+      price: price * qty,
+    ));
+    saved.remove(item.id);
+    reward('${product.name} added');
   }
 
   void openBill() {
@@ -812,6 +837,7 @@ class _VisitState extends ConsumerState<EatVisit> {
   void toggleMenu() {
     setState(() {
       menu = !menu;
+      showSaved = false;
       error = null;
       success = null;
     });
@@ -839,6 +865,18 @@ class _VisitState extends ConsumerState<EatVisit> {
         body: Center(
           child: Text('Reopen this visit with the original account.'),
         ),
+      );
+    }
+    if (menu) {
+      return EatFullMenu(
+        page: widget.page,
+        saved: saved,
+        onBack: toggleMenu,
+        onStart: toggleMenu,
+        backLabel: 'Back to ${labels[index]}',
+        onDish: choose,
+        confirmTable: dine && !ready,
+        initialShortlist: showSaved,
       );
     }
     final c = AzTwoTone.of(ref.watch(themeProvider)).lower.copyWith(
@@ -869,10 +907,7 @@ class _VisitState extends ConsumerState<EatVisit> {
         );
     String action;
     VoidCallback? next;
-    if (menu) {
-      action = 'Back to ${labels[index]}';
-      next = toggleMenu;
-    } else if (dine && index == 0) {
+    if (dine && index == 0) {
       action = 'Continue';
       if (ready) next = () => go(1);
     } else if (index == review) {
@@ -947,23 +982,25 @@ class _VisitState extends ConsumerState<EatVisit> {
                   vertical: 10,
                 ),
                 children: [
+                  if (saved.isNotEmpty && !uncertain)
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () {
+                              setState(() {
+                                showSaved = true;
+                                menu = true;
+                              });
+                            },
+                      child: Text('Shortlist (${saved.length})'),
+                    ),
                   AnimatedSwitcher(
                     duration: duration,
                     switchInCurve: Curves.easeOutCubic,
                     transitionBuilder: _arrive,
                     child: KeyedSubtree(
                       key: ValueKey((menu, index)),
-                      child: menu
-                          ? Column(
-                              children: [
-                                if (atSeat)
-                                  const Text(
-                                    'Confirm your table before adding dishes.',
-                                  ),
-                                for (final s in courses) course(s, c),
-                              ],
-                            )
-                          : atSeat
+                      child: atSeat
                           ? seat()
                           : index == first - 1
                           ? party()

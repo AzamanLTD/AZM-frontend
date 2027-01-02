@@ -257,7 +257,8 @@ class _NavBubbleState extends ConsumerState<NavBubble>
       return;
     }
     if ((_press == _Press.down || _press == _Press.holding) &&
-        (e.position - _origin).distance > 72) {
+        ((e.position - _origin).distance > 72 ||
+            (e.position.dx - _origin.dx).abs() > 18)) {
       _letGo();
     }
   }

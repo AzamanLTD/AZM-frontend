@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:azaman/config.dart';
 import 'package:azaman/utils/person_name.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
@@ -38,9 +39,8 @@ import 'api_client.dart';
 //
 // WHAT IS SENT, AND WHEN
 //
-// Only numbers the user chose: one person picked in the system picker, or one
-// number typed. Never the address book, never in the background, never on
-// launch.
+// One typed number, one chosen person or, on explicit confirmation only,
+// all numbers the phone permits us to read. Never on launch or in the background.
 //
 // Numbers only, normalized to E.164. No contact names, no label ("mum",
 // "work"), no email fields, no address-book identifiers, and no raw numbers
@@ -338,8 +338,10 @@ class ContactService {
   ContactService._({
     ApiClient? api,
     Future<ContactPick> Function()? pickContact,
+    Future<List<String>?> Function()? readNumbers,
   }) : _api = api ?? apiClient,
-       _pickContact = pickContact ?? _pickFromDevice;
+       _pickContact = pickContact ?? _pickFromDevice,
+       _readNumbers = readNumbers ?? _numbersFromDevice;
 
   static final ContactService instance = ContactService._();
 
@@ -349,10 +351,16 @@ class ContactService {
   factory ContactService.withClient(
     ApiClient api, {
     Future<ContactPick> Function()? pickContact,
-  }) => ContactService._(api: api, pickContact: pickContact);
+    Future<List<String>?> Function()? readNumbers,
+  }) => ContactService._(
+    api: api,
+    pickContact: pickContact,
+    readNumbers: readNumbers,
+  );
 
   final ApiClient _api;
   final Future<ContactPick> Function() _pickContact;
+  final Future<List<String>?> Function() _readNumbers;
 
   /// The server caps a discovery call at 1000 numbers; a longer list of
   /// chosen numbers is split to that limit rather than refused.
@@ -396,6 +404,59 @@ class ContactService {
       normalizedCount: result.normalizedCount,
       savedName: name.isEmpty ? null : name,
     );
+  }
+
+  /// Run once after explicit confirmation. Only phone numbers leave the device.
+  /// A null device result means permission was denied, not an empty phone book.
+  Future<ContactDiscoveryResult> discoverAddressBook({
+    required bool Function() stillWanted,
+    String defaultDialCode = kDefaultDialCode,
+  }) async {
+    const cancelled = ContactDiscoveryResult(
+      status: ContactDiscoveryStatus.permissionDenied,
+      cancelled: true,
+    );
+    if (AppConfig.demoMode || !stillWanted()) return cancelled;
+    try {
+      final numbers = await _readNumbers();
+      if (!stillWanted()) return cancelled;
+      if (numbers == null) {
+        return const ContactDiscoveryResult(
+          status: ContactDiscoveryStatus.permissionDenied,
+        );
+      }
+      final unique = <String>{
+        for (final n in numbers)
+          ?normalizeToE164(n, defaultDialCode: defaultDialCode),
+      };
+      final response = await _discoverNumbers(
+        unique.toList(growable: false),
+        stillWanted: stillWanted,
+      );
+      return stillWanted() ? response : cancelled;
+    } catch (_) {
+      return const ContactDiscoveryResult(
+        status: ContactDiscoveryStatus.failed,
+        message: 'Contacts are not available on this device.',
+      );
+    }
+  }
+
+  static Future<List<String>?> _numbersFromDevice() async {
+    final permission = await FlutterContacts.permissions.request(
+      PermissionType.read,
+    );
+    if (permission != PermissionStatus.granted &&
+        permission != PermissionStatus.limited) {
+      return null;
+    }
+    final contacts = await FlutterContacts.getAll(
+      properties: {ContactProperty.phone},
+    );
+    return [
+      for (final c in contacts)
+        for (final p in c.phones) p.number,
+    ];
   }
 
   /// Check one number the user typed. Nothing is sent unless it reads as a
@@ -495,22 +556,30 @@ class ContactService {
   /// The transport half of discovery: batch, post, parse. For numbers the
   /// user explicitly chose, and nothing else. Split out so the contract can be
   /// tested without a picker, a permission dialog or a device.
-  @visibleForTesting
-  Future<ContactDiscoveryResult> _discoverNumbers(List<String> e164) async {
+  Future<ContactDiscoveryResult> _discoverNumbers(
+    List<String> e164, {
+    bool Function()? stillWanted,
+  }) async {
     if (e164.isEmpty) {
       return const ContactDiscoveryResult(
         status: ContactDiscoveryStatus.noNumbers,
       );
     }
     final found = <String, MatchedContact>{};
+    var checked = 0;
     try {
       for (var i = 0; i < e164.length; i += kMaxNumbersPerCall) {
         final end = (i + kMaxNumbersPerCall) > e164.length
             ? e164.length
             : i + kMaxNumbersPerCall;
-        final res = await _api.post('/users/discover', {
-          'phones': e164.sublist(i, end),
-        });
+        final batch = {'phones': e164.sublist(i, end)};
+        final res = stillWanted == null
+            ? await _api.post('/users/discover', batch)
+            : await _api.postWhileCurrent(
+                '/users/discover',
+                batch,
+                stillWanted: stillWanted,
+              );
         if (res.statusCode != 200) {
           return ContactDiscoveryResult(
             status: ContactDiscoveryStatus.failed,
@@ -538,12 +607,28 @@ class ContactService {
           // numbers that are both in the address book.
           if (match.azamanId.isNotEmpty) found[match.azamanId] = match;
         }
+        checked = end;
       }
     } on ApiException catch (e) {
       // ApiClient turns every non-2xx into a thrown ApiException, so the
       // status has to be read from the exception, not from a response object.
       // Without this, a 401/429/500 all collapsed into 'could not reach' —
       // three different truths reported as one guess.
+      if (e.statusCode == 429 && stillWanted != null) {
+        final dayLimit = e.body?['errorCode'] == 'DISCOVERY_DAY_LIMIT';
+        final progress = checked > 0
+            ? 'Checked $checked of ${e164.length} numbers. '
+            : '';
+        final reason = dayLimit
+            ? 'Daily contact limit reached. Try tomorrow.'
+            : 'Too many checks. Try again in a minute.';
+        return ContactDiscoveryResult(
+          status: ContactDiscoveryStatus.failed,
+          matches: found.values.toList(growable: false),
+          message: '$progress$reason',
+          normalizedCount: checked,
+        );
+      }
       return ContactDiscoveryResult(
         status: ContactDiscoveryStatus.failed,
         message: _messageForStatus(e.statusCode),

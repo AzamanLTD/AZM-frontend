@@ -263,6 +263,21 @@ void main() {
   Finder inNote(int n, Finder child) =>
       find.descendant(of: find.byKey(ValueKey('m$n')), matching: child);
 
+  testWidgets('a compact voice note leaves space between its waveform bars', (
+    t,
+  ) async {
+    await show(t);
+    expect(t.getSize(find.byType(ChatMediaBubble)).height, 48);
+    expect(t.getSize(wave).width, greaterThan(100));
+    expect(t.getSize(wave).height, 48);
+    final bars = find.descendant(of: wave, matching: find.byType(Container));
+    expect(bars.evaluate().length, inInclusiveRange(14, 19));
+    final left = t.getRect(bars.at(0));
+    expect(t.getRect(bars.at(1)).left - left.right, greaterThanOrEqualTo(3));
+    expect(t.getRect(bars.last).right, closeTo(t.getRect(wave).right, 1));
+    expect(t.getSize(find.byTooltip('Playback speed')).height, 48);
+  });
+
   testWidgets(
     'a failed pause under a covered chat retires the player and preserves the cue',
     (tester) async {

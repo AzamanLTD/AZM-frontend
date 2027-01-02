@@ -43,6 +43,35 @@ Future<HttpServer> _server(List<String?> asked) async {
 }
 
 void main() {
+  testWidgets(
+    'foreground renewals stop on background and never stack on reconnect',
+    (tester) async {
+      final lease = ForegroundLease();
+      addTearDown(lease.stop);
+      final events = <(String, bool)>[];
+      void send(String event, bool value) => events.add((event, value));
+      lease.report(true, send);
+      expect(events, [('app_on_screen', true), ('app_screen_lease', true)]);
+      await tester.pump(const Duration(seconds: 24));
+      expect(events, hasLength(2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(events.last, ('app_screen_lease', true));
+      expect(events, hasLength(3));
+      lease.report(true, send);
+      events.clear();
+      await tester.pump(const Duration(seconds: 50));
+      expect(events, [('app_screen_lease', true), ('app_screen_lease', true)]);
+      lease.report(false, send);
+      await tester.pump(const Duration(seconds: 100));
+      expect(events, hasLength(3));
+      expect(events.last, ('app_on_screen', false));
+      lease.report(true, send);
+      lease.stop();
+      events.clear();
+      await tester.pump(const Duration(seconds: 100));
+      expect(events, isEmpty);
+    },
+  );
   test('the connection opens the way a phone opens it', () async {
     final asked = <String?>[];
     final server = await _server(asked);

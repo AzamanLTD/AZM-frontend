@@ -112,6 +112,7 @@ class _Service extends BusinessService {
   final List<BusinessLocation> stations;
   final bool paused;
   final String? vertical;
+  bool selfServiceDineIn = false;
 
   @override
   Future<StoreExperience?> getStoreExperience(String bizId) async =>
@@ -127,6 +128,7 @@ class _Service extends BusinessService {
         'id': _profileId,
         'bizId': bizId,
         'businessName': 'Palm',
+        'selfServiceDineIn': selfServiceDineIn,
         'category': category,
         'isVerified': true,
         'isSuspended': false,
@@ -176,6 +178,7 @@ Future<ValueNotifier<int>> _open(
   AzTier tier = AzTier.still,
   bool paused = false,
   bool preview = false,
+  bool selfServiceDineIn = false,
   bool fromDirectory = false,
   bool fromProfile = false,
   Future<Map<String, dynamic>?>? style,
@@ -190,7 +193,8 @@ Future<ValueNotifier<int>> _open(
     ..physicalSize = const Size(390, 844);
   addTearDown(tester.view.reset);
   final client = _Client(category);
-  final service = _Service(client, category, paused, vertical, stations);
+  final service = _Service(client, category, paused, vertical, stations)
+    ..selfServiceDineIn = selfServiceDineIn;
   final revision = ValueNotifier(0);
   addTearDown(revision.dispose);
   await tester.pumpWidget(
@@ -577,6 +581,74 @@ void main() {
     );
     expect(find.byType(BusinessWelcome), findsNothing);
   });
+
+  testWidgets(
+    'Eat search and shortlist lead back to service selection, preserving the draft',
+    (tester) async {
+      await _open(tester);
+      await tester.tap(find.text('Browse the menu'));
+      await _frames(tester);
+      expect(find.text('The full menu'), findsOneWidget);
+      final field = find.byType(TextField);
+      await tester.enterText(field, 'mango');
+      await tester.pump();
+      expect(find.text('No dishes match your search.'), findsOneWidget);
+      await tester.enterText(field, 'RICE');
+      await tester.pump();
+      await tester.tap(find.text('Rice bowl'));
+      await _frames(tester);
+      await tester.tap(find.byKey(const Key('eat-qty-plus')));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('eat-save-dish')));
+      await _frames(tester);
+      await tester.tap(find.text('Shortlist (1)'));
+      await _frames(tester);
+      expect(find.text('Your shortlist'), findsOneWidget);
+      await tester.tap(find.text('Start order'));
+      await _frames(tester);
+      expect(find.byType(BusinessWelcome), findsOneWidget);
+      await tester.tap(find.text('Order ahead'));
+      await _frames(tester);
+      await tester.tap(find.text('Delivery'));
+      await _frames(tester);
+      final visit = tester.widget<EatVisit>(find.byType(EatVisit));
+      expect(visit.saved!.values.single.quantity, 2);
+      expect(find.text('Shortlist (1)'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final (label, mode) in [
+    ('Dine in', RestaurantOrderMode.dineIn),
+    ('Takeaway', RestaurantOrderMode.takeaway),
+  ]) {
+    testWidgets(
+      'Starting $label from the full menu selects the service without adding a dish',
+      (tester) async {
+        await _open(tester, selfServiceDineIn: true);
+        await tester.tap(find.text('Browse the menu'));
+        await _frames(tester);
+        await tester.tap(find.text('Start order'));
+        await _frames(tester);
+        if (mode == RestaurantOrderMode.takeaway) {
+          await tester.tap(find.text('Order ahead'));
+          await _frames(tester);
+        }
+        await tester.tap(find.text(label));
+        await _frames(tester);
+        final visit = find.byType(EatVisit);
+        expect(tester.widget<EatVisit>(visit).mode, mode);
+        expect(
+          ProviderScope.containerOf(
+            tester.element(visit),
+            listen: false,
+          ).read(cartProvider).isEmpty,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
 
   for (final left in [true, false]) {
     testWidgets('a single mark travels to the measured banner for left=$left', (

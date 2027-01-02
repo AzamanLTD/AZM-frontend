@@ -285,11 +285,16 @@ class _State extends ConsumerState<PremiumChatInput>
   @override
   void didChangeMetrics() {
     if (!_choosingSticker || !mounted) return;
-    if (_returning && _ime >= _boardHeight - 1) {
-      _closeBoard();
-    } else {
-      setState(() {});
+    if (_returning) {
+      if (_ime >= _boardHeight - 1) {
+        _closeBoard();
+        return;
+      }
+      // A slow keyboard may still be moving when the original timeout
+      // expires. Keep the unoccupied portion of the tray until it settles.
+      _awaitKeyboard();
     }
+    setState(() {});
   }
 
   void _closeBoard() {
@@ -310,8 +315,14 @@ class _State extends ConsumerState<PremiumChatInput>
       _returning = true;
     });
     _focus.requestFocus();
-    // Hardware keyboards may never send an inset.
-    _returnDelay = Timer(const Duration(milliseconds: 380), () {
+    _awaitKeyboard();
+  }
+
+  void _awaitKeyboard() {
+    // Hardware keyboards may never send an inset. A different keyboard may
+    // also finish shorter than the one that supplied the tray height.
+    _returnDelay?.cancel();
+    _returnDelay = Timer(const Duration(milliseconds: 700), () {
       if (mounted && _returning) _closeBoard();
     });
   }
@@ -356,6 +367,23 @@ class _State extends ConsumerState<PremiumChatInput>
     );
   }
 
+  // Rebuild the clip during keyboard travel, not every sticker tile.
+  late final _activeBoard = _makeBoard(true);
+  late final _pausedBoard = _makeBoard(false);
+
+  StickerSheet _makeBoard(bool allowTileMotion) => StickerSheet(
+    allowTileMotion: allowTileMotion,
+    onInput: _insert,
+    onPreview: (open) => _previewing = open,
+    onSearch: (open) => setState(() => _searchBoard = open),
+    onSessionEnded: _closeBoard,
+    onStickerSelected: (path, _) {
+      if (!_choosingSticker || _boardVersion != _draftVersion) return;
+      _closeBoard();
+      widget.onSendSticker?.call(path);
+    },
+  );
+
   Widget _board() {
     final inset = _ime;
     final remaining = (_boardHeight - inset).clamp(0.0, _boardHeight);
@@ -370,17 +398,9 @@ class _State extends ConsumerState<PremiumChatInput>
           maxHeight: _searchBoard ? height : _boardHeight,
           child: IgnorePointer(
             ignoring: _returning,
-            child: StickerSheet(
-              onInput: _insert,
-              onPreview: (open) => _previewing = open,
-              onSearch: (open) => setState(() => _searchBoard = open),
-              onSessionEnded: _closeBoard,
-              onStickerSelected: (path, _) {
-                if (!_choosingSticker || _boardVersion != _draftVersion) return;
-                _closeBoard();
-                widget.onSendSticker?.call(path);
-              },
-            ),
+            child: !_returning && (inset == 0 || _searchBoard)
+                ? _activeBoard
+                : _pausedBoard,
           ),
         ),
       ),
@@ -430,20 +450,29 @@ class _State extends ConsumerState<PremiumChatInput>
         throw const FormatException();
       }
       if (!mounted || version != _draftVersion) return;
-      final send = await confirmChatCapture(context, file, clip);
+      var selected = file;
+      final send = await confirmChatCapture(
+        context,
+        file,
+        clip,
+        onEdited: (edit) => selected = edit,
+      );
       if (send != true || !mounted || version != _draftVersion) return;
       // The photo's own shape, so every bubble can be laid out before the
       // picture loads.
       final size = clip
           ? null
-          : await measureChatPhoto(await file.readAsBytes());
-      final weight = await file.length();
+          : await measureChatPhoto(await selected.readAsBytes());
+      final weight = await selected.length();
+      if (weight > (clip ? 50 : 10) * 1024 * 1024) {
+        throw const FormatException();
+      }
       if (!mounted || version != _draftVersion) return;
       widget.onSendFile(
         ChatFileToSend(
-          path: file.path,
+          path: selected.path,
           kind: clip ? MessageKind.video : MessageKind.image,
-          mimeType: type.mimeType,
+          mimeType: captureType(selected)!.mimeType,
           size: weight,
           width: size?.width,
           height: size?.height,

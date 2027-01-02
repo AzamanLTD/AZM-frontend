@@ -10,6 +10,7 @@ import 'package:azaman/services/hotel_marketplace_service.dart';
 import 'package:azaman/services/marketplace_booking_service.dart';
 import 'package:azaman/widgets/chat_media_bubble.dart';
 import 'package:azaman/widgets/inline_link_preview.dart';
+import 'package:azaman/widgets/premium_message_bubble.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +191,66 @@ void main() {
       expect(find.text('Open store'), findsNothing);
     },
   );
+
+  for (final pasted in [true, false]) {
+    testWidgets(
+      'a shared shop separates the listing and full-size actions, pasted $pasted',
+      (t) async {
+        const url = 'https://azaman.tech$store';
+        await t.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 290,
+                    child: PremiumMessageBubble(
+                      myUserId: 1,
+                      message: ChatMessage(
+                        id: 'shop',
+                        localId: 'shop',
+                        senderId: '2',
+                        isMe: false,
+                        text: url,
+                        kind: pasted ? MessageKind.text : MessageKind.link,
+                        mediaUrl: pasted ? null : url,
+                        timestamp: DateTime(2026, 1, 1, 9, 15),
+                        status: MessageStatus.sent,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        final summary = t.getRect(
+          find.byKey(const ValueKey('listing_summary')),
+        );
+        final controls = find.byKey(const ValueKey('listing_controls'));
+        expect(t.getRect(controls).top - summary.bottom, 2);
+        expect(t.getRect(controls).width, summary.width);
+        for (final button in [
+          find.byType(FilledButton),
+          find.byType(TextButton),
+        ]) {
+          expect(
+            t
+                .getSize(find.descendant(of: controls, matching: button))
+                .shortestSide,
+            greaterThanOrEqualTo(48),
+          );
+        }
+        expect(
+          find.descendant(of: controls, matching: find.text('9:15 AM')),
+          findsOneWidget,
+        );
+        expect(find.text('9:15 AM'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
 
   testWidgets('a sender can omit Chat without hiding the storefront', (
     t,

@@ -3,7 +3,7 @@
 <plist version="1.0">
 	<dict>
 		<key>NSContactsUsageDescription</key>
-		<string>Azaman checks only the contact you pick, to see if they are on Azaman. Your address book is never uploaded.</string>
+		<string>Azaman sends phone numbers to find people who allow discovery. You can check one contact or choose to check all accessible contacts. Names and emails stay on your device.</string>
 		<key>CADisableMinimumFrameDurationOnPhone</key>
 		<true/>
 		<key>CFBundleDevelopmentRegion</key>
