@@ -72,6 +72,7 @@ class EatFullMenu extends ConsumerStatefulWidget {
     this.logoLeft = false,
     this.onInfo,
     this.onDish,
+    this.warning,
     this.confirmTable = false,
     this.backLabel,
     this.initialShortlist = false,
@@ -82,6 +83,7 @@ class EatFullMenu extends ConsumerStatefulWidget {
   final VoidCallback onBack;
   final VoidCallback? onStart, onInfo;
   final Widget? mark;
+  final Widget? warning;
   final bool logoLeft, confirmTable, initialShortlist;
   final String? backLabel;
   final Future<void> Function(EatSection, MenuItemView, AzamanColors)? onDish;
@@ -426,6 +428,7 @@ class _MenuState extends ConsumerState<EatFullMenu> {
                       ...sections.values,
                     ])
                       Padding(
+                        key: ValueKey('browse-section-${s.id}'),
                         padding: const EdgeInsets.only(right: 8),
                         child: EatSectionPill(
                           section: s,
@@ -455,6 +458,7 @@ class _MenuState extends ConsumerState<EatFullMenu> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (widget.warning case final warning?) warning,
                         if (shortlist)
                           Text(
                             'Nothing here has been added to your order.',

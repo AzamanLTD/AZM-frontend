@@ -2840,7 +2840,9 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       onOpenLocations: _locations.length > 1 ? _openLocations : null,
       onLaunch: _launch,
     );
+    // Published Studio menus retain their own layout and service controls.
     if (isEat &&
+        design == null &&
         _browseMenu &&
         !widget.asPreview &&
         !business.isSuspended &&
@@ -2849,10 +2851,13 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       final canStart =
           !_arrivalBrowseOnly &&
           _storeExperience?.pausedByOwner == false &&
+          !_menuFailed &&
+          !serviceFailed &&
           !config.data.isEmpty;
       return EatFullMenu(
         key: ValueKey((business.id, _browseAccount)),
         page: config,
+        warning: _menuFailed || serviceFailed ? retryMenu() : null,
         saved: _shortlist,
         mark: frame.menuMark(context, ref),
         logoLeft: _logoLeft,
