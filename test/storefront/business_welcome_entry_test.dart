@@ -8,6 +8,7 @@ import 'package:azaman/marketplace/fuel/pump_note_page.dart';
 import 'package:azaman/marketplace/fuel/station_page.dart';
 
 import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
+import 'package:azaman/marketplace/experiences/restaurant/eat_visit.dart';
 import 'package:azaman/marketplace/experiences/restaurant/eat_menu.dart'
     show EatModeSwitch;
 import 'package:azaman/marketplace/experiences/restaurant/restaurant_order_mode.dart';
@@ -170,6 +171,7 @@ Future<ValueNotifier<int>> _open(
   AzTier tier = AzTier.still,
   bool paused = false,
   bool preview = false,
+  bool fromDirectory = false,
   bool fromProfile = false,
   Future<Map<String, dynamic>?>? style,
   String? vertical,
@@ -221,17 +223,22 @@ Future<ValueNotifier<int>> _open(
         myDineInTabsProvider.overrideWith((ref) async => const []),
       ],
       child: MaterialApp(
-        home: ValueListenableBuilder<int>(
-          valueListenable: revision,
-          builder: (_, _, _) => BusinessProfileScreen(
-            bizId: _bizId,
-            service: service,
-            publishedWelcome: published ? _published(left) : null,
-            asPreview: preview,
-            initialProductId: productId,
-            initialStationId: stationId,
+        initialRoute: fromDirectory ? '/store' : '/',
+        routes: {
+          if (fromDirectory)
+            '/': (_) => const Scaffold(body: Text('Directory')),
+          (fromDirectory ? '/store' : '/'): (_) => ValueListenableBuilder<int>(
+            valueListenable: revision,
+            builder: (_, _, _) => BusinessProfileScreen(
+              bizId: _bizId,
+              service: service,
+              publishedWelcome: published ? _published(left) : null,
+              asPreview: preview,
+              initialProductId: productId,
+              initialStationId: stationId,
+            ),
           ),
-        ),
+        },
       ),
     ),
   );
@@ -668,6 +675,23 @@ void main() {
       add();
       await _frames(tester);
       expect(container.read(cartProvider).fulfilment, 'PICKUP');
+    },
+  );
+
+  testWidgets(
+    'back from the first guided step returns directly to the directory',
+    (tester) async {
+      await _open(tester, fromDirectory: true);
+      await tester.tap(find.text('Order ahead'));
+      await _frames(tester);
+      await tester.tap(find.text('Delivery'));
+      await _frames(tester);
+      expect(find.byType(EatVisit), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await _frames(tester);
+      expect(find.text('Directory'), findsOneWidget);
+      expect(find.byType(BusinessProfileScreen), findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 

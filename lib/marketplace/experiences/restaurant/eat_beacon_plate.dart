@@ -85,8 +85,8 @@ class _PlateState extends State<EatBeaconPlate>
                       child: Center(
                         child: FractionallySizedBox(
                           widthFactor: .63,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
+                          child: Stack(
+                            alignment: Alignment.center,
                             children: [
                               RepaintBoundary(
                                 child: AnimatedBuilder(
@@ -119,15 +119,20 @@ class _PlateState extends State<EatBeaconPlate>
                                   },
                                 ),
                               ),
-                              const SizedBox(height: 6),
-                              Text(
-                                widget.label,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.1,
-                                  fontWeight: FontWeight.w700,
-                                  color: ink,
+                              Align(
+                                alignment: const Alignment(0, .56),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    widget.label,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.1,
+                                      fontWeight: FontWeight.w700,
+                                      color: ink,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ],
