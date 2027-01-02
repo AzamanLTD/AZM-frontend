@@ -87,7 +87,14 @@ void main() {
         await t.pumpAndSettle();
       }
 
+      if (open) {
+        expect(find.textContaining('220.12'), findsOneWidget);
+        expect(find.text('2 matching rooms'), findsOneWidget);
+      } else {
+        expect(find.textContaining('220.12'), findsNothing);
+      }
       await tap(find.text('Choose room needs'));
+      expect(find.bySemanticsLabel('Stay dates selected'), findsOneWidget);
       if (!open) {
         expect(find.text('See rooms'), findsNothing);
         expect(find.text('Review stay'), findsNothing);
@@ -105,6 +112,10 @@ void main() {
             .evaluate()
             .any((e) => (e.widget as Text).data!.contains('290.12')),
         isTrue,
+      );
+      expect(
+        find.descendant(of: balcony, matching: find.textContaining('Balcony')),
+        findsOneWidget,
       );
       await tap(balcony);
       expect(find.textContaining('290.12'), findsOneWidget);

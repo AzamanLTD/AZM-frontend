@@ -1,3 +1,4 @@
+import 'package:azaman/marketplace/shop/shop_fulfilment.dart';
 import 'package:azaman/config.dart';
 import 'package:azaman/providers/auth_provider.dart';
 import 'package:azaman/providers/money_access_provider.dart';
@@ -314,6 +315,9 @@ void main() {
     }) async {
       final container = ProviderContainer(
         overrides: [
+          storeFulfilmentOptionsProvider.overrideWith(
+            (ref, id) async => const ShopFulfilmentOptions(pickup: true),
+          ),
           if (nearby) ...[
             authProvider.overrideWith((_) => _Diner()),
             presenceScannerProvider.overrideWithValue(FakePresenceScanner()),
@@ -345,7 +349,13 @@ void main() {
       final data = EatMenuData.of(
         MenuDocument.build(
           sections: [
-            _section('l', 'Lunch', [_dish('2')], from: '11:00', to: '16:00'),
+            _section(
+              'l',
+              'Lunch',
+              [_dish('2', prep: 20)],
+              from: '11:00',
+              to: '16:00',
+            ),
           ],
           uncategorised: const [],
           dishesById: const {},
@@ -407,6 +417,108 @@ void main() {
       return container;
     }
 
+    testWidgets(
+      'a diner can save a course before verification without adding to the bill',
+      (t) async {
+        final container = await pump(t, guided: RestaurantOrderMode.dineIn);
+        await t.pumpAndSettle();
+        Future<void> tap(Finder f) async {
+          await t.ensureVisible(f);
+          await t.pumpAndSettle();
+          await t.tap(f);
+          await t.pumpAndSettle();
+        }
+
+        await tap(find.text('Browse the menu'));
+        await tap(find.text('Save'));
+        expect(find.byKey(const Key('eat-dish-add')), findsNothing);
+        final plus = find.byKey(const Key('eat-qty-plus'));
+        if (plus.evaluate().isEmpty) {
+          await t.drag(
+            find.byKey(const Key('eat-dish-sheet-2')),
+            const Offset(0, -300),
+          );
+          await t.pumpAndSettle();
+        }
+        await tap(plus);
+        await tap(find.byKey(const Key('eat-save-dish')));
+        expect(find.text('Qty 2'), findsOneWidget);
+        expect(find.text('Shortlist (1)'), findsOneWidget);
+        await tap(find.text('Edit'));
+        await tap(find.byKey(const Key('eat-remove-dish')));
+        expect(find.text('Shortlist (1)'), findsNothing);
+        expect(container.read(cartProvider).items, isEmpty);
+        expect(
+          find.text('Confirm your table before adding dishes.'),
+          findsOneWidget,
+        );
+      },
+    );
+    testWidgets(
+      'the course shows the saved total for both portions before adding',
+      (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await pump(t, guided: RestaurantOrderMode.takeaway);
+        await t.pumpAndSettle();
+        Future<void> tap(Finder f) async {
+          await t.ensureVisible(f);
+          await t.pumpAndSettle();
+          await t.tap(f);
+          await t.pumpAndSettle();
+        }
+
+        await tap(find.text('Continue to Lunch'));
+        await tap(find.text('Full menu'));
+        await tap(find.text('Dish 2'));
+        await tap(find.byKey(const Key('eat-qty-plus')));
+        await tap(find.byKey(const Key('eat-save-dish')));
+        expect(find.textContaining('100.00'), findsOneWidget);
+        await tap(find.text('Done'));
+        expect(find.text('Saved · Qty 2'), findsOneWidget);
+        expect(find.textContaining('100.00'), findsOneWidget);
+        expect(find.text('Preview order'), findsOneWidget);
+      },
+    );
+    testWidgets(
+      'saved dishes return to their course before tray confirmation',
+      (t) async {
+        await pump(t, guided: RestaurantOrderMode.takeaway);
+        await t.pumpAndSettle();
+        Future<void> tap(Finder f) async {
+          await t.ensureVisible(f);
+          await t.pumpAndSettle();
+          await t.tap(f);
+          await t.pumpAndSettle();
+        }
+
+        await tap(find.text('Continue to Lunch'));
+        await tap(find.text('Skip Lunch'));
+        expect(find.text('Skipped'), findsOneWidget);
+        await tap(find.text('Choose dishes'));
+        await tap(find.text('Dish 2'));
+        expect(find.byKey(const Key('eat-start-order')), findsNothing);
+        await tap(find.byKey(const Key('eat-save-dish')));
+        expect(find.text('Shortlist (1)'), findsOneWidget);
+        expect(find.byType(Badge), findsWidgets);
+        await tap(find.text('Done'));
+        expect(find.text('Saved · Qty 1'), findsOneWidget);
+        await tap(find.text('Preview order'));
+        expect(find.textContaining('Saved only · Dish 2'), findsOneWidget);
+        expect(find.text('Your tray is empty.'), findsOneWidget);
+        await tap(find.byKey(const ValueKey('review-course-l')));
+        await tap(find.text('Dish 2'));
+        await tap(find.byKey(const Key('eat-dish-add')));
+        await tap(find.text('Continue to Review'));
+        expect(find.text('1 added'), findsOneWidget);
+        expect(find.textContaining('Dish subtotal · '), findsOneWidget);
+        expect(
+          find.textContaining('Longest listed prep · 20 min'),
+          findsOneWidget,
+        );
+      },
+    );
     testWidgets(
       'guided pickup revisits courses and keeps the menu in the same flow',
       (tester) async {

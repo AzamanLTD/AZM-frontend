@@ -1,4 +1,5 @@
 import 'eat_visit_frame.dart';
+import 'package:azaman/marketplace/shop/confirmed_fulfilment.dart';
 import 'eat_guest_table.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -74,7 +75,28 @@ typedef _Line = ({
 });
 
 class _VisitState extends ConsumerState<EatVisit> {
-  late final courses = visitCourses(widget.page.data);
+  late List<EatSection> courses = visitCourses(widget.page.data);
+
+  @override
+  void didUpdateWidget(EatVisit oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.page.data, widget.page.data)) return;
+    final fresh = visitCourses(widget.page.data);
+    // Keep the diner on the same course when the merchant changes the menu.
+    int position(int old) {
+      if (old < first) return old;
+      if (old >= review) return first + fresh.length;
+      final id = courses[old - first].id;
+      final match = fresh.indexWhere((course) => course.id == id);
+      return match < 0 ? old.clamp(first, first + fresh.length) : first + match;
+    }
+
+    index = position(index);
+    furthest = position(furthest).clamp(index, first + fresh.length);
+    courses = fresh;
+    skipped.retainAll(fresh.map((course) => course.id));
+  }
+
   late final account = ref.read(authProvider).user?.id;
   final number = TextEditingController();
   final scroll = ScrollController();
@@ -86,6 +108,7 @@ class _VisitState extends ConsumerState<EatVisit> {
   late final saved = widget.saved ?? <String, EatDishDraft>{};
   bool showSaved = false;
   bool manual = false, busy = false, menu = false, uncertain = false;
+  final skipped = <String>{};
   int index = 0, furthest = 0, guests = 1;
   String? error, success;
   Timer? flash;
@@ -160,7 +183,9 @@ class _VisitState extends ConsumerState<EatVisit> {
     if (forward &&
         old >= first &&
         old < review &&
-        lines.any((l) => courses[old - first].items.contains(l.item))) {
+        lines.any(
+          (l) => courses[old - first].items.any((item) => item.id == l.item.id),
+        )) {
       reward('${labels[old]} saved');
     }
   }
@@ -675,7 +700,13 @@ class _VisitState extends ConsumerState<EatVisit> {
   }
 
   Widget course(EatSection section, AzamanColors c) {
-    final items = section.items;
+    final picks = section.items
+        .where((item) => saved.containsKey(item.id))
+        .toList();
+    final items = [
+      ...picks,
+      ...section.items.where((item) => !saved.containsKey(item.id)),
+    ];
     Widget dish(MenuItemView item) {
       final p = item.product;
       final reason = section.unavailableReason(item);
@@ -734,9 +765,20 @@ class _VisitState extends ConsumerState<EatVisit> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(color: c.textSecondary),
                 ),
+              if (saved[item.id] case final pick?)
+                Text(
+                  'Saved · Qty ${pick.quantity}',
+                  key: ValueKey('course-pick-${item.id}'),
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
               const SizedBox(height: 4),
               Text(
-                reason ?? cataloguePriceLabel(p),
+                reason ??
+                    saved[item.id]?.currentTotal(item) ??
+                    cataloguePriceLabel(p),
                 style: TextStyle(
                   color: c.textPrimary,
                   fontWeight: FontWeight.w700,
@@ -751,7 +793,11 @@ class _VisitState extends ConsumerState<EatVisit> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (menu) heading(section.title) else heading('What would you like?'),
+        heading(picks.isEmpty ? 'What would you like?' : 'Review your picks'),
+        if (picks.isNotEmpty)
+          const Text(
+            'Tap a saved dish to check your choices and add it to your order.',
+          ),
         const SizedBox(height: 8),
         if (section.description?.isNotEmpty == true)
           Padding(
@@ -783,10 +829,94 @@ class _VisitState extends ConsumerState<EatVisit> {
 
   String money(int amount) =>
       AzMoney.ghsExact(pesewasToGhsString(amount)) ?? '—';
+  String subtotal(List<CartItem> basket) {
+    if (dine) return money(lines.fold<int>(0, (sum, line) => sum + line.price));
+    var total = 0;
+    for (final item in basket) {
+      final price = cediPesewas(item.lineTotalGhs);
+      if (price == null) return '—';
+      total += price;
+    }
+    return money(total);
+  }
+
+  Widget courseReview(List<CartItem> basket) {
+    final ordered = <String, int>{};
+    void include(String id, int quantity) =>
+        ordered.update(id, (n) => n + quantity, ifAbsent: () => quantity);
+    if (dine) {
+      for (final line in lines) {
+        include(line.item.product.id, line.qty);
+      }
+    } else {
+      for (final item in basket) {
+        include(item.productId, item.quantity);
+      }
+    }
+    final times = <String, int>{};
+    for (final s in courses) {
+      for (final item in s.items) {
+        final mins = item.product.preparationMins;
+        if (ordered.containsKey(item.product.id) && mins != null && mins > 0) {
+          times[item.product.id] = mins;
+        }
+      }
+    }
+    final longest = times.values.fold<int>(0, (a, b) => a > b ? a : b);
+    Widget sectionRow(int i) {
+      final section = courses[i];
+      final products = section.items.map((e) => e.product.id).toSet();
+      final qty = products.fold<int>(0, (sum, id) => sum + (ordered[id] ?? 0));
+      final picks = section.items
+          .where((e) => saved.containsKey(e.id))
+          .map((e) => e.product.name)
+          .toList();
+      final description = [
+        if (qty > 0)
+          '$qty added'
+        else if (skipped.contains(section.id))
+          'Skipped'
+        else if (picks.isEmpty)
+          'Not selected',
+        if (picks.isNotEmpty) 'Saved only · ${picks.join(", ")}',
+      ];
+      return ListTile(
+        key: ValueKey('review-course-${section.id}'),
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          qty > 0 ? HugeIconsStroke.checkmarkCircle02 : section.icon,
+        ),
+        title: Text(section.title),
+        subtitle: Text(description.join(' · ')),
+        trailing: const Icon(HugeIconsStroke.arrowRight01),
+        onTap: () => go(first + i),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (ordered.isNotEmpty) ...[
+          Text(
+            'Dish subtotal · ${subtotal(basket)}',
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+          ),
+          Text(
+            times.length == ordered.length
+                ? 'Longest listed prep · $longest min. Kitchen timing may vary.'
+                : 'Prep time · —',
+          ),
+        ],
+        for (var i = 0; i < courses.length; i++) sectionRow(i),
+      ],
+    );
+  }
+
   Widget summary(List<CartItem> basket) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       heading('Everything right?'),
+      if (!busy && !uncertain) courseReview(basket),
       if (dine) ...[
         if (lines.isEmpty)
           const Text('Choose a dish from the menu to get started.'),
@@ -804,11 +934,6 @@ class _VisitState extends ConsumerState<EatVisit> {
                   : () => setState(() => lines.remove(line)),
               icon: const Icon(HugeIconsStroke.minusSignCircle),
             ),
-          ),
-        if (lines.isNotEmpty)
-          Text(
-            'Dishes · ${money(lines.fold<int>(0, (n, l) => n + l.price))}',
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
           ),
         if (!uncertain && lines.isNotEmpty)
           const Text(
@@ -834,6 +959,19 @@ class _VisitState extends ConsumerState<EatVisit> {
         ),
     ],
   );
+  void finishMenu() {
+    if (index >= first) {
+      final pending = courses.indexWhere(
+        (s) => s.items.any((item) => saved.containsKey(item.id)),
+      );
+      if (pending >= 0 && first + pending < index) {
+        go(first + pending);
+        return;
+      }
+    }
+    toggleMenu();
+  }
+
   void toggleMenu() {
     setState(() {
       menu = !menu;
@@ -867,14 +1005,17 @@ class _VisitState extends ConsumerState<EatVisit> {
         ),
       );
     }
+    // Keep the confirmed service alive while browsing and revisiting courses.
+    if (!dine) {
+      ref.watch(eatOptionsFor(widget.page.business));
+    }
     if (menu) {
       return EatFullMenu(
         page: widget.page,
         saved: saved,
         onBack: toggleMenu,
-        onStart: toggleMenu,
-        backLabel: 'Back to ${labels[index]}',
-        onDish: choose,
+        onStart: finishMenu,
+        backLabel: saved.isEmpty ? 'Back to ${labels[index]}' : 'Done',
         confirmTable: dine && !ready,
         initialShortlist: showSaved,
       );
@@ -902,7 +1043,7 @@ class _VisitState extends ConsumerState<EatVisit> {
         currentSection != null &&
         currentSection.items.any(
           (i) => dine
-              ? lines.any((l) => l.item == i)
+              ? lines.any((l) => l.item.id == i.id)
               : basket.any((b) => b.productId == i.product.id),
         );
     String action;
@@ -929,7 +1070,16 @@ class _VisitState extends ConsumerState<EatVisit> {
       action = isCourse && !added
           ? 'Skip ${labels[index]}'
           : 'Continue to ${labels[index + 1]}';
-      next = () => go(index + 1);
+      next = () {
+        if (currentSection != null) {
+          if (!added) {
+            skipped.add(currentSection.id);
+          } else {
+            skipped.remove(currentSection.id);
+          }
+        }
+        go(index + 1);
+      };
     }
     if (practice && index == review && !menu && hasItems) {
       action = 'End practice visit';
@@ -1022,29 +1172,44 @@ class _VisitState extends ConsumerState<EatVisit> {
                     if (error != null || success != null)
                       Semantics(
                         liveRegion: true,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: Row(
-                            children: [
-                              Icon(
-                                error == null
-                                    ? HugeIconsStroke.checkmarkCircle02
-                                    : HugeIconsStroke.informationCircle,
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(child: Text(error ?? success!)),
-                            ],
+                        child: AnimatedSize(
+                          duration: duration,
+                          alignment: Alignment.bottomCenter,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 8),
+                            child: Row(
+                              children: [
+                                TweenAnimationBuilder<double>(
+                                  key: ValueKey((error, success)),
+                                  duration: duration,
+                                  tween: Tween(
+                                    begin: error == null ? 0.65 : 1,
+                                    end: 1,
+                                  ),
+                                  curve: Curves.easeOutBack,
+                                  builder: (_, t, child) =>
+                                      Transform.scale(scale: t, child: child),
+                                  child: Icon(
+                                    error == null
+                                        ? HugeIconsStroke.checkmarkCircle02
+                                        : HugeIconsStroke.informationCircle,
+                                    size: 20,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(child: Text(error ?? success!)),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    if (hasItems && isCourse && !menu && !busy)
+                    if (isCourse && !menu && !busy)
                       TextButton(
                         onPressed: () => go(review),
                         child: Text(
-                          dine
-                              ? 'Review · ${money(lines.fold<int>(0, (n, l) => n + l.price))}'
-                              : 'Review tray',
+                          hasItems
+                              ? 'Review · ${subtotal(basket)}'
+                              : 'Preview order',
                         ),
                       ),
 

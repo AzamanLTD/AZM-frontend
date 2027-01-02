@@ -158,6 +158,50 @@ class EatDishDraft {
   final String? variantId;
   final Map<String, String> selections;
   final Map<String, Set<String>> options;
+
+  /// A shortlist survives refreshed inventory. Price the same option IDs
+  /// against the current menu, or require review when the dish has changed.
+  String currentTotal(MenuItemView item) {
+    final product = item.product;
+    final dish = item.dish;
+    if (product.id != productId ||
+        product.businessProfileId != businessId ||
+        !product.orderable ||
+        !item.availableNow ||
+        dish?.available == false ||
+        (product.stock.left ?? eatMaxQuantity) < quantity) {
+      return '—';
+    }
+    if (dish == null &&
+        (variantId != null || options.isNotEmpty || product.hasOptions)) {
+      return '—';
+    }
+    if (dish != null && dish.id != productId) return '—';
+    final size = dish?.variants
+        .where((v) => v.id == variantId)
+        .firstOrNull
+        ?.name;
+    if (variantId != null && size == null) return '—';
+    for (final choice in options.entries) {
+      final group = dish?.optionGroups
+          .where((g) => g.id == choice.key)
+          .firstOrNull;
+      if (group == null ||
+          group.maxSelection < choice.value.length ||
+          !group.options.map((o) => o.id).toSet().containsAll(choice.value)) {
+        return '—';
+      }
+    }
+    if (!eatChoicesComplete(dish, size, options)) return '—';
+    final quote = EatItemQuote.of(
+      product: product,
+      dish: dish,
+      selections: dish == null
+          ? const {}
+          : restaurantSelectionsFor(dish, size, options),
+    );
+    return quote.unitGhs == null ? '—' : quote.total(quantity);
+  }
 }
 
 Future<EatDishResult?> showEatDishDetail(
@@ -168,6 +212,7 @@ Future<EatDishResult?> showEatDishDetail(
   EatDishDraft? saved,
   int guests = 1,
   bool guided = false,
+  bool saveOnly = false,
   bool canStartOrder = true,
   String? unavailableReason,
 }) {
@@ -199,6 +244,7 @@ Future<EatDishResult?> showEatDishDetail(
       sectionTitle: section.title,
       guided: guided,
       canStartOrder: canStartOrder,
+      saveOnly: saveOnly,
       saved:
           saved?.productId == product.id &&
               saved?.businessId == product.businessProfileId
@@ -222,6 +268,7 @@ class EatItemSheet extends StatefulWidget {
     this.unavailableTag,
     this.atTable = false,
     this.guided = false,
+    this.saveOnly = false,
     this.canStartOrder = true,
     this.saved,
     this.sectionTitle,
@@ -231,6 +278,7 @@ class EatItemSheet extends StatefulWidget {
   });
 
   final bool guided;
+  final bool saveOnly;
   final bool canStartOrder;
   final String? sectionTitle;
   final EatDishDraft? saved;
@@ -742,25 +790,35 @@ class _EatItemSheetState extends State<EatItemSheet> {
                   onPressed: canConfigure
                       ? () => _returnDraft(EatDishAction.shortlist, quote)
                       : null,
-                  child: Text(saved ? 'Update' : 'Shortlist'),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: FilledButton(
-                  key: const Key('eat-start-order'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(48, 48),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    backgroundColor: c.textPrimary,
-                    foregroundColor: c.background,
+                  child: Text(
+                    widget.saveOnly
+                        ? (saved ? 'Update selection' : 'Save for this course')
+                        : saved
+                        ? 'Update'
+                        : 'Shortlist',
                   ),
-                  onPressed: canConfigure && widget.canStartOrder
-                      ? () => _returnDraft(EatDishAction.startOrder, quote)
-                      : null,
-                  child: const Text('Start order', textAlign: TextAlign.center),
                 ),
               ),
+              if (!widget.saveOnly) const SizedBox(width: 6),
+              if (!widget.saveOnly)
+                Expanded(
+                  child: FilledButton(
+                    key: const Key('eat-start-order'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      backgroundColor: c.textPrimary,
+                      foregroundColor: c.background,
+                    ),
+                    onPressed: canConfigure && widget.canStartOrder
+                        ? () => _returnDraft(EatDishAction.startOrder, quote)
+                        : null,
+                    child: const Text(
+                      'Start order',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
             ],
           ],
         ),
