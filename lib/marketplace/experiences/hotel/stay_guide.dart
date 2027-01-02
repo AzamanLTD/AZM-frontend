@@ -9,6 +9,12 @@ const _title = TextStyle(
   height: 1.12,
   color: _pine,
 );
+const _priceStyle = TextStyle(
+  fontFamily: 'Inter',
+  fontSize: 22,
+  fontWeight: FontWeight.w700,
+  color: _pine,
+);
 const _label = TextStyle(
   fontSize: 12,
   letterSpacing: 1.2,
@@ -287,7 +293,9 @@ class _GuideState extends ConsumerState<StayGuide>
                                       ),
                               )
                             else
-                              SizedBox(height: step == 0 ? 128 : 48),
+                              SizedBox(
+                                height: step == 0 && hero.isNotEmpty ? 128 : 48,
+                              ),
                           ],
                         ),
                       ),
@@ -334,17 +342,45 @@ class _GuideState extends ConsumerState<StayGuide>
                           Row(
                             children: [
                               for (int i = 0; i < 3; i++)
-                                Container(
-                                  width: i == step ? 24 : 7,
-                                  height: 7,
-                                  margin: const EdgeInsets.only(right: 5),
-                                  decoration: BoxDecoration(
-                                    color: i <= step
-                                        ? _pine
-                                        : const Color(0xffcad6cd),
-                                    borderRadius: AzRadius.brMd,
+                                if (i < step)
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 5),
+                                    child: TweenAnimationBuilder<double>(
+                                      key: ValueKey(('complete', i)),
+                                      duration: duration,
+                                      tween: Tween(
+                                        begin: tier == AzTier.full ? .6 : 1,
+                                        end: 1,
+                                      ),
+                                      curve: Curves.easeOutBack,
+                                      builder: (_, value, child) =>
+                                          Transform.scale(
+                                            scale: value,
+                                            child: child,
+                                          ),
+                                      child: Icon(
+                                        HugeIconsStroke.checkmarkCircle02,
+                                        size: 18,
+                                        color: _pine,
+                                        semanticLabel: [
+                                          'Stay dates selected',
+                                          'Room preferences reviewed',
+                                        ][i],
+                                      ),
+                                    ),
+                                  )
+                                else
+                                  Container(
+                                    width: i == step ? 24 : 7,
+                                    height: 7,
+                                    margin: const EdgeInsets.only(right: 5),
+                                    decoration: BoxDecoration(
+                                      color: i <= step
+                                          ? _pine
+                                          : const Color(0xffcad6cd),
+                                      borderRadius: AzRadius.brMd,
+                                    ),
                                   ),
-                                ),
                               const SizedBox(width: 6),
                               Expanded(
                                 child: Text(
@@ -397,9 +433,46 @@ class _GuideState extends ConsumerState<StayGuide>
                           else if (quote == null) ...[
                             const Text('We couldn’t check these dates.'),
                             _button('Try again', plan.retry),
-                          ] else if (step == 0)
-                            _button('Choose room needs', () => move(1))
-                          else if (matches.isEmpty ||
+                          ] else if (step == 0) ...[
+                            if (matches.isNotEmpty) ...[
+                              Semantics(
+                                liveRegion: true,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        const Icon(
+                                          HugeIconsStroke.checkmarkCircle02,
+                                          size: 20,
+                                          color: _pine,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            count,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text(range, style: _priceStyle),
+                                    Text('Total for $stay · $party'),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 18),
+                            ] else ...[
+                              const Text(
+                                'No matching rooms. Adjust your dates or room needs.',
+                              ),
+                              const SizedBox(height: 12),
+                            ],
+                            _button('Choose room needs', () => move(1)),
+                          ] else if (matches.isEmpty ||
                               step == 2 && room == null) ...[
                             Text(
                               matches.isEmpty
@@ -423,7 +496,7 @@ class _GuideState extends ConsumerState<StayGuide>
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            Text(range, style: _title.copyWith(fontSize: 23)),
+                            Text(range, style: _priceStyle),
                             const SizedBox(height: 12),
                             _footer(
                               count,
@@ -440,7 +513,12 @@ class _GuideState extends ConsumerState<StayGuide>
                                 'Lowest total first. You can compare before booking.',
                               ),
                               for (final option in matches.take(displayLimit))
-                                _compare(option, null, price(option)),
+                                _compare(
+                                  option,
+                                  null,
+                                  price(option),
+                                  reference: matches.first,
+                                ),
                               if (matches.length > displayLimit) _more(),
                             ],
                           ] else if (room != null) ...[
@@ -557,16 +635,31 @@ class _GuideState extends ConsumerState<StayGuide>
     onPressed: () => setState(() => displayLimit += 8),
     child: const Text('Show more rooms'),
   );
-  Widget _compare(HotelRoom other, HotelRoom? current, int delta) {
+  Widget _compare(
+    HotelRoom other,
+    HotelRoom? current,
+    int delta, {
+    HotelRoom? reference,
+  }) {
     final photo = other.imageUrls
         .where((url) => url.trim().isNotEmpty)
         .firstOrNull;
     final listed = current == null
         ? needs
         : StayNeeds(essentials: stayRoomFeatures(current).toSet());
-    final extra = stayRoomFeatures(
+    final facts = stayRoomFeatures(
       other,
-    ).where((fact) => !listed.includes(fact));
+    ).where((fact) => !listed.includes(fact)).toList();
+    final baseline = reference == null
+        ? null
+        : StayNeeds(essentials: stayRoomFeatures(reference).toSet());
+    // Surface what a higher quote adds before the facilities every room has.
+    final extra = baseline == null
+        ? facts
+        : [
+            ...facts.where((f) => !baseline.includes(f)),
+            ...facts.where(baseline.includes),
+          ];
     final cost = current == null
         ? stayBudgetLabel(delta)
         : delta == 0
