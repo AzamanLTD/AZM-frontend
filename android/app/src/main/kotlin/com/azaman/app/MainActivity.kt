@@ -48,6 +48,9 @@ class MainActivity : FlutterFragmentActivity() {
                     "previousExitCategory" -> PreviousAppExit.read(applicationContext, result)
                     "chatPdfPreview" -> ChatPdfPreview.draw(applicationContext, call.arguments, result)
                     "chatHistoryDirectory" -> chatHistoryDirectory(result)
+                    "backgroundAlertHint" -> result.success(incoming.backgroundHint())
+                    "testBackgroundAlert" -> result.success(incoming.testAlert())
+                    "openAlertSettings" -> result.success(incoming.openAlertSettings())
                     "sentSoundHint" -> result.success(incoming.sentSoundHint())
                     "useNewAlertsChannel" -> result.success(incoming.useNewChannel())
                     "clearDeliveredChatAlerts" -> {

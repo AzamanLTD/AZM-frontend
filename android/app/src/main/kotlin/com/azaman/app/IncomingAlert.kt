@@ -1,6 +1,10 @@
 package com.azaman.app
 
 import android.app.Activity
+import android.app.Notification
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -19,6 +23,9 @@ internal class IncomingAlert(private val activity: Activity) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             false
         } else {
+            // Permissions can change after Application.onCreate. Prefer the
+            // stable resource name over an APK-specific numeric resource ID.
+            prepareBackgroundChannel(activity)
             val manager = activity.getSystemService(NotificationManager::class.java)
             manager != null && (manager.getNotificationChannel(CURRENT) != null || mayCreate(manager))
         }
@@ -47,6 +54,80 @@ internal class IncomingAlert(private val activity: Activity) {
             }
         } catch (_: RuntimeException) {
             null
+        }
+    }
+
+    // Inspect the channel Firebase will actually use, including the original
+    // fallback on upgrades. A sample through a media player cannot test this.
+    fun backgroundHint(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
+        return try {
+            val manager = activity.getSystemService(NotificationManager::class.java) ?: return null
+            if (!manager.areNotificationsEnabled()) return "disabled"
+            val channel = manager.getNotificationChannel(CURRENT)
+                ?: manager.getNotificationChannel(LEGACY) ?: return "missing"
+            if (channel.importance == NotificationManager.IMPORTANCE_NONE) return "blocked"
+            if (channel.importance < NotificationManager.IMPORTANCE_DEFAULT) return "quiet"
+            val sound = channel.sound ?: return "quiet"
+            sentSoundHint()?.let { return it }
+            if (sound.scheme == "android.resource" && sound.authority == activity.packageName) {
+                // Android channels survive upgrades. Older versions may hold a
+                // numeric resource ID that pointed to another APK's raw table.
+                val name = sound.lastPathSegment ?: return "unreadable"
+                if (name != "azaman_incoming" && name.toIntOrNull() != R.raw.azaman_incoming) {
+                    return "unreadable"
+                }
+                "incoming"
+            } else {
+                "chosen"
+            }
+        } catch (_: RuntimeException) {
+            null
+        }
+    }
+
+    fun openAlertSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        return try {
+            val manager = activity.getSystemService(NotificationManager::class.java) ?: return false
+            val channel = manager.getNotificationChannel(CURRENT)
+                ?: manager.getNotificationChannel(LEGACY)
+            val intent = if (channel == null || !manager.areNotificationsEnabled()) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            } else {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, channel.id)
+            }
+            activity.startActivity(intent.putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName))
+            true
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    fun testAlert(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) return false
+        return try {
+            val manager = activity.getSystemService(NotificationManager::class.java) ?: return false
+            if (!manager.areNotificationsEnabled()) return false
+            val channel = manager.getNotificationChannel(CURRENT)
+                ?: manager.getNotificationChannel(LEGACY) ?: return false
+            if (channel.importance == NotificationManager.IMPORTANCE_NONE) return false
+            val notice = Notification.Builder(activity, channel.id)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Azaman sound check")
+                .setContentText("This uses your phone’s notification settings.")
+                .setTimeoutAfter(8000L)
+                .setAutoCancel(true)
+                .build()
+            manager.notify("azaman.sound.check", 1, notice)
+            true
+        } catch (_: RuntimeException) {
+            false
         }
     }
 

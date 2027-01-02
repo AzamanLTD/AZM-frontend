@@ -77,7 +77,6 @@ class PushNotificationService {
 
   Future<void> _initialize() async {
     try {
-      await _makeAlertsChannel();
       final settings = await _messaging.requestPermission(
         alert: true,
         badge: true,
@@ -92,6 +91,11 @@ class PushNotificationService {
         _initialization = null;
         return;
       }
+
+      // Process startup has already prepared Android's channel when allowed.
+      // Upgrades may have an untouched legacy channel but no permission yet.
+      // Re-evaluate only after the phone has answered the permission prompt.
+      await _makeAlertsChannel();
 
       // APNs plays the bundled sound in the background. In the foreground
       // one deduplicated handler owns the cue for both pushes and sockets.
