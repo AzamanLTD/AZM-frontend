@@ -108,6 +108,25 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(248));
     }
   });
+  testWidgets('a tall keyboard still leaves one complete action row', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 404);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_forwardHost(_msg(), _Calls()));
+    await tester.pumpAndSettle();
+    await _longPress(tester);
+    final actions = tester.getRect(
+      find.byKey(const ValueKey('chat_menu_actions')),
+    );
+    final strip = tester.getRect(find.byKey(const ValueKey('chat_menu_pill')));
+    expect(actions.height, greaterThanOrEqualTo(60));
+    expect(actions.bottom, lessThanOrEqualTo(164));
+    expect(actions.overlaps(strip), isFalse);
+    expect(strip.top, greaterThanOrEqualTo(0));
+  });
   testWidgets('decrypted text stays in a plain non-selectable bubble', (
     tester,
   ) async {

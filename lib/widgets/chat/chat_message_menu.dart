@@ -513,11 +513,17 @@ class _ChatMessageMenuState extends State<_ChatMessageMenu> {
           ChatMenuLayout.pillHeight -
           2 * ChatMenuLayout.gap,
     );
+    // Preserve one fully tappable row when the keyboard leaves little room.
+    // Only the clear space around the press may shrink in this case.
+    final rowSpace = rows.isEmpty ? 0.0 : math.min(space, rowHeight + 12);
+    final focusHeight = math.min(
+      math.min(widget.rect.height, 56.0),
+      space - rowSpace,
+    );
     final cardHeight = math.min(
       rows.length * rowHeight + 12,
-      math.max(0.0, space - math.min(56.0, widget.rect.height) - 12),
+      math.max(rowSpace, space - focusHeight - 12),
     );
-    final focusHeight = math.min(widget.rect.height, 56.0);
     final focus = Rect.fromCenter(
       center: Offset(
         point.dx,

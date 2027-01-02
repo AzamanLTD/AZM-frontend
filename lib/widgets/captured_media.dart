@@ -47,9 +47,11 @@ class CapturedMedia extends StatefulWidget {
     required this.onReady,
     this.fit = BoxFit.contain,
     this.onPlayer,
+    this.playRange,
   });
   final XFile file;
   final ValueChanged<VideoPlayerController>? onPlayer;
+  final RangeValues? playRange;
   final bool video;
   final VoidCallback onReady;
 
@@ -134,9 +136,13 @@ class _CapturedMediaState extends State<CapturedMedia> {
                       if (v.isPlaying) {
                         await player.pause();
                       } else {
-                        if (widget.onPlayer == null &&
-                            v.position >= v.duration) {
-                          await player.seekTo(Duration.zero);
+                        final range = widget.playRange;
+                        final start = range?.start.round() ?? 0;
+                        final end =
+                            range?.end.round() ?? v.duration.inMilliseconds;
+                        if (v.position.inMilliseconds < start ||
+                            v.position.inMilliseconds >= end) {
+                          await player.seekTo(Duration(milliseconds: start));
                         }
                         if (mounted) await player.play();
                       }
@@ -313,14 +319,19 @@ class _ClipSheetState extends State<_ClipSheet> {
     try {
       await p.pause();
       if (!mounted) return;
+      final original = widget.file;
       final result = await editChatClip(
-        widget.file,
+        original,
         range.start.round(),
         range.end.round(),
         p.value.duration.inMilliseconds,
         mute,
       );
-      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+        if (result.path != original.path) await File(result.path).delete();
+        if (mounted) setState(() => busy = false);
+        return;
+      }
       widget.onEdited(result);
       Navigator.pop(context, true);
     } catch (_) {
@@ -350,6 +361,7 @@ class _ClipSheetState extends State<_ClipSheet> {
                   video: true,
                   onReady: () {},
                   onPlayer: ready,
+                  playRange: range,
                 ),
               ),
             ),
