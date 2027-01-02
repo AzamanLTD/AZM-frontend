@@ -104,13 +104,19 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
         throw const FormatException();
       }
       if (!mounted) return;
-      final send = await confirmChatCapture(context, file, false);
+      var selected = file;
+      final send = await confirmChatCapture(
+        context,
+        file,
+        false,
+        onEdited: (edit) => selected = edit,
+      );
       if (!mounted || send != true) return;
       setState(() => _isUploading = true);
       final uploaded = await ChatMediaService.instance.uploadCapture(
-        await file.readAsBytes(),
-        name: file.name,
-        type: type,
+        await selected.readAsBytes(),
+        name: selected.name,
+        type: captureType(selected)!,
       );
       if (!mounted) return;
       if (uploaded.url.isEmpty) throw StateError('No upload confirmed');
@@ -1115,7 +1121,7 @@ class _ChatInterfaceState extends ConsumerState<ChatInterface> {
                           height: 180,
                           width: 200,
                           color: colors.background,
-                          child: AzLoadingRows(),
+                          child: const AzLoadingRows(),
                         ),
                         errorWidget: (context, error, stackTrace) {
                           if (File(mediaUrl).existsSync()) {

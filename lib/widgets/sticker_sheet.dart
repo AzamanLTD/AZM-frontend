@@ -110,6 +110,7 @@ class PersonalSticker extends ConsumerWidget {
     this.loop = true,
     this.messageId,
     this.pickerTile = false,
+    this.previewOnly = false,
   });
   final String? path;
   final double size;
@@ -117,6 +118,7 @@ class PersonalSticker extends ConsumerWidget {
 
   /// Cached grid neighbours show the bundled still until first visibility.
   final bool pickerTile;
+  final bool previewOnly;
 
   /// Only chat messages own a playback budget. The picker handles its own taps.
   final Object? messageId;
@@ -131,14 +133,17 @@ class PersonalSticker extends ConsumerWidget {
     final name = chatStickers[asset] ?? personalStickers[asset];
     if (asset == null || name == null) return const Text('Sticker unavailable');
     if (personalStickers.containsKey(asset)) return Text('$name sticker');
-    final tier = azTierOf(context, ref);
-    final moving =
-        tier != AzTier.still && !MediaQuery.disableAnimationsOf(context);
     Widget preview() => Image.asset(
       asset.replaceFirst('/packs/', '/previews/').replaceFirst('.tgs', '.png'),
       fit: BoxFit.contain,
       errorBuilder: (_, __, ___) => Text(name),
     );
+
+    if (previewOnly) return SizedBox.square(dimension: size, child: preview());
+
+    final tier = azTierOf(context, ref);
+    final moving =
+        tier != AzTier.still && !MediaQuery.disableAnimationsOf(context);
 
     Widget artwork(
       bool play,
@@ -379,6 +384,7 @@ class StickerSheet extends ConsumerStatefulWidget {
   final ValueChanged<bool>? onSearch;
   final ValueChanged<bool>? onPreview;
   final VoidCallback? onSessionEnded;
+  final bool allowTileMotion;
   const StickerSheet({
     super.key,
     required this.onStickerSelected,
@@ -386,6 +392,7 @@ class StickerSheet extends ConsumerStatefulWidget {
     this.onSearch,
     this.onPreview,
     this.onSessionEnded,
+    this.allowTileMotion = true,
   });
 
   @override
@@ -623,14 +630,15 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
             },
           }
         : {
-            ...stickerTabs,
+            if (!docked) ...stickerTabs,
             for (final entry in {
-              'Recent': history.recent,
               'Favourites': history.favourites,
+              'Recent': history.recent,
             }.entries)
               entry.key: {
                 for (final path in entry.value) path: chatStickers[path]!,
               },
+            if (docked) ...stickerTabs,
           };
     final bar = TabBar(
       labelColor: colors.textPrimary,
@@ -770,6 +778,8 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
             top: false,
             child: DefaultTabController(
               key: ValueKey(searching),
+              // Keep a populated pack open on first use, even with no history.
+              initialIndex: docked && !searching ? 2 : 0,
               length: tabs.length + (storage ? 1 : 0),
               child: Container(
                 height: docked ? null : 330,
@@ -801,66 +811,64 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
                                       ),
                                     )
                                   else
-                                    GridView.extent(
-                                      scrollCacheExtent:
-                                          const ScrollCacheExtent.pixels(100),
-                                      maxCrossAxisExtent: docked ? 76 : 100,
-                                      padding: EdgeInsets.all(docked ? 4 : 12),
-                                      children: [
-                                        for (final entry in tab.value.entries)
-                                          GestureDetector(
-                                            key: cells.putIfAbsent(
-                                              '${tab.key}/${entry.key}',
-                                              () => GlobalKey(),
-                                            ),
-                                            onLongPressStart: (_) =>
-                                                show(entry.key),
-                                            onLongPressMoveUpdate: (event) =>
-                                                slide(
-                                                  tab.key,
-                                                  event.globalPosition,
-                                                ),
-                                            onLongPressCancel: () {
-                                              if (preview != null) dismiss();
-                                            },
-                                            child: TooltipTheme(
-                                              data: TooltipTheme.of(context)
-                                                  .copyWith(
-                                                    triggerMode:
-                                                        TooltipTriggerMode
-                                                            .manual,
-                                                  ),
-                                              child: IconButton(
-                                                tooltip:
-                                                    'Send ${entry.value} sticker',
-                                                icon: ExcludeSemantics(
-                                                  child: PersonalSticker(
-                                                    entry.key,
-                                                    size: 72,
-                                                    pickerTile: true,
-                                                  ),
-                                                ),
-                                                onPressed: () {
-                                                  if (sent || preview != null) {
-                                                    return;
-                                                  }
-                                                  if (!activeSession) return;
-                                                  sent = true;
-                                                  unawaited(
-                                                    history.remember(entry.key),
-                                                  );
-                                                  if (!docked) {
-                                                    Navigator.pop(context);
-                                                  }
-                                                  widget.onStickerSelected(
-                                                    entry.key,
-                                                    animatedSticker(entry.key),
-                                                  );
-                                                },
+                                    _StickerGrid(
+                                      key: ValueKey(tab.key),
+                                      docked: docked,
+                                      allowTileMotion: widget.allowTileMotion,
+                                      items: tab.value.entries.toList(
+                                        growable: false,
+                                      ),
+                                      buildTile: (entry, play) => GestureDetector(
+                                        key: cells.putIfAbsent(
+                                          '${tab.key}/${entry.key}',
+                                          () => GlobalKey(),
+                                        ),
+                                        onLongPressStart: (_) =>
+                                            show(entry.key),
+                                        onLongPressMoveUpdate: (event) => slide(
+                                          tab.key,
+                                          event.globalPosition,
+                                        ),
+                                        onLongPressCancel: () {
+                                          if (preview != null) dismiss();
+                                        },
+                                        child: TooltipTheme(
+                                          data: TooltipTheme.of(context)
+                                              .copyWith(
+                                                triggerMode:
+                                                    TooltipTriggerMode.manual,
+                                              ),
+                                          child: IconButton(
+                                            tooltip:
+                                                'Send ${entry.value} sticker',
+                                            icon: ExcludeSemantics(
+                                              child: PersonalSticker(
+                                                entry.key,
+                                                size: 72,
+                                                pickerTile: true,
+                                                previewOnly: !play,
                                               ),
                                             ),
+                                            onPressed: () {
+                                              if (sent || preview != null) {
+                                                return;
+                                              }
+                                              if (!activeSession) return;
+                                              sent = true;
+                                              unawaited(
+                                                history.remember(entry.key),
+                                              );
+                                              if (!docked) {
+                                                Navigator.pop(context);
+                                              }
+                                              widget.onStickerSelected(
+                                                entry.key,
+                                                animatedSticker(entry.key),
+                                              );
+                                            },
                                           ),
-                                      ],
+                                        ),
+                                      ),
                                     ),
                                 if (storage) const StickerStorage(),
                               ],
@@ -874,6 +882,67 @@ class _StickerSheetState extends ConsumerState<StickerSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Only the first few visible stickers need animated thumbnails. All others
+/// use the pack's small still and can still play in full on a long press.
+class _StickerGrid extends StatefulWidget {
+  const _StickerGrid({
+    super.key,
+    required this.docked,
+    required this.allowTileMotion,
+    required this.items,
+    required this.buildTile,
+  });
+
+  final bool docked;
+  final bool allowTileMotion;
+  final List<MapEntry<String, String>> items;
+  final Widget Function(MapEntry<String, String>, bool) buildTile;
+
+  @override
+  State<_StickerGrid> createState() => _StickerGridState();
+}
+
+class _StickerGridState extends State<_StickerGrid> {
+  int first = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final padding = widget.docked ? 4.0 : 12.0;
+    final extent = widget.docked ? 76.0 : 100.0;
+    return LayoutBuilder(
+      builder: (context, bounds) {
+        final width = bounds.maxWidth - padding * 2;
+        final columns = width > 0 ? (width / extent).ceil() : 1;
+        return NotificationListener<ScrollEndNotification>(
+          onNotification: (notification) {
+            if (!widget.docked || notification.depth != 0 || width <= 0) {
+              return false;
+            }
+            final y = notification.metrics.pixels - padding;
+            final row = (y / (width / columns)).round();
+            final next = row < 0 ? 0 : row * columns;
+            if (first != next) setState(() => first = next);
+            return false;
+          },
+          child: GridView.builder(
+            scrollCacheExtent: const ScrollCacheExtent.pixels(76),
+            gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: extent,
+            ),
+            padding: EdgeInsets.all(padding),
+            itemCount: widget.items.length,
+            itemBuilder: (context, index) => widget.buildTile(
+              widget.items[index],
+              widget.allowTileMotion &&
+                  (!widget.docked || (index >= first && index < first + 4)),
+            ),
+          ),
+        );
+      },
     );
   }
 }

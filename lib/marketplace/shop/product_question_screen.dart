@@ -721,6 +721,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
           ? 'You cannot contact this operator.'
           : kCannotContactMessage;
     }
+    if (send && widget.orderId != null && e.code == 'NO_THREAD') {
+      return 'This order chat could not be opened. Refresh to retry with your draft.';
+    }
     if (_sharing && send) {
       if (e.statusCode == 409 || e.code == 'TOTAL_CHANGED') {
         return _stopped =
@@ -885,7 +888,7 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                                   ? orderState.isLoading
                                         ? 'Checking order…'
                                         : 'Order unavailable. Refresh to check again.'
-                                  : '${order.orderRef} · ${_progress(order)}${_orderNamed || compact ? '' : '\nYour first message includes the order ID.'}',
+                                  : '${order.orderRef} · ${_progress(order)}${_orderNamed || compact ? '' : '\nWe’ll include your order reference automatically.'}',
                               style: TextStyle(color: c.textPrimary),
                               maxLines: compact ? 1 : 3,
                               overflow: TextOverflow.ellipsis,
@@ -1242,7 +1245,9 @@ class _Questions extends ConsumerState<ProductQuestionScreen>
                               style: TextStyle(color: c.textPrimary),
                               decoration: InputDecoration(
                                 counterText: '',
-                                hintText: _sharing
+                                hintText: order != null
+                                    ? 'Ask about your order'
+                                    : _sharing
                                     ? 'Ask about this cart'
                                     : _namesTrip
                                     ? 'Ask about this trip'

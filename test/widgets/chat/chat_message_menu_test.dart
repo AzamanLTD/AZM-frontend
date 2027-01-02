@@ -588,7 +588,7 @@ void main() {
     });
 
     testWidgets(
-      'a single tap opens actions next to the text without moving the thread',
+      'only holding opens actions next to the text without moving the thread',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         final calls = _Calls();
@@ -598,6 +598,9 @@ void main() {
         final position = tester.getCenter(text);
         await tester.tap(text);
         await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byKey(const ValueKey('chat_menu_actions')), findsNothing);
+        expect(tester.getCenter(text), position);
+        await tester.longPress(text);
         await tester.pumpAndSettle();
         final card = tester.getRect(
           find.byKey(const ValueKey('chat_menu_actions')),

@@ -101,6 +101,11 @@ void main() {
       await showPage(t, server, const ShopOrderScreen(orderId: 'a'));
       await tapKey(t, 'my-order-message');
       expect(find.textContaining('ORD-a · Packed'), findsOneWidget);
+      expect(find.text('Ask about your order'), findsOneWidget);
+      expect(
+        find.textContaining('order reference automatically'),
+        findsOneWidget,
+      );
       expect(server.said, isEmpty);
       for (final text in ['When is pickup?', 'Thanks']) {
         await t.enterText(find.byType(TextField), text);

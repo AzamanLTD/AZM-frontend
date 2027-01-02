@@ -165,6 +165,44 @@ void main() {
   group('the bubble', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
+    for (final group in [false, true]) {
+      testWidgets(
+        'a reaction stays beside the photo without moving the next row, group $group',
+        (t) async {
+          await t.binding.setSurfaceSize(const Size(360, 780));
+          addTearDown(() => t.binding.setSurfaceSize(null));
+          Future<void> show(bool reacted) => t.pumpWidget(
+            _host(
+              PremiumMessageBubble(
+                myUserId: 1,
+                showAvatar: group,
+                message: _photo(isMe: false).copyWith(
+                  reactions: reacted
+                      ? const {
+                          'K': [1],
+                        }
+                      : const {},
+                ),
+              ),
+            ),
+          );
+          final bubble = find.byType(PremiumMessageBubble);
+          final photo = find.byKey(const ValueKey('message_bubble_body'));
+          await show(false);
+          final height = t.getSize(bubble).height;
+          final before = t.getRect(photo);
+          await show(true);
+          await t.pump(const Duration(milliseconds: 350));
+          expect(t.getSize(bubble).height, height);
+          expect(t.getRect(photo), before);
+          final hit = t.getRect(find.byKey(const ValueKey('reaction-K')));
+          expect(hit.left, greaterThanOrEqualTo(before.right));
+          expect(hit.shortestSide, greaterThanOrEqualTo(48));
+          expect(t.takeException(), isNull);
+        },
+      );
+    }
+
     testWidgets(
       'a photo with no caption has no fill and its time on the picture',
       (t) async {

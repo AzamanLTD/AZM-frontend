@@ -1,6 +1,6 @@
 // =============================================================================
 // CHAT MESSAGE MENU
-// A tap or long press anchors reactions and actions beside the live message.
+// A long press anchors reactions and actions beside the live message.
 // Keep the thread visible and avoid a GPU readback, even on tall attachments.
 //
 // Honest by construction:
