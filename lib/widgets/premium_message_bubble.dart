@@ -435,18 +435,20 @@ class _State extends ConsumerState<PremiumMessageBubble>
   Widget _messageContent({
     required List<Widget> children,
     required Widget? reactions,
+    required bool standaloneEmoji,
   }) {
     final message = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: _isMe
           ? CrossAxisAlignment.end
           : CrossAxisAlignment.start,
-      children: widget.showAvatar || reactions == null
-          ? children
-          : [...children, reactions],
+      children: !widget.showAvatar && standaloneEmoji && reactions != null
+          ? [...children, reactions]
+          : children,
     );
-    if (!widget.showAvatar) return message;
-    final body = _isMe
+    if (!widget.showAvatar && standaloneEmoji) return message;
+    // Keep the same parent when a reaction arrives so media stays mounted.
+    final body = _isMe || !widget.showAvatar
         ? message
         : Row(
             mainAxisSize: MainAxisSize.min,
@@ -880,7 +882,12 @@ class _State extends ConsumerState<PremiumMessageBubble>
     final c = theme.colors;
     final tone = ChatToneScope.maybeOf(context) ?? ChatTone.of(theme);
     final msg = widget.message;
-    final bubbleMaxWidth = MediaQuery.of(context).size.width * 0.74;
+    // Keep room for one reaction beside a received group photo even on
+    // small phones. Reserve this before a reaction arrives to avoid reflow.
+    final width = MediaQuery.sizeOf(context).width;
+    final bubbleMaxWidth = widget.showAvatar && !_isMe && width >= 300
+        ? (width * 0.74).clamp(0.0, width - 20 - 34 - 3 - 48).toDouble()
+        : width * 0.74;
     // A photo or video with nothing written around it is drawn edge to edge: no fill,
     // no frame, the time laid on the picture (owner, 23 Dec 2026).
     final bareMedia =
@@ -912,6 +919,19 @@ class _State extends ConsumerState<PremiumMessageBubble>
         msg.storyReply == null &&
         msg.text.trimLeft().startsWith('https://') &&
         ListingCard.parse(content: msg.text) != null;
+    final separateListing =
+        (pastedListing || (msg.kind == MessageKind.link && msg.hasMedia)) &&
+        msg.replyToId == null &&
+        msg.storyReply == null &&
+        ListingCard.parse(
+              mediaUrl: msg.mediaUrl,
+              content: msg.text,
+              previewUrl: msg.linkPreview == null
+                  ? null
+                  : (msg.linkPreview!['url'] ?? '').toString(),
+            ) !=
+            null;
+    final voiceNote = msg.kind == MessageKind.audio && msg.hasMedia;
     final splitLink =
         !pastedListing &&
         !msg.hasMedia &&
@@ -1082,12 +1102,6 @@ class _State extends ConsumerState<PremiumMessageBubble>
               // MAIN BUBBLE
               Flexible(
                 child: GestureDetector(
-                  onTapUp: (details) => _openMessageActions(
-                    details.globalPosition,
-                    context,
-                    c,
-                    tone,
-                  ),
                   onLongPressStart: (details) => _openMessageActions(
                     details.globalPosition,
                     context,
@@ -1100,6 +1114,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                     child: RepaintBoundary(
                       key: _bubbleKey,
                       child: _messageContent(
+                        standaloneEmoji: emojiSize != null,
                         reactions: compactReaction || msg.reactions.isEmpty
                             ? null
                             : _reactionShelf(c, tone, tier),
@@ -1191,7 +1206,7 @@ class _State extends ConsumerState<PremiumMessageBubble>
                             decoration: BoxDecoration(
                               color:
                                   bareMedia ||
-                                      (emojiSize != null &&
+                                      ((separateListing || emojiSize != null) &&
                                           !widget.isHighlighted)
                                   ? Colors.transparent
                                   : widget.isHighlighted
@@ -1230,8 +1245,15 @@ class _State extends ConsumerState<PremiumMessageBubble>
                               boxShadow: bareMedia ? mediaShadow : null,
                             ),
                             child: Padding(
-                              padding: bareMedia || emojiSize != null
+                              padding:
+                                  bareMedia ||
+                                      separateListing ||
+                                      emojiSize != null
                                   ? EdgeInsets.zero
+                                  : voiceNote &&
+                                        msg.replyToId == null &&
+                                        msg.storyReply == null
+                                  ? const EdgeInsets.fromLTRB(4, 2, 8, 5)
                                   : EdgeInsets.fromLTRB(
                                       msg.replyToId != null ? 6 : 14,
                                       msg.replyToId != null ? 6 : 9,
@@ -1306,10 +1328,15 @@ class _State extends ConsumerState<PremiumMessageBubble>
                                         else if (msg.hasMedia ||
                                             pastedListing) ...[
                                           _overItsTime(
-                                            time: _captionOf(msg) == null
+                                            time:
+                                                !separateListing &&
+                                                    _captionOf(msg) == null
                                                 ? _meta(c, tone)
                                                 : null,
                                             media: ChatMediaBubble(
+                                              listingFooter: separateListing
+                                                  ? _meta(c, tone)
+                                                  : null,
                                               sending: _sendingRing,
                                               ink: _isMe
                                                   ? tone.outgoingInk

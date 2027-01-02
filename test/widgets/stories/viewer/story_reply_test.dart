@@ -328,6 +328,43 @@ void main() {
     expect(find.text('A reply'), findsOneWidget);
   });
 
+  testWidgets('a loading chat still requires fresh consent for story replies', (
+    tester,
+  ) async {
+    prepareChat();
+    final firstPage = Completer<void>();
+    history.holdHistoryResponse = firstPage.future;
+    await open(tester, [_story('1')]);
+    final container = ProviderScope.containerOf(
+      tester.element(field),
+      listen: false,
+    );
+    final thread = premiumChatProvider(
+      const ChatContextParams(
+        context: ChatContext.friend,
+        contextId: 'friendship',
+      ),
+    );
+    final keep = container.listen(thread, (_, _) {});
+    await settle(tester);
+    await write(tester, 'While loading');
+    api.history.remove('encryptionPending');
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.sent, isEmpty);
+    expect(find.text('While loading'), findsOneWidget);
+    api.history['encryptionPending'] = false;
+    await tester.tap(send);
+    await settle(tester);
+    expect(api.reads, hasLength(4));
+    expect(api.sent.single.$2['text'], 'While loading');
+    firstPage.complete();
+    await settle(tester);
+    keep.close();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
+  });
+
   testWidgets('a story rechecks a disconnected chat without opening it', (
     tester,
   ) async {

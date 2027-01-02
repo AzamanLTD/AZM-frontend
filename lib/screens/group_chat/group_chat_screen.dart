@@ -35,6 +35,8 @@ import 'package:azaman/screens/friends/inline_friend_search.dart';
 import 'package:azaman/widgets/liquid/liquid_dropdown_menu.dart';
 import 'package:azaman/widgets/nav_transitions.dart';
 import 'package:azaman/widgets/chat_avatar.dart';
+import 'package:azaman/widgets/azaman_button.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:azaman/widgets/chat/chat_conversation_header.dart';
 import 'package:azaman/widgets/chat/chat_finder.dart';
 import 'package:azaman/widgets/chat/chat_message_list.dart';
@@ -511,21 +513,74 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
     MentionPerson? profile(GroupMember m) =>
         people[PersonName.handle(m.username).toLowerCase()];
     final byId = GroupMentions.boundProfiles(mentionMembers, contacts);
-    void openMention(int id, String name) {
+    MentionPerson? activePerson(int id) {
       if (!mounted ||
           currentMember == null ||
           currentMember != ref.read(authProvider).user?.id ||
-          ref.read(premiumChatProvider(params)).noLongerMember ||
-          !byId.containsKey(id)) {
-        return;
+          ref.read(premiumChatProvider(params)).noLongerMember) {
+        return null;
       }
-      final contacts = ref.read(mentionContactsProvider);
-      if (contacts.containsKey(id) && contacts[id] == null) return;
+      final latest = ref.read(groupDetailProvider(widget.groupId));
+      final group = latest.valueOrNull;
+      if (latest.isLoading ||
+          latest.hasError ||
+          group == null ||
+          group.id != widget.groupId) {
+        return null;
+      }
+      return GroupMentions.boundProfiles(
+        group.members,
+        ref.read(mentionContactsProvider),
+      )[id];
+    }
+
+    Future<void> preview(
+      MentionPerson person, {
+      int? id,
+      String? legacy,
+    }) async {
+      final open = await AzamanSheet.showWhisper<bool>(
+        context,
+        builder: (sheet) => SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ChatAvatar(name: person.name, imageUrl: person.photo, size: 72),
+              const SizedBox(height: 12),
+              personLabel(
+                person.name,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              if (id != null)
+                AzamanButton(
+                  label: 'View profile',
+                  size: AzamanButtonSize.large,
+                  onPressed: () => Navigator.pop(sheet, true),
+                )
+              else
+                Text(
+                  'This older message can’t confirm who used $legacy at the time.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: colors.textSecondary),
+                ),
+            ],
+          ),
+        ),
+      );
+      if (!context.mounted || !mounted || open != true || id == null) return;
+      final latest = activePerson(id);
+      if (latest == null) return;
       if (id.toString() == currentMember) {
         pushWithVerticalTransition<void>(context, const ProfileScreen());
         return;
       }
-      openPerson(context, userId: id, name: name);
+      openPerson(context, userId: id, name: latest.name);
     }
 
     final reactionNames = <int, String>{
@@ -834,7 +889,14 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                         people: people,
                                         handles: handles,
                                         byId: byId,
-                                        onOpen: openMention,
+                                        onOpen: (id, _) {
+                                          final person = activePerson(id);
+                                          if (person != null) {
+                                            preview(person, id: id);
+                                          }
+                                        },
+                                        onLegacyPreview: (person, token) =>
+                                            preview(person, legacy: token),
                                         bindings:
                                             msg.forwardedFromUser != null ||
                                                 msg.isDeleted ||
@@ -875,12 +937,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen>
                                           onSenderTap: (m) {
                                             final id = int.tryParse(m.senderId);
                                             if (id == null) return;
-                                            openPerson(
-                                              context,
-                                              userId: id,
-                                              name:
-                                                  m.senderUsername ?? 'Member',
-                                            );
+                                            final person = activePerson(id);
+                                            if (person != null) {
+                                              preview(person, id: id);
+                                            }
                                           },
                                           onReply: (m) => setState(
                                             () => _replyToMessage = m,

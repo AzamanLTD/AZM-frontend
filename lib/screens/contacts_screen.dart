@@ -1,3 +1,6 @@
+import 'package:flutter/foundation.dart';
+import 'package:azaman/config.dart';
+import 'package:azaman/widgets/azaman_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -45,9 +48,10 @@ void _pushFriendChat(
 Future<void> _pushVerifyNumber(BuildContext context) =>
     context.push<void>(AzRoutes.verifyPhone);
 
-/// Find one person at a time: choose a contact, or type a number. Nothing is
-/// checked until the user does one of the two, and the address book is never
-/// uploaded. Accepted friends open their chat; anyone else gets a request.
+enum _Lookup { picked, typed, all }
+
+/// No device numbers are sent until the person asks. Checking the entire
+/// list requires a separate confirmation each time, even after OS permission.
 class ContactsScreen extends ConsumerStatefulWidget {
   const ContactsScreen({
     super.key,
@@ -82,7 +86,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
   /// the user closed the picker. An empty match list is only one of several
   /// possible states, and the copy for each says which one actually happened.
   ContactDiscoveryResult? _result;
-  bool _lastWasTyped = false;
+  _Lookup _last = _Lookup.picked;
 
   /// Whether others can find the user by number; null until the server says.
   bool? _ownNumberVerified;
@@ -122,24 +126,69 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     if (mounted) await _loadOwnNumber();
   }
 
-  Future<void> _check({required bool typed}) async {
+  Future<void> _check(_Lookup mode) async {
     if (_checking) return;
     FocusScope.of(context).unfocus();
+    final all = mode == _Lookup.all;
+    final account = all ? ref.read(authProvider).user?.id : null;
+    bool current() =>
+        mounted && (!all || ref.read(authProvider).user?.id == account);
+    if (all) {
+      final confirmed = await AzamanSheet.showWhisper<bool>(
+        context,
+        builder: (sheet) => SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Find contacts on Azaman?',
+                style: Theme.of(sheet).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'This one-time check sends all phone numbers you allow to Azaman. Names and emails stay on your phone. Only people who allow discovery can appear.',
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                key: const Key('contacts-confirm-all'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                onPressed: () => Navigator.pop(sheet, true),
+                child: const Text('Check numbers once'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(sheet),
+                child: const Text('Cancel'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (!current() || confirmed != true || _checking) return;
+    }
     setState(() {
+      if (all) _typing = false;
+      _last = mode;
       _checking = true;
       _result = null;
       _matched = [];
     });
     final submitted = _number.text;
-    final result = typed
-        ? await _service.discoverTypedNumber(submitted)
-        : await _service.discoverExistingMembers();
+    final result = await switch (mode) {
+      _Lookup.typed => _service.discoverTypedNumber(submitted),
+      _Lookup.picked => _service.discoverExistingMembers(),
+      _Lookup.all => _service.discoverAddressBook(stillWanted: current),
+    };
     if (!mounted) return;
     setState(() {
       _checking = false;
       // An earlier lookup must never offer a chat for the number now visible.
-      if (typed && submitted != _number.text) return;
-      _lastWasTyped = typed;
+      if (!current() || (mode == _Lookup.typed && submitted != _number.text)) {
+        return;
+      }
       _result = result.cancelled ? null : result;
       _matched = result.matches;
     });
@@ -512,8 +561,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     }
   }
 
-  /// Both ways to find someone, and what each one sends, said before either
-  /// can be used.
+  /// Keep single-contact and manual lookup available without full access.
   Widget _findCard(AzamanColors colors) {
     return Container(
       padding: const EdgeInsets.all(16),
@@ -543,9 +591,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Choose one contact or type a number. We send only that '
-            "person's numbers, to check whether they are on Azaman. Your "
-            'address book is never uploaded.',
+            'Check phone numbers to find people who allow discovery. Names and emails stay on your phone.',
             style: TextStyle(
               color: colors.textSecondary,
               fontSize: 13,
@@ -553,13 +599,31 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          FilledButton(
-            key: const Key('contacts-choose'),
-            onPressed: _checking ? null : () => _check(typed: false),
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(48),
+          if (!kIsWeb &&
+              !AppConfig.demoMode &&
+              (defaultTargetPlatform == TargetPlatform.android ||
+                  defaultTargetPlatform == TargetPlatform.iOS))
+            FilledButton(
+              key: const Key('contacts-all'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(48),
+              ),
+              onPressed: _checking ? null : () => _check(_Lookup.all),
+              child: Text(
+                _checking && _last == _Lookup.all
+                    ? 'Checking…'
+                    : 'Find all contacts',
+              ),
             ),
-            child: Text(_checking ? 'Checking…' : 'Choose a contact'),
+          TextButton(
+            key: const Key('contacts-choose'),
+            onPressed: _checking ? null : () => _check(_Lookup.picked),
+            style: TextButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+            child: Text(
+              _checking && _last == _Lookup.picked
+                  ? 'Checking…'
+                  : 'Choose a contact',
+            ),
           ),
           const SizedBox(height: 4),
           if (!_typing)
@@ -593,7 +657,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                         _matched = [];
                       });
                     },
-                    onSubmitted: (_) => _check(typed: true),
+                    onSubmitted: (_) => _check(_Lookup.typed),
                     style: TextStyle(color: colors.textPrimary),
                     decoration: InputDecoration(
                       filled: true,
@@ -612,7 +676,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
                 const SizedBox(width: 8),
                 TextButton(
                   key: const Key('contacts-check'),
-                  onPressed: _checking ? null : () => _check(typed: true),
+                  onPressed: _checking ? null : () => _check(_Lookup.typed),
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                   child: Text('Check', style: TextStyle(color: colors.accent)),
                 ),
@@ -634,7 +698,9 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
         false,
       ),
       ContactDiscoveryStatus.noNumbers => (
-        _lastWasTyped
+        _last == _Lookup.all
+            ? 'No phone numbers were available to check.'
+            : _last == _Lookup.typed
             ? 'That does not look like a complete phone number.'
             : 'That contact has no phone number we can check.',
         false,
@@ -648,6 +714,8 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
       ContactDiscoveryStatus.ok => (
         result.hasMatches
             ? ''
+            : _last == _Lookup.all
+            ? 'No matching contacts were found. Some people turn off discovery.'
             : 'We could not find that person on Azaman. They may not have '
                   'joined, or may not want to be found by number. You can '
                   'invite them.',
@@ -671,7 +739,7 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
           ),
           if (isError)
             TextButton(
-              onPressed: _checking ? null : () => _check(typed: _lastWasTyped),
+              onPressed: _checking ? null : () => _check(_last),
               child: Text(
                 'Retry',
                 style: TextStyle(color: colors.accent, fontSize: 12),

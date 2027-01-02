@@ -37,6 +37,16 @@ class _FakeService implements ContactService {
   bool? ownVerified;
   final List<RecentContact> recent;
   Completer<ContactDiscoveryResult>? pending;
+  int scans = 0;
+  @override
+  Future<ContactDiscoveryResult> discoverAddressBook({
+    required bool Function() stillWanted,
+    String defaultDialCode = kDefaultDialCode,
+  }) async {
+    scans++;
+    return result;
+  }
+
   int picks = 0;
   int requests = 0;
   final List<String> typed = [];
@@ -122,8 +132,36 @@ void main() {
     final service = _FakeService(_found(_stranger));
     await pump(tester, service);
     expect(service.picks, 0);
+    expect(service.scans, 0);
     expect(service.typed, isEmpty);
     expect(find.text('On Azaman'), findsNothing);
+  });
+
+  testWidgets('checking all contacts requires consent each time', (
+    tester,
+  ) async {
+    final service = _FakeService(_found(_friend));
+    await pump(tester, service);
+    final all = find.byKey(const Key('contacts-all'));
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect(service.scans, 0);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(service.scans, 0);
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('contacts-confirm-all')));
+    await tester.pumpAndSettle();
+    expect(service.scans, 1);
+    expect(service.picks, 0);
+    expect(find.byTooltip('Chat with Ama Boateng'), findsOneWidget);
+    await tester.tap(all);
+    await tester.pumpAndSettle();
+    expect(service.scans, 1);
+    expect(find.text('Check numbers once'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('an accepted friend opens their chat', (tester) async {

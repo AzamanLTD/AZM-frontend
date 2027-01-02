@@ -108,6 +108,25 @@ void main() {
       expect(rect.bottom, lessThanOrEqualTo(248));
     }
   });
+  testWidgets('a tall keyboard still leaves one complete action row', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 404);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_forwardHost(_msg(), _Calls()));
+    await tester.pumpAndSettle();
+    await _longPress(tester);
+    final actions = tester.getRect(
+      find.byKey(const ValueKey('chat_menu_actions')),
+    );
+    final strip = tester.getRect(find.byKey(const ValueKey('chat_menu_pill')));
+    expect(actions.height, greaterThanOrEqualTo(60));
+    expect(actions.bottom, lessThanOrEqualTo(164));
+    expect(actions.overlaps(strip), isFalse);
+    expect(strip.top, greaterThanOrEqualTo(0));
+  });
   testWidgets('decrypted text stays in a plain non-selectable bubble', (
     tester,
   ) async {
@@ -588,7 +607,7 @@ void main() {
     });
 
     testWidgets(
-      'a single tap opens actions next to the text without moving the thread',
+      'only holding opens actions next to the text without moving the thread',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(390, 844));
         final calls = _Calls();
@@ -598,6 +617,9 @@ void main() {
         final position = tester.getCenter(text);
         await tester.tap(text);
         await tester.pump(const Duration(milliseconds: 350));
+        expect(find.byKey(const ValueKey('chat_menu_actions')), findsNothing);
+        expect(tester.getCenter(text), position);
+        await tester.longPress(text);
         await tester.pumpAndSettle();
         final card = tester.getRect(
           find.byKey(const ValueKey('chat_menu_actions')),

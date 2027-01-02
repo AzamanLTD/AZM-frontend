@@ -16,6 +16,7 @@ import kotlin.concurrent.thread
 // A fragment activity, because the phone's fingerprint sheet opens over no other
 // kind: with a plain FlutterActivity every request for it failed unseen.
 class MainActivity : FlutterFragmentActivity() {
+    private var clipEditor: ChatClipChannel? = null
     private var photoStudio: PhotoStudioChannel? = null
     private var readText: ReadTextChannel? = null
     private val incoming = IncomingAlert(this)
@@ -38,6 +39,7 @@ class MainActivity : FlutterFragmentActivity() {
         presence = PresenceBleChannel(this, flutterEngine.dartExecutor.binaryMessenger) {
             presencePermissions.launch(it)
         }
+        clipEditor = ChatClipChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         photoStudio = PhotoStudioChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         // The phone's own time zone, for quiet hours: lib/services/phone_notices.dart.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, PHONE_CHANNEL)
@@ -149,6 +151,8 @@ class MainActivity : FlutterFragmentActivity() {
         incoming.stop()
         presence?.dispose()
         presence = null
+        clipEditor?.dispose()
+        clipEditor = null
         photoStudio?.dispose()
         photoStudio = null
         readText?.dispose()

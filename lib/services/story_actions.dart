@@ -110,7 +110,7 @@ class StoryActions {
   }
 
   static const _checkReply = StoryActionFailure(
-    'Could not verify this chat. Check your connection and try again here.',
+    'Chat verification is incomplete. Your reply was not sent. Try again.',
   );
   static StoryActionFailure _privateReply(String id) => StoryActionFailure(
     'Open your private conversation to reply.',
@@ -177,6 +177,19 @@ class StoryActions {
       return id;
     } on StoryActionFailure {
       rethrow;
+    } on ApiException catch (e) {
+      throw switch (e.statusCode) {
+        401 => const StoryActionFailure('Sign in again to reply.'),
+        403 || 404 => const StoryActionFailure(
+          'This conversation is no longer available for replies.',
+        ),
+        429 => const StoryActionFailure(
+          'Too many requests. Wait a moment and try again.',
+        ),
+        _ => _checkReply,
+      };
+    } on TimeoutException {
+      throw const StoryActionFailure('Chat verification timed out. Try again.');
     } catch (_) {
       throw _checkReply;
     }

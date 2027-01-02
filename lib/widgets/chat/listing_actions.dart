@@ -19,10 +19,16 @@ import 'package:azaman/widgets/az_message.dart';
 import 'package:azaman/widgets/chat/chat_link_text.dart';
 
 class ListingActions extends ConsumerStatefulWidget {
-  ListingActions(this.card, {this.preview, this.photo, this.isMe = false})
-    : super(key: ValueKey(card.withShortcut(card.shortcut)));
+  ListingActions(
+    this.card, {
+    this.preview,
+    this.photo,
+    this.footer,
+    this.isMe = false,
+  }) : super(key: ValueKey(card.withShortcut(card.shortcut)));
   final LinkPreview? preview;
   final Widget? photo;
+  final Widget? footer;
   final bool isMe;
   final ListingCard card;
   String get store => card.bizId;
@@ -244,129 +250,175 @@ class _ListingActionsState extends ConsumerState<ListingActions> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (saved)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Row(
+          Container(
+            key: const ValueKey('listing_summary'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+                bottom: Radius.circular(7),
+              ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (saved)
+                  Semantics(
+                    liveRegion: true,
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        children: [
+                          Icon(HugeIconsStroke.tick02, color: ink, size: 18),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Saved to your products',
+                              style: TextStyle(
+                                color: ink,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                Row(
                   children: [
-                    Icon(HugeIconsStroke.tick02, color: ink, size: 18),
-                    const SizedBox(width: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Container(
+                        width: 70,
+                        height: 70,
+                        color: ink.withValues(alpha: .08),
+                        child:
+                            widget.photo ??
+                            Icon(
+                              card.product
+                                  ? HugeIconsStroke.shoppingBag01
+                                  : HugeIconsStroke.store01,
+                              color: muted,
+                              size: 30,
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: 11),
                     Expanded(
-                      child: Text(
-                        'Saved to your products',
-                        style: TextStyle(
-                          color: ink,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            title.isNotEmpty
+                                ? title
+                                : card.product
+                                ? 'Shared item'
+                                : 'Shared store',
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: ink,
+                              fontSize: 16,
+                              height: 1.25,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          if (merchant.isNotEmpty)
+                            Text(
+                              merchant,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(color: muted, fontSize: 13),
+                            ),
+                          Text(
+                            card.bizId,
+                            textDirection: TextDirection.ltr,
+                            style: TextStyle(color: muted, fontSize: 11),
+                          ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ),
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Container(
-                  width: 70,
-                  height: 70,
-                  color: ink.withValues(alpha: .08),
-                  child:
-                      widget.photo ??
-                      Icon(
-                        card.product
-                            ? HugeIconsStroke.shoppingBag01
-                            : HugeIconsStroke.store01,
-                        color: muted,
-                        size: 30,
-                      ),
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                if (card.product && details.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  if (price != null)
                     Text(
-                      title.isNotEmpty
-                          ? title
-                          : card.product
-                          ? 'Shared item'
-                          : 'Shared store',
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
+                      price,
                       style: TextStyle(
                         color: ink,
-                        fontSize: 16,
+                        fontSize: 22,
                         height: 1.25,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 5),
-                    if (merchant.isNotEmpty)
-                      Text(
-                        merchant,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: muted, fontSize: 13),
-                      ),
-                    Text(
-                      card.bizId,
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(color: muted, fontSize: 11),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+                  Text(
+                    price == null
+                        ? note
+                        : note.startsWith('before options')
+                        ? 'Price before options when shared'
+                        : 'Price when shared',
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: muted, fontSize: 13),
+                  ),
+                ],
+              ],
+            ),
           ),
-          if (card.product && details.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            if (price != null)
-              Text(
-                price,
-                style: TextStyle(
-                  color: ink,
-                  fontSize: 22,
-                  height: 1.25,
-                  fontWeight: FontWeight.w700,
-                ),
+          const SizedBox(height: 2),
+          Container(
+            key: const ValueKey('listing_controls'),
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: fill,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(7),
+                bottom: Radius.circular(20),
               ),
-            Text(
-              price == null
-                  ? note
-                  : note.startsWith('before options')
-                  ? 'Price before options when shared'
-                  : 'Price when shared',
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(color: muted, fontSize: 13),
             ),
-          ],
-          const SizedBox(height: 12),
-          if (card.shortcut == ListingShortcut.none)
-            primary
-          else
-            LayoutBuilder(
-              builder: (context, box) =>
-                  box.maxWidth < 205 ||
-                      MediaQuery.textScalerOf(context).scale(14) > 18
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [primary, const SizedBox(height: 6), extra],
-                    )
-                  : Row(
-                      children: [
-                        Expanded(child: extra),
-                        const SizedBox(width: 7),
-                        Expanded(child: primary),
-                      ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (card.shortcut == ListingShortcut.none)
+                  primary
+                else
+                  LayoutBuilder(
+                    builder: (context, box) =>
+                        box.maxWidth < 205 ||
+                            MediaQuery.textScalerOf(context).scale(14) > 18
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              primary,
+                              const SizedBox(height: 6),
+                              extra,
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              Expanded(child: extra),
+                              const SizedBox(width: 7),
+                              Expanded(child: primary),
+                            ],
+                          ),
+                  ),
+                if (widget.footer != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, right: 4),
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: widget.footer,
                     ),
+                  ),
+              ],
             ),
+          ),
         ],
       ),
     );

@@ -98,6 +98,7 @@ class GroupMentions extends InheritedWidget {
     this.bindings,
     this.byId = const {},
     this.onOpen,
+    this.onLegacyPreview,
     required super.child,
   });
 
@@ -107,6 +108,9 @@ class GroupMentions extends InheritedWidget {
   final Map<String, int>? bindings;
   final Map<int, MentionPerson> byId;
   final void Function(int, String)? onOpen;
+  // Older messages have no immutable account binding. Show only the name
+  // and picture already in the pill, never route to a new handle owner.
+  final void Function(MentionPerson, String)? onLegacyPreview;
 
   /// An existing, server-bound mention survives a handle change. The picker
   /// still requires a unique handle, but a confirmed tag needs only one
@@ -235,12 +239,17 @@ class GroupMentions extends InheritedWidget {
       Widget? pill;
       if (person != null) {
         pill = MentionPill(person: person, token: token, ink: ink);
-        if (userId != null && onOpen != null) {
+        final VoidCallback? tap = userId != null && onOpen != null
+            ? () => onOpen!(userId, person.name)
+            : bindings == null && onLegacyPreview != null
+            ? () => onLegacyPreview!(person, token)
+            : null;
+        if (tap != null) {
           pill = Semantics(
             link: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
-              onTap: () => onOpen!(userId, person.name),
+              onTap: tap,
               child: pill,
             ),
           );
@@ -274,6 +283,7 @@ class GroupMentions extends InheritedWidget {
       bindings != oldWidget.bindings ||
       byId != oldWidget.byId ||
       onOpen != oldWidget.onOpen ||
+      onLegacyPreview != oldWidget.onLegacyPreview ||
       people != oldWidget.people ||
       handles != oldWidget.handles ||
       sentAt != oldWidget.sentAt;

@@ -182,6 +182,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-base:18.5.0")
 
     // The theme behind Flutter (NormalTheme), which the fingerprint sheet needs.
+    implementation("androidx.media3:media3-transformer:1.9.2")
     implementation("androidx.appcompat:appcompat:1.6.1")
 
     // Asking for a finger or a face with a key (FingerMark.kt).

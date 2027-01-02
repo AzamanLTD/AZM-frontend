@@ -72,6 +72,7 @@ void main() {
     'a reassigned handle opens only the bound member and never a replacement',
     (t) async {
       int? opened;
+      String? preview;
       Future<void> show(Object? data, {bool removed = false}) async {
         await t.pumpWidget(
           MaterialApp(
@@ -86,6 +87,7 @@ void main() {
                 },
                 sentAt: DateTime.utc(2026),
                 onOpen: (id, _) => opened = id,
+                onLegacyPreview: (_, token) => preview = token,
                 child: const ChatLinkText(
                   'Hello @ama!',
                   style: TextStyle(color: Colors.black),
@@ -116,9 +118,11 @@ void main() {
         await show({'mentionsV1': invalid});
         expect(find.byType(MentionPill), findsNothing);
       }
+      expect(preview, isNull);
       await show(null);
       await t.tap(find.byType(MentionPill));
       expect(opened, isNull);
+      expect(preview, '@ama');
     },
   );
   TextEditingValue typing(String text) => TextEditingValue(

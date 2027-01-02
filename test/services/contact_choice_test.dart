@@ -20,6 +20,7 @@ const _ama = MatchedContact(
 
 ({ContactService service, List<http.Request> calls}) _harness({
   ContactPick pick = const ContactPick.cancelled(),
+  Future<List<String>?> Function()? readNumbers,
   Map<String, dynamic> body = const {
     'success': true,
     'data': {'matches': <dynamic>[]},
@@ -35,6 +36,7 @@ const _ama = MatchedContact(
     service: ContactService.withClient(
       ApiClient(client: client),
       pickContact: () async => pick,
+      readNumbers: readNumbers,
     ),
     calls: calls,
   );
@@ -42,6 +44,101 @@ const _ama = MatchedContact(
 
 void main() {
   setUpAll(stubSecureStorage);
+
+  group('one-time address book matching', () {
+    setUp(() => stubSecureStorage(token: 'member'));
+    tearDown(() => stubSecureStorage());
+    test(
+      'a partial check keeps confirmed matches and explains the limit',
+      () async {
+        var requests = 0;
+        final service = ContactService.withClient(
+          ApiClient(
+            client: MockClient((request) async {
+              requests++;
+              if (requests == 1) {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'data': {
+                      'matches': [
+                        {'azamanId': 'AZM-000000042', 'displayName': 'Ama'},
+                      ],
+                    },
+                  }),
+                  200,
+                );
+              }
+              return http.Response('{"errorCode":"DISCOVERY_DAY_LIMIT"}', 429);
+            }),
+          ),
+          readNumbers: () async =>
+              List.generate(1001, (i) => '+233${244100000 + i}'),
+        );
+        final result = await service.discoverAddressBook(
+          stillWanted: () => true,
+        );
+        expect(requests, 2);
+        expect(result.isOk, isFalse);
+        expect(result.matches.single.displayName, 'Ama');
+        expect(result.message, contains('Checked 1000 of 1001'));
+        expect(result.message, contains('tomorrow'));
+      },
+    );
+    test(
+      'sends only distinct normalized phone numbers after consent',
+      () async {
+        final (:service, :calls) = _harness(
+          readNumbers: () async => [
+            '0244123456',
+            '+233244123456',
+            '*170#',
+            '0201234567',
+          ],
+        );
+        final matches = await service.discoverAddressBook(
+          stillWanted: () => true,
+        );
+        expect(matches.isOk, isTrue);
+        expect(matches.savedName, isNull);
+        expect(jsonDecode(calls.single.body), {
+          'phones': ['+233244123456', '+233201234567'],
+        });
+      },
+    );
+    test(
+      'denial, no numbers and leaving during permission never upload',
+      () async {
+        var active = true;
+        final (:service, :calls) = _harness(
+          readNumbers: () async {
+            active = false;
+            return ['0244123456'];
+          },
+        );
+        final result = await service.discoverAddressBook(
+          stillWanted: () => active,
+        );
+        expect(result.cancelled, isTrue);
+        expect(calls, isEmpty);
+        for (final denied in [true, false]) {
+          final h = _harness(
+            readNumbers: () async => denied ? null : ['*170#'],
+          );
+          final result = await h.service.discoverAddressBook(
+            stillWanted: () => true,
+          );
+          expect(
+            result.status,
+            denied
+                ? ContactDiscoveryStatus.permissionDenied
+                : ContactDiscoveryStatus.noNumbers,
+          );
+          expect(h.calls, isEmpty);
+        }
+      },
+    );
+  });
 
   group('Ghana numbers as people save them', () {
     for (final raw in [
