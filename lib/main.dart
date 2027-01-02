@@ -8,6 +8,7 @@
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     show ImagePickerPlatform;
+
 import 'dart:async';
 import 'dart:io' show HttpOverrides;
 
@@ -934,7 +935,7 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
   }
 
   // ═════════════════════════════════════════════════════════════════
-  // PR-B — swipe between the three primary destinations (Home ↔ Chat ↔
+  // Swipe on the bottom bar between the three primary destinations (Home ↔ Chat ↔
   // Marketplace). The recognizer + thresholds live in
   // [ShellSwipeDetector]; this seam only maps a committed direction to
   // the shell's own selection contract (no wrap, retap untouched,
@@ -1233,33 +1234,37 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
                 )
               : colors.surface,
           extendBody: _selectedIndex != kMarketTabIndex,
-          bottomNavigationBar: PremiumBottomNav(
-            // The launcher is the Home button in the middle of the bar; a
-            // hold opens the actions. With none on offer the hold is the
-            // assistant's, where there is one.
-            launcher: plusActions.isEmpty ? null : _plus,
-            holdFor: _holdFor(plusActions),
-            onHoldWithoutActions: enabled ? assist : null,
-            onWork: work.isEmpty
-                ? null
-                : () => openWorkPlace(
-                    context,
-                    ref,
-                    work,
-                    AzTwoTone.of(ref.read(theme_pkg.themeProvider)),
-                  ),
-            onCart: () => showCartSheet(context),
-            onPeople: () => showPeopleSheet(context),
-            selectedIndex: _selectedIndex,
-            onItemSelected: _onNavItemSelected,
-            // NEW-C (§2.3): tap on the already-active tab springs the page to
-            // the top (or lifts it when already there) — closes F-025.
-            onActiveTabRetap: _onActiveTabRetap,
-            onTabLongPress: (index) {
-              if (index != kMarketTabIndex) return;
-              _onNavItemSelected(index);
-              showMarketplaceCategories(context, ref);
-            },
+          bottomNavigationBar: ShellSwipeDetector(
+            onAdjacentSwipe: _onShellSwipe,
+            canStart: () => !_plus.isOpen,
+            child: PremiumBottomNav(
+              // The launcher is the Home button in the middle of the bar; a
+              // hold opens the actions. With none on offer the hold is the
+              // assistant's, where there is one.
+              launcher: plusActions.isEmpty ? null : _plus,
+              holdFor: _holdFor(plusActions),
+              onHoldWithoutActions: enabled ? assist : null,
+              onWork: work.isEmpty
+                  ? null
+                  : () => openWorkPlace(
+                      context,
+                      ref,
+                      work,
+                      AzTwoTone.of(ref.read(theme_pkg.themeProvider)),
+                    ),
+              onCart: () => showCartSheet(context),
+              onPeople: () => showPeopleSheet(context),
+              selectedIndex: _selectedIndex,
+              onItemSelected: _onNavItemSelected,
+              // NEW-C (§2.3): tap on the already-active tab springs the page to
+              // the top (or lifts it when already there) — closes F-025.
+              onActiveTabRetap: _onActiveTabRetap,
+              onTabLongPress: (index) {
+                if (index != kMarketTabIndex) return;
+                _onNavItemSelected(index);
+                showMarketplaceCategories(context, ref);
+              },
+            ),
           ),
           // TASK-010: the nav pill compresses while the page scrolls. ONE
           // listener above the whole shell catches every ScrollNotification
@@ -1273,67 +1278,61 @@ class _MainWrapperState extends ConsumerState<MainWrapper>
           // keeps the pill compressed (it does not pop back on ScrollEnd) and
           // returning to the top restores it. Reduced motion is honoured by the
           // reader in the nav, not here.
-          body: ShellSwipeDetector(
-            onAdjacentSwipe: _onShellSwipe,
-            // The + launcher owns the screen while open: swipes are not
-            // tab switches there.
-            enabled: !_plus.isOpen,
-            child: NotificationListener<ScrollNotification>(
-              // TASK-010 compression + NEW-C per-tab scroll recording share this
-              // one listener above every page. The registry keeps each tab's
-              // OUTERMOST vertical scrollable so the retap contract can spring
-              // the page to the top without any page owning a controller seam.
-              onNotification: (n) {
-                NavScrollCompression.applyTo(n);
-                TabScrollRegistry.instance.record(_selectedIndex, n);
-                return false;
-              },
-              child: ScaleTransition(
-                // NEW-C: the already-here lift — a subtle 1.0 → 0.985 → 1.0
-                // scale of the whole content, driven by the retap controller.
-                // Rests at 1.0 and never plays under reduced motion.
-                scale: _retap.lift,
-                child: Stack(
-                  children: [
-                    Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // The small directional cue must never uncover the
-                        // scaffold colour along the top or sides.
-                        ToneTide.backdrop(
-                          upper: surface.upperFill,
-                          lower: surface.lowerFill,
-                        ),
-                        for (var index = 0; index < _pages.length; index++)
-                          if (_pages[index] != null) _buildPage(index),
-                      ],
-                    ),
-                    // No edge hint is mounted: the vendor pull tab was taken out
-                    // (owner, 16 Dec 2026) and so was the drawer peek hint (owner,
-                    // 16 Dec 2026). The swipe from the
-                    // right edge opens the settings drawer.
-                    // NEW-HOME §8: the floating + action launcher, topmost in the
-                    // shell stack. It means "things I can DO" (Recent Activity is
-                    // "things that HAPPENED"). The + sits beside the bottom nav;
-                    // opening de-emphasizes the content and the actions appear
-                    // directly on screen — never inside a boxed modal.
-                    Positioned.fill(
-                      child: ListenableBuilder(
-                        listenable: _plus,
-                        builder: (context, launcher) => AzBackLayer(
-                          active: _plus.isOpen,
-                          priority: AzBackPriority.menu,
-                          onBack: _plus.close,
-                          child: launcher!,
-                        ),
-                        child: PlusActionLauncher(
-                          controller: _plus,
-                          actions: plusActions,
-                        ),
+          body: NotificationListener<ScrollNotification>(
+            // TASK-010 compression + NEW-C per-tab scroll recording share this
+            // one listener above every page. The registry keeps each tab's
+            // OUTERMOST vertical scrollable so the retap contract can spring
+            // the page to the top without any page owning a controller seam.
+            onNotification: (n) {
+              NavScrollCompression.applyTo(n);
+              TabScrollRegistry.instance.record(_selectedIndex, n);
+              return false;
+            },
+            child: ScaleTransition(
+              // NEW-C: the already-here lift — a subtle 1.0 → 0.985 → 1.0
+              // scale of the whole content, driven by the retap controller.
+              // Rests at 1.0 and never plays under reduced motion.
+              scale: _retap.lift,
+              child: Stack(
+                children: [
+                  Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      // The small directional cue must never uncover the
+                      // scaffold colour along the top or sides.
+                      ToneTide.backdrop(
+                        upper: surface.upperFill,
+                        lower: surface.lowerFill,
+                      ),
+                      for (var index = 0; index < _pages.length; index++)
+                        if (_pages[index] != null) _buildPage(index),
+                    ],
+                  ),
+                  // No edge hint is mounted: the vendor pull tab was taken out
+                  // (owner, 16 Dec 2026) and so was the drawer peek hint (owner,
+                  // 16 Dec 2026). The swipe from the
+                  // right edge opens the settings drawer.
+                  // NEW-HOME §8: the floating + action launcher, topmost in the
+                  // shell stack. It means "things I can DO" (Recent Activity is
+                  // "things that HAPPENED"). The + sits beside the bottom nav;
+                  // opening de-emphasizes the content and the actions appear
+                  // directly on screen — never inside a boxed modal.
+                  Positioned.fill(
+                    child: ListenableBuilder(
+                      listenable: _plus,
+                      builder: (context, launcher) => AzBackLayer(
+                        active: _plus.isOpen,
+                        priority: AzBackPriority.menu,
+                        onBack: _plus.close,
+                        child: launcher!,
+                      ),
+                      child: PlusActionLauncher(
+                        controller: _plus,
+                        actions: plusActions,
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
