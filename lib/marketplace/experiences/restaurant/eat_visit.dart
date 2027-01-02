@@ -753,7 +753,7 @@ class _VisitState extends ConsumerState<EatVisit> {
                 ),
               const SizedBox(height: 4),
               Text(
-                reason ?? cataloguePriceLabel(p),
+                reason ?? saved[item.id]?.total ?? cataloguePriceLabel(p),
                 style: TextStyle(
                   color: c.textPrimary,
                   fontWeight: FontWeight.w700,

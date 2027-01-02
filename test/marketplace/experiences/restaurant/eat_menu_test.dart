@@ -455,6 +455,33 @@ void main() {
       },
     );
     testWidgets(
+      'the course shows the saved total for both portions before adding',
+      (t) async {
+        t.view.physicalSize = const Size(390, 844);
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        await pump(t, guided: RestaurantOrderMode.takeaway);
+        await t.pumpAndSettle();
+        Future<void> tap(Finder f) async {
+          await t.ensureVisible(f);
+          await t.pumpAndSettle();
+          await t.tap(f);
+          await t.pumpAndSettle();
+        }
+
+        await tap(find.text('Continue to Lunch'));
+        await tap(find.text('Full menu'));
+        await tap(find.text('Dish 2'));
+        await tap(find.byKey(const Key('eat-qty-plus')));
+        await tap(find.byKey(const Key('eat-save-dish')));
+        expect(find.textContaining('100.00'), findsOneWidget);
+        await tap(find.text('Done'));
+        expect(find.text('Saved · Qty 2'), findsOneWidget);
+        expect(find.textContaining('100.00'), findsOneWidget);
+        expect(find.text('Preview order'), findsOneWidget);
+      },
+    );
+    testWidgets(
       'saved dishes return to their course before tray confirmation',
       (t) async {
         await pump(t, guided: RestaurantOrderMode.takeaway);
