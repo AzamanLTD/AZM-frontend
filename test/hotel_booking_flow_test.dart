@@ -50,6 +50,7 @@ HotelRoom _room(
 class _Hotel extends HotelMarketplaceService {
   _Hotel({this.payInApp = false, this.reserveError, this.cedis = false})
     : super();
+  bool omitFirst = false;
   final bool payInApp;
 
   /// The hotel prices in cedis: the quote carries cedi totals and the
@@ -150,13 +151,14 @@ class _Hotel extends HotelMarketplaceService {
       nights: nights,
       guests: guests,
       rooms: {
-        'room-101': RoomQuote(
-          roomId: 'room-101',
-          bookable: guests <= 2,
-          reason: guests <= 2 ? null : 'TOO_SMALL',
-          totalUsdc: 95.5 * nights,
-          capacity: 2,
-        ),
+        if (!omitFirst)
+          'room-101': RoomQuote(
+            roomId: 'room-101',
+            bookable: guests <= 2,
+            reason: guests <= 2 ? null : 'TOO_SMALL',
+            totalUsdc: 95.5 * nights,
+            capacity: 2,
+          ),
         'room-102': RoomQuote(
           roomId: 'room-102',
           bookable: true,
@@ -480,6 +482,22 @@ void main() {
       await tester.tap(find.text('Select this room'));
       await _frames(tester);
     }
+
+    testWidgets(
+      'a refreshed quote omitting the selected room blocks requests',
+      (tester) async {
+        final svc = _Hotel();
+        await pumpAndPick(tester, svc, launch: true);
+        expect(find.text('Request stay'), findsOneWidget);
+        svc.omitFirst = true;
+        await tester.tap(find.byKey(const ValueKey('guests-plus')));
+        await _frames(tester, 5);
+        expect(svc.quotes.last, '2');
+        expect(find.text('Request stay'), findsNothing);
+        expect(find.textContaining('No quote for this room'), findsOneWidget);
+        expect(svc.reserved, isEmpty);
+      },
+    );
 
     testWidgets('launch sends an unpaid request even for a wallet quote', (
       tester,

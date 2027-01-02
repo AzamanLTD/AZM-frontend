@@ -375,20 +375,26 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     final room = _selectedRoom(state.rooms);
     if (room == null || !_dated) return;
     final key = _quoteKey;
-    final quote = key == null
-        ? null
-        : ref.read(stayQuoteProvider(key)).valueOrNull;
+    if (key == null ||
+        !room.sold(forDay: _forDay).isBookable ||
+        (_roomType != null && _roomType != room.roomType)) {
+      return;
+    }
+    final current = ref.read(stayQuoteProvider(key));
+    if (current.isLoading || current.hasError) return;
+    final quote = current.valueOrNull;
     final roomQuote = quote?.rooms[room.id];
+    if (quote == null || roomQuote == null || !roomQuote.bookable) return;
     // What paying in the app charges, in the currency the server prices this
     // room in: cedis from the cedi wallet, else USDC. Null: not payable in
     // the app (requested, paid at the hotel).
-    final payTotal = roomQuote?.payTotal;
-    final payCurrency = roomQuote?.payCurrencyOrInferred;
+    final payTotal = roomQuote.payTotal;
+    final payCurrency = roomQuote.payCurrencyOrInferred;
     // A quote can describe a wallet option while the app only takes a plain
     // request. No payment fields are sent then.
     final requestOnly = ref.read(payDirectOnlyProvider);
-    if (requestOnly && (roomQuote == null || !roomQuote.bookable)) return;
-    final paying = !requestOnly && quote?.payInApp == true && payTotal != null;
+
+    final paying = !requestOnly && quote.payInApp && payTotal != null;
     final cedis = paying && payCurrency == 'GHS';
     final notifier = ref.read(hotelMarketplaceProvider.notifier);
 
@@ -413,11 +419,9 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
             operationType: _bookingOperationType,
             ref: _bookingRef,
             payWithWallet: paying,
-            expectedTotalUsdc: paying && !cedis
-                ? roomQuote!.payTotalUsdc
-                : null,
-            expectedTotalGhs: cedis ? roomQuote!.payTotalGhs : null,
-            expectedTerms: paying ? quote?.terms?.toWire() : null,
+            expectedTotalUsdc: paying && !cedis ? roomQuote.payTotalUsdc : null,
+            expectedTotalGhs: cedis ? roomQuote.payTotalGhs : null,
+            expectedTerms: paying ? quote.terms?.toWire() : null,
             secondFactor: factor,
           );
 
@@ -460,8 +464,8 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         nights: _nights,
         dayWords: _dayWords,
         total: requestOnly
-            ? (roomQuote?.total?.isCedi == true ? roomQuote?.total : null)
-            : roomQuote?.total ?? _reservationPrice(reservation),
+            ? (roomQuote.total?.isCedi == true ? roomQuote.total : null)
+            : roomQuote.total ?? _reservationPrice(reservation),
         hotelName: state.business?.businessName,
         guests: _guests,
         paid: paying ? payTotal : null,
@@ -498,7 +502,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         );
         return;
       }
-      if (e is ApiException && e.code == 'PRICE_CHANGED' && key != null) {
+      if (e is ApiException && e.code == 'PRICE_CHANGED') {
         ref.invalidate(stayQuoteProvider(key));
         messenger.showSnackBar(
           const SnackBar(
@@ -519,8 +523,7 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
             'NO_PRICE',
             'DAY_STAY_OFF',
             'DAY_STAY_TOO_LATE',
-          }.contains(e.code) &&
-          key != null) {
+          }.contains(e.code)) {
         ref.invalidate(stayQuoteProvider(key));
         messenger.showSnackBar(SnackBar(content: Text(e.message)));
         return;
@@ -581,10 +584,10 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
     // room type, rooms of other types are greyed (the quote leaves them out).
     bool openForStay(HotelRoom r) {
       if (_roomType != null && r.roomType != _roomType) return false;
-      if (quote == null) return true;
-      final q = quote.rooms[r.id];
-      if (q != null) return q.bookable;
-      return quote.roomType == null;
+      if (key == null) return true;
+      return !pricing &&
+          quoteAsync?.hasError != true &&
+          quote?.rooms[r.id]?.bookable == true;
     }
 
     final hours = daysSold(state.rooms);
@@ -607,6 +610,8 @@ class _HotelBookingScreenState extends ConsumerState<HotelBookingScreen> {
         ? (roomTypeError ??
               stayDayRefusal(quoteAsync?.error) ??
               'Could not price ${_forDay ? 'that day' : 'these dates'}')
+        : key != null && !pricing && selectedRoom != null && roomQuote == null
+        ? 'No quote for this room. Choose another room or change your dates.'
         : (roomQuote != null && !roomQuote.bookable
               ? roomQuote.reasonFor(forDay: _forDay) ??
                     'Not available ${_forDay ? 'that day' : 'for these dates'}'

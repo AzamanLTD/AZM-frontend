@@ -114,6 +114,8 @@ import 'package:azaman/screens/marketplace/business_book_tab.dart';
 import 'package:azaman/screens/marketplace/table_booking_screen.dart';
 import 'package:azaman/screens/marketplace/storefront_frame.dart';
 import 'package:azaman/marketplace/experiences/hotel/stay_hotel_page.dart';
+import 'package:azaman/marketplace/experiences/hotel/stay_room_explorer.dart'
+    show StayGuide;
 import 'package:azaman/screens/marketplace/storefront_hotel_stay.dart';
 import 'package:azaman/router/route_registry.dart';
 import 'package:azaman/widgets/azaman_network_image.dart';
@@ -128,6 +130,7 @@ import 'package:azaman/utils/azaman_haptics.dart';
 import 'package:azaman/widgets/featured_products_section.dart';
 import 'package:azaman/widgets/loyalty_stamp_card.dart';
 import 'package:azaman/widgets/skeleton_loader.dart';
+import 'package:azaman/widgets/az_loading.dart';
 import 'package:azaman/widgets/scale_tap.dart';
 import 'package:azaman/screens/marketplace/catalog_storefront_screen.dart';
 import 'package:azaman/screens/marketplace/business_reviews_section.dart';
@@ -200,6 +203,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   final _businessTide = GlobalKey<BusinessTideState>();
   final _hideMark = ValueNotifier(false);
   bool _eventsFirst = false;
+  bool _roomsFirst = false;
+  bool _venueFirst = false;
   String? _firstBasketMode;
 
   // Resolve alongside locations. Once the page is visible, a late reply
@@ -294,6 +299,8 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       _arrival = null;
       _arrived = true;
       _eventsFirst = action == ArrivalAction.events;
+      _roomsFirst = action == ArrivalAction.rooms;
+      _venueFirst = action == ArrivalAction.venue;
       if (!widget.asPreview && _experience == StorefrontExperience.restaurant) {
         _visitMode = switch (action) {
           ArrivalAction.dineIn when b.selfServiceDineIn =>
@@ -363,6 +370,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       case ArrivalAction.dineIn:
       case ArrivalAction.rooms:
       case ArrivalAction.station:
+      case ArrivalAction.venue:
       case ArrivalAction.events:
       case ArrivalAction.browse:
         break;
@@ -2224,11 +2232,14 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       );
     }
 
-    return StayHotelPage(
+    StayHotelPage details() => StayHotelPage(
       logoLeft: _logoLeft,
-      landingKey: _landing,
+      landingKey: _roomsFirst ? null : _landing,
       hideMark: _hideMark,
-      beforeRooms: _eventsFirst ? StayEvents.rail(hotels: [business]) : null,
+      venueFirst: _venueFirst,
+      beforeRooms: _eventsFirst
+          ? StayEvents.rail(hotels: [business], atHotel: true)
+          : null,
       publishedDesign: widget.publishedDesign,
       onOpenSections: widget.onOpenSections,
       initialRoomId: widget.initialRoomId,
@@ -2254,6 +2265,32 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
           ? null
           : _unpaidInvoicesSection(business, colors),
     );
+    if (_roomsFirst &&
+        widget.initialRoomId == null &&
+        route != null &&
+        !widget.asPreview) {
+      final rooms = ref.watch(storefrontHotelRoomsProvider(business.bizId));
+      final listed = rooms.asData?.value;
+      if (listed != null && listed.isNotEmpty) {
+        return StayGuide(
+          business: business,
+          rooms: listed,
+          photos: _stayPhotos(business),
+          logoKey: _landing,
+          hideMark: _hideMark,
+          onInfo: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => details())),
+          onReview: () => book(),
+        );
+      }
+      if (rooms.isLoading) {
+        return const Scaffold(
+          body: Center(child: AzTurning(label: 'Finding rooms')),
+        );
+      }
+    }
+    return details();
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────

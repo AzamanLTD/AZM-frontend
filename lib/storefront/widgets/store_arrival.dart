@@ -27,6 +27,7 @@ enum ArrivalAction {
   pickup,
   delivery,
   rooms,
+  venue,
   events,
   seats,
   parcel,
@@ -201,9 +202,10 @@ class _StoreArrivalState extends ConsumerState<StoreArrival> {
       case 'HOSPITALITY':
         title = 'What brings you here?';
         browse = 'Explore the hotel';
-        final events = ref.watch(stayEventStories(b.id));
+        final venue = b.stayVenue;
+        final events = venue == null ? null : ref.watch(stayEventStories(b.id));
         var live = false;
-        for (final event in events.asData?.value ?? const <BusinessStory>[]) {
+        for (final event in events?.asData?.value ?? const <BusinessStory>[]) {
           if (stayEventTitle(event, b.id, now) == null) continue;
           live = true;
           refreshAt(event.expiresAt);
@@ -215,18 +217,20 @@ class _StoreArrivalState extends ConsumerState<StoreArrival> {
             HugeIconsStroke.hotel01,
             ArrivalAction.rooms,
           ),
-          choice(
-            'Events',
-            live
-                ? 'See what’s on at the hotel'
-                : events.isLoading
-                ? 'Checking events…'
-                : events.hasError
-                ? 'Events unavailable'
-                : 'No upcoming events',
-            HugeIconsStroke.calendar01,
-            live ? ArrivalAction.events : null,
-          ),
+          if (venue != null)
+            choice(
+              'Host an event',
+              'See what this hotel can host',
+              HugeIconsStroke.userGroup,
+              ArrivalAction.venue,
+            ),
+          if (live)
+            choice(
+              'Events',
+              'See what’s on at the hotel',
+              HugeIconsStroke.calendar01,
+              ArrivalAction.events,
+            ),
         ];
       case 'LOGISTICS':
       case 'TRANSIT':
