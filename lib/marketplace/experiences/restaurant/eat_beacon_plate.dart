@@ -164,12 +164,13 @@ class _PlaceSetting extends CustomPainter {
     void shadow(Path path, double height) =>
         canvas.drawShadow(path, const Color(0x650e0700), height, true);
     canvas.save();
-    canvas.translate(30, 123);
-    canvas.rotate(-.075);
+    // Balance the napkin and knife around the same axis as the scan target.
+    canvas.translate(33, 125);
+    canvas.rotate(-.04);
     final cloth = Path()
       ..addRRect(
         RRect.fromRectAndRadius(
-          const Rect.fromLTWH(-30, -98, 60, 196),
+          const Rect.fromLTWH(-21, -98, 42, 196),
           const Radius.circular(2),
         ),
       );
@@ -184,7 +185,7 @@ class _PlaceSetting extends CustomPainter {
       );
     }
     for (final y in [-94.0, -90.0, 90.0, 94.0]) {
-      canvas.drawLine(Offset(-30, y), Offset(30, y), p..color = brass);
+      canvas.drawLine(Offset(-21, y), Offset(21, y), p..color = brass);
     }
     canvas.restore();
     void silver(Path path) {

@@ -142,9 +142,10 @@ final _sections = [
 ];
 
 class _Client extends ApiClient {
-  _Client({this.withTab = false});
+  _Client({this.withTab = false, this.legacyRail = false});
 
   final bool withTab;
+  final bool legacyRail;
   int menuStatus = 200;
 
   @override
@@ -153,6 +154,13 @@ class _Client extends ApiClient {
     Map<String, String>? headers,
     bool requireAuth = true,
   }) async {
+    if (legacyRail && endpoint == '/business/BIZ-EAT01/experience') {
+      return _json(200, {
+        'success': true,
+        'bizId': 'BIZ-EAT01',
+        'options': {'pausedByOwner': true},
+      });
+    }
     if (endpoint == '/business/BIZ-EAT01/menu') {
       if (menuStatus != 200) return _json(menuStatus, {'success': false});
       return _json(200, {
@@ -287,7 +295,16 @@ Future<void> _capturePage(
           .load();
     }
   });
-  final client = _Client(withTab: shot == 'table');
+  // Preserve the original section rail coverage on the fallback storefront.
+  final client = _Client(
+    withTab: shot == 'table',
+    legacyRail: const {
+      'category-jump',
+      'section',
+      'scrolled',
+      'table',
+    }.contains(shot),
+  );
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -345,6 +362,21 @@ Future<void> _capturePage(
       find.byType(EatPresentation),
       (status) => client.menuStatus = status,
     );
+  }
+  if (shot == 'browse-sections') {
+    expect(find.text('The full menu'), findsOneWidget);
+    for (final pair in [
+      ('s-drinks', 'Asaana'),
+      ('s-breakfast', 'Tom brown with bread'),
+    ]) {
+      final chip = find.byKey(ValueKey('browse-section-${pair.$1}'));
+      await tester.ensureVisible(chip);
+      await settle();
+      await tester.tap(chip);
+      await settle();
+      expect(find.text(pair.$2).hitTestable(), findsOneWidget);
+    }
+    return;
   }
   if (shot == 'category-jump') {
     final rail = find.byKey(const Key('eat-section-rail'));
@@ -464,6 +496,10 @@ const templates = [
   'cafe',
 ];
 void main() {
+  testWidgets(
+    'the new full menu also reaches the last and first categories',
+    (tester) => _capturePage(tester, dark: false, shot: 'browse-sections'),
+  );
   testWidgets(
     'category jumps clear both pinned bars and keep the final short section selected',
     (tester) => _capturePage(tester, dark: false, shot: 'category-jump'),
