@@ -119,6 +119,26 @@ Future<void> _show(
 );
 
 void main() {
+  testWidgets(
+    'room details preserve existing amenities and distinguish shared facilities',
+    (tester) async {
+      final hotel = _Hotel();
+      await _show(tester, hotel);
+      await tapKey(tester, 'room-r1');
+      await tapKey(tester, 'room-details');
+      await tapKey(tester, 'room-has-row');
+      await tapKey(tester, 'room-has-Shared bathroom');
+      await tapKey(tester, 'room-has-Own bathroom');
+      await tapKey(tester, 'room-has-Kitchenette');
+      await tapKey(tester, 'room-next');
+      expect(hotel.last.body['amenities'], [
+        'Fan',
+        'Own bathroom',
+        'Kitchenette',
+      ]);
+    },
+  );
+
   testWidgets('rooms stand by type and say how they are now', (tester) async {
     await _show(tester, _Hotel());
     expect(find.text('Room 101'), findsOneWidget);

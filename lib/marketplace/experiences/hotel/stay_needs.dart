@@ -8,6 +8,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons_pro/hugeicons.dart';
 
+// Only exact equivalents are interchangeable. Shared or qualified facilities
+// must never satisfy the corresponding private-room requirement.
+String _factKey(String label) => switch (stayAmenityKey(label)) {
+  'own bathroom' => 'private bathroom',
+  'ac' => 'air conditioner',
+  'desk' => 'work desk',
+  final other => other,
+};
+
 /// A room type or a photo is never evidence of a particular facility.
 /// Preserve qualifications like "in the lobby" or "at an extra charge".
 List<String> stayRoomFeatures(HotelRoom room) {
@@ -15,7 +24,7 @@ List<String> stayRoomFeatures(HotelRoom room) {
   for (final raw in [?room.bedConfig, ...room.amenities]) {
     final label = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (label.isEmpty || label == '—') continue;
-    labels.putIfAbsent(stayAmenityKey(label), () => label);
+    labels.putIfAbsent(_factKey(label), () => label);
   }
   return labels.values.toList(growable: false);
 }
@@ -43,14 +52,14 @@ class StayNeeds {
   final int? budgetPesewas;
 
   bool includes(String label) {
-    final key = stayAmenityKey(label);
-    return essentials.any((item) => stayAmenityKey(item) == key);
+    final key = _factKey(label);
+    return essentials.any((item) => _factKey(item) == key);
   }
 
   StayNeeds toggled(String label) {
     final next = {...essentials};
     if (includes(label)) {
-      next.removeWhere((item) => stayAmenityKey(item) == stayAmenityKey(label));
+      next.removeWhere((item) => _factKey(item) == _factKey(label));
     } else {
       next.add(label);
     }
@@ -65,8 +74,8 @@ class StayNeeds {
 
   bool fitsFeatures(HotelRoom room) {
     if (essentials.isEmpty) return true;
-    final keys = stayRoomFeatures(room).map(stayAmenityKey).toSet();
-    return essentials.every((label) => keys.contains(stayAmenityKey(label)));
+    final keys = stayRoomFeatures(room).map(_factKey).toSet();
+    return essentials.every((label) => keys.contains(_factKey(label)));
   }
 
   List<HotelRoom> matching(
@@ -112,7 +121,7 @@ const _gold = Color(0xfff3c883);
 const _muted = Color(0xff546461);
 
 IconData stayFeatureIcon(String label) {
-  final key = stayAmenityKey(label);
+  final key = _factKey(label);
   if (key.contains('bed')) return HugeIconsStroke.bedDouble;
   if (key.contains('kitchen')) return HugeIconsStroke.kitchenUtensils;
   if (key.contains('fridge')) return HugeIconsStroke.fridge;
@@ -166,14 +175,14 @@ class StayNeedsPanel extends ConsumerWidget {
       );
       if (total != null) amounts.add(total);
       for (final label in stayRoomFeatures(room)) {
-        final key = stayAmenityKey(label);
+        final key = _factKey(label);
         labels.putIfAbsent(key, () => label);
         counts[key] = (counts[key] ?? 0) + 1;
       }
     }
     // Leave a previously selected feature removable if inventory changes.
     for (final label in needs.essentials) {
-      labels.putIfAbsent(stayAmenityKey(label), () => label);
+      labels.putIfAbsent(_factKey(label), () => label);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

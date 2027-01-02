@@ -43,6 +43,7 @@ class _GuideState extends ConsumerState<StayGuide>
   @override
   String get _planBizId => widget.business.bizId;
   int step = 0;
+  int displayLimit = 4;
   StayNeeds needs = const StayNeeds();
   String? selected;
   final scroll = ScrollController();
@@ -57,6 +58,7 @@ class _GuideState extends ConsumerState<StayGuide>
     if (scroll.hasClients) scroll.jumpTo(0);
     setState(() {
       step = to;
+      displayLimit = 4;
       selected = room;
     });
   }
@@ -94,9 +96,21 @@ class _GuideState extends ConsumerState<StayGuide>
     final matches = quote == null
         ? <HotelRoom>[]
         : needs.matching(rooms, quote, plan.guests, includeFees: fees);
+    final totals = {
+      for (final r in matches)
+        r.id: stayTotalPesewas(quote!.rooms[r.id]!, includeFees: fees)!,
+    };
+    int price(HotelRoom r) => totals[r.id]!;
+    matches.sort((a, b) {
+      final diff = price(a).compareTo(price(b));
+      return diff == 0 ? a.roomNumber.compareTo(b.roomNumber) : diff;
+    });
     final room = matches.where((r) => r.id == selected).firstOrNull;
-    int price(HotelRoom r) =>
-        stayTotalPesewas(quote!.rooms[r.id]!, includeFees: fees)!;
+    final range = matches.isEmpty
+        ? ''
+        : price(matches.first) == price(matches.last)
+        ? stayBudgetLabel(price(matches.first))
+        : '${stayBudgetLabel(price(matches.first))} – ${stayBudgetLabel(price(matches.last))}';
     final count =
         '${matches.length} matching ${matches.length == 1 ? 'room' : 'rooms'}';
     final start = plan.decision.checkIn;
@@ -402,13 +416,34 @@ class _GuideState extends ConsumerState<StayGuide>
                               )
                             else
                               _button('Change stay', () => move(0)),
-                          ] else if (step == 1)
+                          ] else if (step == 1) ...[
+                            Text(
+                              'Total for $stay · $party',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Text(range, style: _title.copyWith(fontSize: 23)),
+                            const SizedBox(height: 12),
                             _footer(
                               count,
                               'See rooms',
                               () => move(2, room: matches.first.id),
-                            )
-                          else if (room != null) ...[
+                            ),
+                            if (matches.length > 1) ...[
+                              const Divider(height: 32),
+                              Text(
+                                'Choose a room to explore',
+                                style: _title.copyWith(fontSize: 22),
+                              ),
+                              const Text(
+                                'Lowest total first. You can compare before booking.',
+                              ),
+                              for (final option in matches.take(displayLimit))
+                                _compare(option, null, price(option)),
+                              if (matches.length > displayLimit) _more(),
+                            ],
+                          ] else if (room != null) ...[
                             Text('$count · $party'),
                             const SizedBox(height: 6),
                             Text(room.displayType, style: _title),
@@ -489,14 +524,16 @@ class _GuideState extends ConsumerState<StayGuide>
                                 'Compare rooms',
                                 style: _title.copyWith(fontSize: 22),
                               ),
-                              for (final other in matches.where(
-                                (r) => r.id != room.id,
-                              ))
+                              for (final other
+                                  in matches
+                                      .where((r) => r.id != room.id)
+                                      .take(displayLimit))
                                 _compare(
                                   other,
                                   room,
                                   price(other) - price(room),
                                 ),
+                              if (matches.length - 1 > displayLimit) _more(),
                             ],
                           ],
                         ],
@@ -512,18 +549,31 @@ class _GuideState extends ConsumerState<StayGuide>
     );
   }
 
-  Widget _compare(HotelRoom other, HotelRoom current, int delta) {
+  Widget _more() => TextButton(
+    style: TextButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      foregroundColor: _pine,
+    ),
+    onPressed: () => setState(() => displayLimit += 8),
+    child: const Text('Show more rooms'),
+  );
+  Widget _compare(HotelRoom other, HotelRoom? current, int delta) {
     final photo = other.imageUrls
         .where((url) => url.trim().isNotEmpty)
         .firstOrNull;
-    final listed = StayNeeds(essentials: stayRoomFeatures(current).toSet());
+    final listed = current == null
+        ? needs
+        : StayNeeds(essentials: stayRoomFeatures(current).toSet());
     final extra = stayRoomFeatures(
       other,
     ).where((fact) => !listed.includes(fact));
-    final cost = delta == 0
+    final cost = current == null
+        ? stayBudgetLabel(delta)
+        : delta == 0
         ? 'Same total'
         : '${stayBudgetLabel(delta.abs())} ${delta > 0 ? 'more' : 'less'}';
     return TextButton(
+      key: ValueKey('inspect-room-${other.id}'),
       onPressed: () => move(2, room: other.id),
       style: TextButton.styleFrom(
         foregroundColor: _pine,
@@ -545,7 +595,7 @@ class _GuideState extends ConsumerState<StayGuide>
           ],
           Expanded(
             child: Text(
-              '${other.displayType} · ${stayRoomName(other, StayLayout.building)}\n$cost${extra.isEmpty ? '' : ' · ${extra.take(3).join(', ')}'}',
+              '${other.displayType} · ${stayRoomName(other, StayLayout.building)} · Sleeps ${other.capacity}\n$cost${extra.isEmpty ? '' : ' · ${extra.take(3).join(', ')}'}',
             ),
           ),
           const Icon(HugeIconsStroke.arrowRight01),

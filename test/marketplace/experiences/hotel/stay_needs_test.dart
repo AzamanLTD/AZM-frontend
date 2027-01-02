@@ -59,6 +59,36 @@ void main() {
     },
   );
   const all = StayNeeds();
+  test(
+    'room choices agree across portal and mobile without matching shared facilities',
+    () {
+      const needs = StayNeeds(
+        essentials: {'Private bathroom', 'Kitchen', 'AC'},
+      );
+      expect(
+        needs.fitsFeatures(
+          room('A', ['Own bathroom', 'Kitchen', 'Air conditioner']),
+        ),
+        isTrue,
+      );
+      expect(
+        needs.fitsFeatures(room('A', ['Shared bathroom', 'Kitchen', 'AC'])),
+        isFalse,
+      );
+      expect(
+        needs.fitsFeatures(
+          room('A', ['Private bathroom', 'Shared kitchen', 'AC']),
+        ),
+        isFalse,
+      );
+      expect(
+        needs.fitsFeatures(
+          room('A', ['Private bathroom', 'Kitchenette', 'AC']),
+        ),
+        isFalse,
+      );
+    },
+  );
 
   test('uses only explicit features of the individual room', () {
     expect(stayRoomFeatures(rooms.first), [

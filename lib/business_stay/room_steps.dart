@@ -80,10 +80,14 @@ class _RoomStepsState extends ConsumerState<RoomSteps> {
     'TV',
     'Hot water',
     'Own bathroom',
+    'Shared bathroom',
     'Fridge',
     'Balcony',
     'Work desk',
     'Kitchen',
+    'Kitchenette',
+    'Shared kitchen',
+    'Step-free access',
     'Safe',
     'Breakfast included',
   ];
@@ -428,10 +432,19 @@ class _RoomStepsState extends ConsumerState<RoomSteps> {
       StepChips(
         tone: tone,
         keyName: 'room-has',
-        all: {..._things, ..._has}.toList(),
+        all: {
+          for (final item in _things)
+            if (!(item == 'Own bathroom' && _has.contains('Private bathroom')))
+              item,
+          ..._has,
+        }.toList(),
         chosen: _has.contains,
-        onTap: (t) =>
-            setState(() => _has.contains(t) ? _has.remove(t) : _has.add(t)),
+        onTap: (t) => setState(() {
+          if (_has.remove(t)) return;
+          const baths = {'Private bathroom', 'Own bathroom', 'Shared bathroom'};
+          if (baths.contains(t)) _has.removeWhere(baths.contains);
+          _has.add(t);
+        }),
       ),
       const SizedBox(height: 12),
       _field(tone, look, 'room-has', _more, 'Something else', last: true),

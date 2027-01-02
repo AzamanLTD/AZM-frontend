@@ -21,7 +21,7 @@ void main() {
       ).add(const Duration(days: 5));
       final decision = stayDecisionProvider('BIZ-TEST');
       final listed = [
-        for (final id in ['11', '12', '13'])
+        for (final id in ['12', '11', '13'])
           HotelRoom(
             id: id,
             businessProfileId: 'a',
@@ -95,6 +95,22 @@ void main() {
         return;
       }
       expect(find.text('2 matching rooms'), findsOneWidget);
+      final first = find.byKey(const ValueKey('inspect-room-11'));
+      final balcony = find.byKey(const ValueKey('inspect-room-12'));
+      expect(t.getTopLeft(first).dy, lessThan(t.getTopLeft(balcony).dy));
+      expect(find.byKey(const ValueKey('inspect-room-13')), findsNothing);
+      expect(
+        find
+            .textContaining('220.12')
+            .evaluate()
+            .any((e) => (e.widget as Text).data!.contains('290.12')),
+        isTrue,
+      );
+      await tap(balcony);
+      expect(find.textContaining('290.12'), findsOneWidget);
+      expect(reviews, 0);
+      await t.binding.handlePopRoute();
+      await t.pumpAndSettle();
       await tap(find.text('See rooms'));
       expect(find.textContaining('220.12'), findsOneWidget);
       await tap(find.textContaining('more').last);
