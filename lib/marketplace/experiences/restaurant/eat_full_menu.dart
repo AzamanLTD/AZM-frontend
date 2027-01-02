@@ -813,7 +813,7 @@ class _DishRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = entry.item.product;
     final unavailable = entry.section.unavailableReason(entry.item);
-    final price = saved?.total ?? cataloguePriceLabel(p);
+    final price = saved?.currentTotal(entry.item) ?? cataloguePriceLabel(p);
     final ink = colors.textPrimary;
     final stack =
         MediaQuery.textScalerOf(context).scale(16) > 18 ||

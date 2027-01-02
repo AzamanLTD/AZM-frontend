@@ -158,6 +158,50 @@ class EatDishDraft {
   final String? variantId;
   final Map<String, String> selections;
   final Map<String, Set<String>> options;
+
+  /// A shortlist survives refreshed inventory. Price the same option IDs
+  /// against the current menu, or require review when the dish has changed.
+  String currentTotal(MenuItemView item) {
+    final product = item.product;
+    final dish = item.dish;
+    if (product.id != productId ||
+        product.businessProfileId != businessId ||
+        !product.orderable ||
+        !item.availableNow ||
+        dish?.available == false ||
+        (product.stock.left ?? eatMaxQuantity) < quantity) {
+      return '—';
+    }
+    if (dish == null &&
+        (variantId != null || options.isNotEmpty || product.hasOptions)) {
+      return '—';
+    }
+    if (dish != null && dish.id != productId) return '—';
+    final size = dish?.variants
+        .where((v) => v.id == variantId)
+        .firstOrNull
+        ?.name;
+    if (variantId != null && size == null) return '—';
+    for (final choice in options.entries) {
+      final group = dish?.optionGroups
+          .where((g) => g.id == choice.key)
+          .firstOrNull;
+      if (group == null ||
+          group.maxSelection < choice.value.length ||
+          !group.options.map((o) => o.id).toSet().containsAll(choice.value)) {
+        return '—';
+      }
+    }
+    if (!eatChoicesComplete(dish, size, options)) return '—';
+    final quote = EatItemQuote.of(
+      product: product,
+      dish: dish,
+      selections: dish == null
+          ? const {}
+          : restaurantSelectionsFor(dish, size, options),
+    );
+    return quote.unitGhs == null ? '—' : quote.total(quantity);
+  }
 }
 
 Future<EatDishResult?> showEatDishDetail(

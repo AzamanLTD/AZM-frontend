@@ -75,7 +75,28 @@ typedef _Line = ({
 });
 
 class _VisitState extends ConsumerState<EatVisit> {
-  late final courses = visitCourses(widget.page.data);
+  late List<EatSection> courses = visitCourses(widget.page.data);
+
+  @override
+  void didUpdateWidget(EatVisit oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(oldWidget.page.data, widget.page.data)) return;
+    final fresh = visitCourses(widget.page.data);
+    // Keep the diner on the same course when the merchant changes the menu.
+    int position(int old) {
+      if (old < first) return old;
+      if (old >= review) return first + fresh.length;
+      final id = courses[old - first].id;
+      final match = fresh.indexWhere((course) => course.id == id);
+      return match < 0 ? old.clamp(first, first + fresh.length) : first + match;
+    }
+
+    index = position(index);
+    furthest = position(furthest).clamp(index, first + fresh.length);
+    courses = fresh;
+    skipped.retainAll(fresh.map((course) => course.id));
+  }
+
   late final account = ref.read(authProvider).user?.id;
   final number = TextEditingController();
   final scroll = ScrollController();
@@ -162,7 +183,9 @@ class _VisitState extends ConsumerState<EatVisit> {
     if (forward &&
         old >= first &&
         old < review &&
-        lines.any((l) => courses[old - first].items.contains(l.item))) {
+        lines.any(
+          (l) => courses[old - first].items.any((item) => item.id == l.item.id),
+        )) {
       reward('${labels[old]} saved');
     }
   }
@@ -753,7 +776,9 @@ class _VisitState extends ConsumerState<EatVisit> {
                 ),
               const SizedBox(height: 4),
               Text(
-                reason ?? saved[item.id]?.total ?? cataloguePriceLabel(p),
+                reason ??
+                    saved[item.id]?.currentTotal(item) ??
+                    cataloguePriceLabel(p),
                 style: TextStyle(
                   color: c.textPrimary,
                   fontWeight: FontWeight.w700,
@@ -1018,7 +1043,7 @@ class _VisitState extends ConsumerState<EatVisit> {
         currentSection != null &&
         currentSection.items.any(
           (i) => dine
-              ? lines.any((l) => l.item == i)
+              ? lines.any((l) => l.item.id == i.id)
               : basket.any((b) => b.productId == i.product.id),
         );
     String action;

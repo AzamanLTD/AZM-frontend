@@ -190,6 +190,28 @@ void main() {
       expect(saved.draft.note, 'No pepper');
       expect(saved.draft.total, _g('140.00'));
 
+      expect(
+        saved.draft.currentTotal(
+          MenuItemView(
+            product: _product(priceGhs: '55.00'),
+            dish: _dish(),
+            availableNow: true,
+          ),
+        ),
+        _g('150.00'),
+      );
+      expect(
+        saved.draft.currentTotal(
+          MenuItemView(product: _product(), dish: _dish(), availableNow: false),
+        ),
+        '—',
+      );
+      expect(
+        saved.draft.currentTotal(
+          MenuItemView(product: _product(), dish: null, availableNow: true),
+        ),
+        '—',
+      );
       final reviewing = show(saved: saved.draft, guided: true);
       await t.pumpAndSettle();
       expect(find.text('Add · ${_g('150.00')}'), findsOneWidget);
