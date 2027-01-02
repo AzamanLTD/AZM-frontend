@@ -35,6 +35,7 @@ Future<_Visit> _open(
   String category, {
   DateTime Function()? clock,
   bool dineIn = false,
+  bool venue = false,
   FutureOr<ShopFulfilmentOptions>? options,
   List<BusinessStory> events = const [],
   List<RideDeparture> trips = const [],
@@ -78,6 +79,13 @@ Future<_Visit> _open(
             'businessName': 'Palm',
             'category': category,
             'selfServiceDineIn': dineIn,
+            if (venue)
+              'businessMeta': {
+                'stayVenue': {
+                  'enabled': true,
+                  'types': ['WEDDING'],
+                },
+              },
           }),
           stations: stations,
           onSelect: visit.actions.add,
@@ -192,12 +200,14 @@ void main() {
         tester,
         'HOSPITALITY',
         clock: () => now,
+        venue: true,
         events: [event],
       );
       await _tap(tester, 'Events');
       now = event.expiresAt;
       await tester.pump(step);
-      await _tap(tester, 'Events', enabled: false);
+      expect(find.text('Events'), findsNothing);
+      expect(find.text('Host an event'), findsOneWidget);
       await _tap(tester, 'Find a room');
       expect(visit.actions, [ArrivalAction.events, ArrivalAction.rooms]);
       expect(visit.eventsFor, [_profile]);
@@ -312,6 +322,17 @@ void main() {
     expect(visit.actions, [ArrivalAction.delivery]);
   });
 
+  testWidgets('public posts alone never create a venue or a disabled choice', (
+    tester,
+  ) async {
+    final visit = await _open(tester, 'HOSPITALITY', events: [_event('today')]);
+    expect(visit.eventsFor, isEmpty);
+    expect(find.text('Events'), findsNothing);
+    expect(find.text('Host an event'), findsNothing);
+    await _tap(tester, 'Find a room');
+    expect(visit.actions, [ArrivalAction.rooms]);
+  });
+
   for (final live in [false, true]) {
     testWidgets(
       'Stay checks a live event belongs to this venue (match $live)',
@@ -319,6 +340,7 @@ void main() {
         final visit = await _open(
           tester,
           'HOSPITALITY',
+          venue: true,
           events: [
             _event('other', venue: 'other-profile'),
             _event('past', expired: true),
@@ -327,10 +349,16 @@ void main() {
           ],
         );
         expect(visit.eventsFor, [_profile]);
-        await _tap(tester, 'Events', enabled: live);
+        if (live) {
+          await _tap(tester, 'Events');
+        } else {
+          expect(find.text('Events'), findsNothing);
+        }
+        await _tap(tester, 'Host an event');
         await _tap(tester, 'Find a room');
         expect(visit.actions, [
           if (live) ArrivalAction.events,
+          ArrivalAction.venue,
           ArrivalAction.rooms,
         ]);
       },

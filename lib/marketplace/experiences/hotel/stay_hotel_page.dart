@@ -160,6 +160,7 @@ class StayHotelPage extends ConsumerStatefulWidget {
     this.publishedDesign,
     this.initialRoomId,
     this.beforeRooms,
+    this.venueFirst = false,
     required this.onOpenReviews,
     required this.onLaunch,
     required this.loadReviews,
@@ -187,6 +188,7 @@ class StayHotelPage extends ConsumerStatefulWidget {
   final StorePresentation? publishedDesign;
   final String? initialRoomId;
   final Widget? beforeRooms;
+  final bool venueFirst;
 
   /// Opens the booking flow on one room type (the hotel's exact label), or
   /// on every room when the group mixes labels.
@@ -281,7 +283,15 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
     final tier = MediaQuery.disableAnimationsOf(context)
         ? AzTier.still
         : azTierOf(context, ref);
-    final galleryFirst = design == null && widget.beforeRooms == null;
+    final venue = b.stayVenue;
+    final leadWithVenue = widget.venueFirst && venue != null;
+    final beforeRooms = leadWithVenue
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: _VenueFacts(venue: venue, colors: colors),
+          )
+        : widget.beforeRooms;
+    final galleryFirst = design == null && beforeRooms == null;
     final barAt = galleryFirst ? math.max(100.0, galleryHeight - 40) : 104.0;
     double progress() {
       final offset = _scroll.hasClients ? _scroll.offset : 0.0;
@@ -364,7 +374,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
           CustomScrollView(
             controller: _scroll,
             slivers: [
-              if (widget.beforeRooms case final events?)
+              if (beforeRooms case final events?)
                 SliverToBoxAdapter(
                   child: SafeArea(
                     bottom: false,
@@ -404,7 +414,7 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                         Padding(
                           padding: EdgeInsets.fromLTRB(
                             20,
-                            widget.beforeRooms == null ? safeTop + 166 : 12,
+                            beforeRooms == null ? safeTop + 166 : 12,
                             20,
                             0,
                           ),
@@ -485,6 +495,8 @@ class _StayHotelPageState extends ConsumerState<StayHotelPage> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _Facts(business: b, colors: colors, rooms: rooms),
+                      if (!leadWithVenue && venue != null)
+                        _VenueFacts(venue: venue, colors: colors),
                       if (design == null) booking,
                     ],
                   ),
@@ -880,6 +892,34 @@ class _RoundButton extends StatelessWidget {
 }
 
 // ── Facts ──────────────────────────────────────────────────────────────────
+
+class _VenueFacts extends StatelessWidget {
+  const _VenueFacts({required this.venue, required this.colors});
+
+  final StayVenue venue;
+  final AzamanColors colors;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    key: const Key('stay-venue-facts'),
+    color: colors.background,
+    padding: const EdgeInsets.symmetric(vertical: AzSpace.md),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Host an event',
+          style: AzText.title.copyWith(color: colors.textPrimary),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          venue.description,
+          style: AzText.body.copyWith(color: colors.textSecondary),
+        ),
+      ],
+    ),
+  );
+}
 
 class _Facts extends StatelessWidget {
   const _Facts({

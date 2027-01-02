@@ -55,7 +55,8 @@ BusinessReview _review(String id, int rating) => BusinessReview(
   comment: 'Lovely stay',
 );
 
-BusinessProfile _business() => BusinessProfile.fromJson({
+BusinessProfile _business([Object? venue]) => BusinessProfile.fromJson({
+  'businessMeta': {'stayVenue': venue},
   'id': 'biz-1',
   'bizId': 'BIZ-STAY01',
   'businessName': 'The Gallery',
@@ -110,6 +111,8 @@ void main() {
     Size size = const Size(390, 844),
     double scale = 1,
     bool logoLeft = false,
+    Object? venue,
+    bool venueFirst = false,
     bool reduceMotion = false,
     GlobalKey? landingKey,
     ValueNotifier<bool>? hideMark,
@@ -142,7 +145,8 @@ void main() {
             child: child!,
           ),
           home: StayHotelPage(
-            business: _business(),
+            business: _business(venue),
+            venueFirst: venueFirst,
             publishedDesign: design,
             logoLeft: logoLeft,
             landingKey: landingKey,
@@ -170,6 +174,60 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 50));
     await tester.pump(const Duration(milliseconds: 50));
+  }
+
+  test('only advertised event types and valid capacity are shown', () {
+    expect(_business().stayVenue, isNull);
+    expect(
+      _business({
+        'enabled': false,
+        'types': ['WEDDING'],
+      }).stayVenue,
+      isNull,
+    );
+    expect(
+      _business({
+        'enabled': true,
+        'types': ['UNKNOWN'],
+      }).stayVenue,
+      isNull,
+    );
+    expect(
+      _business({
+        'enabled': true,
+        'types': ['WEDDING', 'UNKNOWN', 'WEDDING'],
+        'capacity': -1,
+      }).stayVenue?.description,
+      'Weddings',
+    );
+  });
+
+  for (final lead in [false, true]) {
+    testWidgets('advertised venue facts are present once, venue first: $lead', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        rooms: [],
+        venueFirst: lead,
+        venue: {
+          'enabled': true,
+          'types': ['WEDDING', 'POOL_PARTY', 'MEETING'],
+          'capacity': 125,
+        },
+      );
+      final details = find.text(
+        'Weddings, Pool parties, Meetings · Up to 125 guests',
+      );
+      expect(details, findsOneWidget);
+      expect(find.text('Host an event'), findsOneWidget);
+      expect(
+        tester.getTopLeft(details).dy <
+            tester.getTopLeft(find.byKey(const Key('stay-title'))).dy,
+        lead,
+      );
+      expect(tester.takeException(), isNull);
+    });
   }
 
   testWidgets(

@@ -667,6 +667,12 @@ class BusinessProfile {
   final List<String> amenities;
   final List<String> cuisineTypes;
   final Map<String, dynamic>? businessMeta;
+
+  /// Venue hire is a declared capability, independent of event posts.
+  StayVenue? get stayVenue => category.toUpperCase() == 'HOSPITALITY'
+      ? StayVenue.read(businessMeta?['stayVenue'])
+      : null;
+
   // WORKSTREAM D (2026-10-21) — the business's ADDITIONAL declared
   // offerings, from the backend offeredCategories contract
   // (AZM-backend PR #366). Canonical BusinessCategory wire values only;
@@ -2383,4 +2389,44 @@ class StoreExperience {
           : null,
     );
   }
+}
+
+class StayVenue {
+  const StayVenue._(this.types, this.capacity);
+
+  static const _labels = {
+    'POOL_PARTY': 'Pool parties',
+    'GATHERING': 'Gatherings',
+    'WEDDING': 'Weddings',
+    'CONFERENCE': 'Conferences',
+    'MEETING': 'Meetings',
+    'PARTY': 'Parties',
+    'FUNERAL': 'Funerals',
+    'OTHER': 'Other events',
+  };
+
+  final List<String> types;
+  final int? capacity;
+
+  static StayVenue? read(Object? raw) {
+    if (raw is! Map || raw['enabled'] != true || raw['types'] is! List) {
+      return null;
+    }
+    final types = <String>{
+      for (final code in raw['types'] as List)
+        if (_labels[code] case final label?) label,
+    };
+    if (types.isEmpty) return null;
+    final limit = raw['capacity'];
+    return StayVenue._(
+      List.unmodifiable(types),
+      limit is int && limit > 0 ? limit : null,
+    );
+  }
+
+  String get description => [
+    types.join(', '),
+    if (capacity case final count?)
+      count == 1 ? 'Up to 1 guest' : 'Up to $count guests',
+  ].join(' · ');
 }

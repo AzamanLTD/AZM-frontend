@@ -148,23 +148,28 @@ class StayEvents extends ConsumerStatefulWidget {
     super.key,
     required this.query,
     required this.bottomPadding,
-  }) : hotels = null,
+  }) : atHotel = false,
+       hotels = null,
        features = null;
 
   StayEvents._spotlight(List<StayFeature> items)
-    : features = {for (final item in items) item.hotel.id: item.story},
+    : atHotel = false,
+      features = {for (final item in items) item.hotel.id: item.story},
       hotels = [for (final item in items) item.hotel],
       query = '',
       bottomPadding = 0;
 
   final Map<String, BusinessStory>? features;
 
-  const StayEvents.rail({super.key, required this.hotels})
+  const StayEvents.rail({super.key, required this.hotels, this.atHotel = false})
     : assert(hotels != null),
       features = null,
       query = '',
       bottomPadding = 0;
 
+  /// A property can advertise a live event without a scheduled start time.
+  /// Marketplace recommendations still require a future start.
+  final bool atHotel;
   final List<BusinessProfile>? hotels;
   final String query;
   final double bottomPadding;
@@ -250,6 +255,7 @@ class _StayEventsState extends ConsumerState<StayEvents>
           latest != title ||
           fresh.mediaUrl != story.mediaUrl ||
           (widget.hotels != null &&
+              !widget.atHotel &&
               widget.features == null &&
               !(fresh.eventStartsAt?.isAfter(now) ?? false))) {
         if (widget.features != null) ref.invalidate(staySpotlightProvider);
@@ -323,7 +329,9 @@ class _StayEventsState extends ConsumerState<StayEvents>
         final title = stayEventTitle(story, hotel.id, now);
         final start = story.eventStartsAt;
         if (title == null ||
-            (rail && (start == null || (!featured && !start.isAfter(now)))) ||
+            (rail &&
+                !widget.atHotel &&
+                (start == null || (!featured && !start.isAfter(now)))) ||
             !seen.add(story.id)) {
           continue;
         }
@@ -364,7 +372,11 @@ class _StayEventsState extends ConsumerState<StayEvents>
     if (rail) {
       if (rows.isEmpty) return const SizedBox.shrink();
       return _UpcomingRail(
-        heading: featured ? 'On now & coming up' : 'Upcoming events',
+        heading: widget.atHotel
+            ? 'Events at this hotel'
+            : featured
+            ? 'On now & coming up'
+            : 'Upcoming events',
         events: rows.take(4).toList(),
         open: _open,
         checking: _checking,

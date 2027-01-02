@@ -197,6 +197,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
   final _businessTide = GlobalKey<BusinessTideState>();
   final _hideMark = ValueNotifier(false);
   bool _eventsFirst = false;
+  bool _venueFirst = false;
   String? _firstBasketMode;
 
   // Resolve alongside locations. Once the page is visible, a late reply
@@ -284,6 +285,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       _arrival = null;
       _arrived = true;
       _eventsFirst = action == ArrivalAction.events;
+      _venueFirst = action == ArrivalAction.venue;
       if (!widget.asPreview && _experience == StorefrontExperience.restaurant) {
         _visitMode = switch (action) {
           ArrivalAction.dineIn when b.selfServiceDineIn =>
@@ -353,6 +355,7 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       case ArrivalAction.dineIn:
       case ArrivalAction.rooms:
       case ArrivalAction.station:
+      case ArrivalAction.venue:
       case ArrivalAction.events:
       case ArrivalAction.browse:
         break;
@@ -2213,7 +2216,10 @@ class _BusinessProfileScreenState extends ConsumerState<BusinessProfileScreen> {
       logoLeft: _logoLeft,
       landingKey: _landing,
       hideMark: _hideMark,
-      beforeRooms: _eventsFirst ? StayEvents.rail(hotels: [business]) : null,
+      venueFirst: _venueFirst,
+      beforeRooms: _eventsFirst
+          ? StayEvents.rail(hotels: [business], atHotel: true)
+          : null,
       publishedDesign: widget.publishedDesign,
       onOpenSections: widget.onOpenSections,
       initialRoomId: widget.initialRoomId,

@@ -475,6 +475,32 @@ void main() {
     });
   }
 
+  testWidgets('the hotel itself still shows a public event after it begins', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          stayEventStories.overrideWith(
+            (ref, id) async => [_scheduled(id, hours: -1)],
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: ListView(
+              children: [
+                StayEvents.rail(hotels: [_venue(0)], atHotel: true),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Events at this hotel'), findsOneWidget);
+    expect(find.text('Concert hotel0'), findsOneWidget);
+  });
+
   testWidgets('rail reads four distinct hotels once and skips started events', (
     tester,
   ) async {
